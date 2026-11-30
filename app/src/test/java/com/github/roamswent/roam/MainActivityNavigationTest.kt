@@ -30,6 +30,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -74,10 +75,12 @@ import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.AuthUIState
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
+import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import com.github.roamswent.roam.ui.home.HomeViewModel
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotificationData
@@ -2217,6 +2220,7 @@ class MainActivityNavigationTest {
         onNavControllerReady = { navController[0] = it },
         monumentSharingRepository =
             FakeMonumentSharingRepository(mapOf("friend-uid" to listOf(shared))),
+        wishlistRepository = FakeWishlistRepository(),
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
 
@@ -2235,7 +2239,11 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.monument_detail_title)
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertDoesNotExist()
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Louvre")
-    composeTestRule.onNodeWithTag(C.Tag.monument_detail_back_button).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_wishlist_button).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_back_button)
+        .assertContentDescriptionEquals("Back")
+        .performClick()
     waitAndAssertDisplayed(C.Tag.collection_screen)
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.collection_back_button).performClick()
@@ -2427,6 +2435,7 @@ class MainActivityNavigationTest {
       notificationNavigationEvents: Flow<NotificationNavigationRequest> = emptyFlow(),
       monumentSharingRepository: MonumentSharingRepository? = null,
       friendRepository: FriendRepository? = null,
+      wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
   ) {
     val authViewModel = mock<SignInViewModel>()
@@ -2482,6 +2491,7 @@ class MainActivityNavigationTest {
                           notificationInstallationRepositoryOverride,
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
+                      wishlistRepository = wishlistRepository,
                   ),
               notificationNavigationOnLaunch = notificationNavigationOnLaunch,
               notificationNavigationEvents = notificationNavigationEvents,
