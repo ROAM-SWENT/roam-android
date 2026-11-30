@@ -725,6 +725,169 @@ await expectDenied(
   await firestoreRequest(allFriendsDismissedPath, friend.token),
 );
 
+// 8. wikidataId: optional, but a well-formed QID (^Q[1-9][0-9]*$) whenever present.
+function savedGuideFieldUpdate(uid, guideId, data) {
+  return {
+    update: {
+      name: documentName(`users/${uid}/savedGuides/${guideId}`),
+      fields: fields(data),
+    },
+    updateMask: { fieldPaths: Object.keys(data) },
+  };
+}
+
+await expectAllowed(
+  "owner can create guide with valid wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideWrite(guideOwner.uid, "guide-qid", {
+      monumentName: "Eiffel Tower",
+      photo: "bytes",
+      shareAudience: "ALL_FRIENDS",
+      wikidataId: "Q243",
+    }),
+  ]),
+);
+await expectAllowed(
+  "owner can create guide with smallest wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideWrite(guideOwner.uid, "guide-qid-q1", {
+      monumentName: "Universe",
+      photo: "bytes",
+      wikidataId: "Q1",
+    }),
+  ]),
+);
+await expectAllowed(
+  "owner can create guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideWrite(guideOwner.uid, "guide-no-qid", {
+      monumentName: "Unknown Monument",
+      photo: "bytes",
+      shareAudience: "NONE",
+    }),
+  ]),
+);
+for (const [label, invalid] of [
+  ["Q0", "Q0"],
+  ["leading zero", "Q012"],
+  ["lowercase", "q243"],
+  ["surrounding spaces", " Q243 "],
+  ["empty string", ""],
+  ["trailing letter", "Q24a"],
+  ["URL", "https://www.wikidata.org/wiki/Q243"],
+  ["number", 243],
+  ["null", null],
+  ["list", ["Q243"]],
+]) {
+  await expectDenied(
+    `owner cannot create guide with ${label} wikidataId`,
+    await commit(guideOwner.token, [
+      savedGuideWrite(guideOwner.uid, "guide-bad-qid", {
+        monumentName: "Bad QID Monument",
+        photo: "bytes",
+        wikidataId: invalid,
+      }),
+    ]),
+  );
+}
+
+await expectAllowed(
+  "owner can update wikidataId to a valid QID",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: "Q10285" }),
+  ]),
+);
+await expectDenied(
+  "owner cannot update wikidataId to an invalid QID",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: "q10285" }),
+  ]),
+);
+await expectDenied(
+  "owner cannot update wikidataId to a number",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: 10285 }),
+  ]),
+);
+
+// A legacy guide without wikidataId keeps accepting the app's single-field updates.
+await commit(guideOwner.token, [
+  savedGuideWrite(guideOwner.uid, "guide-legacy-no-qid", {
+    monumentName: "Legacy Monument Without QID",
+    photo: "bytes",
+  }),
+]);
+await expectAllowed(
+  "owner can toggle favourite on legacy guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", { isFavorite: true }),
+  ]),
+);
+await expectAllowed(
+  "owner can set location on legacy guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      location: { latitude: 48.8584, longitude: 2.2945 },
+    }),
+  ]),
+);
+await expectAllowed(
+  "owner can share legacy guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      shareAudience: "SELECTED_FRIENDS",
+      sharedWithUids: [friend.uid, unlistedFriend.uid],
+    }),
+  ]),
+);
+
+// A friend reading a shared guide gets its QID.
+const qidGuide = await expectAllowed(
+  "friend can read shared guide with wikidataId",
+  await firestoreRequest(`users/${guideOwner.uid}/savedGuides/guide-qid`, friend.token),
+);
+if (qidGuide.fields?.wikidataId?.stringValue !== "Q243") {
+  throw new Error(`Shared guide wikidataId was ${JSON.stringify(qidGuide.fields?.wikidataId)}`);
+}
+console.log("PASS friend reads the shared guide's wikidataId");
+
+// A recipient dismissal cannot add or change the QID.
+await expectDenied(
+  "recipient dismissal cannot add wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      wikidataId: "Q243",
+      dismissedByUids: [friend.uid],
+      sharedWithUids: [unlistedFriend.uid],
+    }),
+  ]),
+);
+await expectDenied(
+  "recipient cannot change wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-qid", { wikidataId: "Q90" }),
+  ]),
+);
+await expectDenied(
+  "recipient dismissal cannot change wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-qid", {
+      wikidataId: "Q90",
+      dismissedByUids: [friend.uid],
+    }),
+  ]),
+);
+// The same dismissal without the QID is still allowed, so the denials above come from the QID.
+await expectAllowed(
+  "recipient can still dismiss guide without touching wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      dismissedByUids: [friend.uid],
+      sharedWithUids: [unlistedFriend.uid],
+    }),
+  ]),
+);
+
 // --- users/{ownerUid}/savedGuides collection list (runQuery) rules tests ---
 
 async function runSavedGuidesQuery(token, ownerUid, where = null) {
