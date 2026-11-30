@@ -101,6 +101,27 @@ class GuideRepositoryImplTest {
   }
 
   @Test
+  fun returnedGuideKeepsTheWikidataIdFromGemini() = runBlocking {
+    val withQid = validGuide.dropLast(1) + ",\"wikidataId\":\"Q243\"}"
+    val guide =
+        repository(FakeImageScreen(verdict()), FakeGeminiClient(reply(withQid)))
+            .guideFor(request(Coordinates(46.5191, 6.5668)))
+
+    assertEquals("Q243", guide.wikidataId)
+  }
+
+  @Test
+  fun malformedWikidataIdIsNotRetriedAndGivesNull() = runBlocking {
+    val withBadQid = validGuide.dropLast(1) + ",\"wikidataId\":\"q243\"}"
+    val gemini = FakeGeminiClient(reply(withBadQid))
+    val guide = repository(FakeImageScreen(verdict()), gemini).guideFor(request())
+
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertNull(guide.wikidataId)
+    assertEquals(1, gemini.prompts.size)
+  }
+
+  @Test
   fun returnedGuideHasNoMonumentLocationWhenAiGivesNone() = runBlocking {
     val guide =
         repository(FakeImageScreen(verdict()), FakeGeminiClient(reply(validGuide)))

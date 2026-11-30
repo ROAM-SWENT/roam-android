@@ -300,6 +300,50 @@ class ResponseParserTest {
   }
 
   @Test
+  fun parseGuideReadsWikidataIdExactly() {
+    listOf("Q1", "Q243").forEach {
+      assertEquals(
+          it,
+          ResponseParser.parseGuide(guideWithContent(""""wikidataId":"$it"""")).wikidataId,
+      )
+    }
+  }
+
+  @Test
+  fun parseGuideHasNoWikidataIdWhenFieldIsAbsent() {
+    assertNull(ResponseParser.parseGuide(validGuide).wikidataId)
+  }
+
+  @Test
+  fun unusableWikidataIdGivesNullAndKeepsTheRestOfTheGuide() {
+    val original = ResponseParser.parseGuide(guideWithMonumentLocation("48.8584", "2.2945"))
+    listOf(
+            "null",
+            "243",
+            "true",
+            "[\"Q243\"]",
+            "{\"id\":\"Q243\"}",
+            "\"\"",
+            "\"  \"",
+            "\"Q0\"",
+            "\"Q012\"",
+            "\"q243\"",
+            "\" Q243 \"",
+            "\"Q24a\"",
+            "\"https://www.wikidata.org/wiki/Q243\"",
+        )
+        .forEach { raw ->
+          val guide =
+              ResponseParser.parseGuide(
+                  guideWithMonumentLocation("48.8584", "2.2945").dropLast(1) +
+                      ",\"wikidataId\":$raw}"
+              )
+          assertNull("expected null for $raw", guide.wikidataId)
+          assertEquals("guide changed for $raw", original, guide)
+        }
+  }
+
+  @Test
   fun parseGuideHasNoMonumentLocationWhenOutOfRange() {
     val guide = ResponseParser.parseGuide(guideWithMonumentLocation("95.0", "2.2945"))
     assertNull(guide.monumentLocation)
