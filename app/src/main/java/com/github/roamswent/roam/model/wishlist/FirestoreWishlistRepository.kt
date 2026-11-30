@@ -161,6 +161,11 @@ class FirestoreWishlistRepository(
     return coroutineScope { items.map { item -> async { resolveItem(item) } }.awaitAll() }
   }
 
+  override suspend fun resolveWishlistItems(items: List<WishlistItem>): List<ResolvedWishlistItem> {
+    requireCurrentUid()
+    return coroutineScope { items.map { item -> async { resolveItem(item) } }.awaitAll() }
+  }
+
   /**
    * Returns the public profiles of accepted friends who have wishlisted [monumentKey].
    *

@@ -30,8 +30,8 @@ fun FriendCollectionRoute(
   val state by viewModel.uiState.collectAsState()
   val resolvedWishlistRepository =
       remember(wishlistRepository) { wishlistRepository ?: FirestoreWishlistRepository() }
-  val wishlistViewModel: WishlistMembershipViewModel = viewModel {
-    WishlistMembershipViewModel(resolvedWishlistRepository)
+  val wishlistViewModel: WishlistViewModel = viewModel {
+    WishlistViewModel(resolvedWishlistRepository)
   }
   val wishlistState by wishlistViewModel.uiState.collectAsState()
 
@@ -48,13 +48,7 @@ fun FriendCollectionRoute(
       readOnly = true,
       onBackClick = onBackClick,
       onRetryGuides = viewModel::load,
-      wishlistState =
-          WishlistUiState(
-              isLoading = wishlistState.isLoading,
-              error = wishlistState.error,
-              mutationError = wishlistState.mutationError,
-              mutationSuccess = wishlistState.mutationSuccess,
-          ),
+      wishlistState = wishlistState,
       isGuideWishlisted = { guide -> (ownerUid to guide.id) in wishlistState.guideKeys },
       isGuideWishlistEnabled = { !wishlistState.isLoading && wishlistState.error == null },
       onToggleWishlist = { guide -> wishlistViewModel.toggleGuide(ownerUid, guide) },

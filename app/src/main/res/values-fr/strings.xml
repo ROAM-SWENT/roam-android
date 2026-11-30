@@ -156,6 +156,7 @@
     <string name="collection_wishlist_load_error">Impossible de charger votre liste d\'envies. Veuillez réessayer.</string>
     <string name="collection_wishlist_update_error">Impossible de modifier votre liste d\'envies. Veuillez réessayer.</string>
     <string name="collection_wishlist_guide_load_error">Impossible de charger ce guide partagé.</string>
+    <string name="collection_wishlist_guide_refresh_error">Impossible d\'actualiser votre liste d\'envies.</string>
     <string name="collection_wishlist_added">Ajouté à la liste d\'envies</string>
     <string name="collection_wishlist_removed">Retiré de la liste d\'envies</string>
     <string name="collection_wishlist_unavailable">Ce guide partagé n\'est plus disponible.</string>

@@ -26,8 +26,15 @@ data class FriendScannedMonument(
     get() = friends.size
 }
 
-/** A friend who scanned a monument, with their public profile when one exists. */
-data class FriendScanner(val uid: String, val profile: PublicProfile?)
+/**
+ * A friend who scanned a monument, with their public profile when one exists. [guideIds] are the
+ * shared guides of that monument, so a change of access is seen even when the name stays grouped.
+ */
+data class FriendScanner(
+    val uid: String,
+    val profile: PublicProfile?,
+    val guideIds: Set<String> = emptySet(),
+)
 
 fun normalizeSharedMonumentName(name: String): String =
     name.trim().replace(Regex("\\s+"), " ").lowercase()
@@ -50,14 +57,14 @@ class FriendScannedMonumentsSource(
       aggregator.observe(
           namesOf = { uid ->
             monumentSharingRepository.observeSharedGuidesFrom(uid).map { guides ->
-              guides.map { it.monumentName }
+              guides.map { FriendMonumentRef(it.monumentName, it.id) }
             }
           }
       ) { key, displayName, friends ->
         FriendScannedMonument(
             key,
             displayName,
-            friends.map { FriendScanner(it.uid, it.profile) },
+            friends.map { FriendScanner(it.uid, it.profile, it.ids) },
         )
       }
 }

@@ -14,7 +14,14 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /** A friend and their public profile, which is null when it cannot be loaded. */
-internal data class FriendProfile(val uid: String, val profile: PublicProfile?)
+internal data class FriendProfile(
+    val uid: String,
+    val profile: PublicProfile?,
+    val ids: Set<String> = emptySet(),
+)
+
+/** A monument name a friend exposes, with the id of the document behind it when there is one. */
+internal data class FriendMonumentRef(val name: String, val id: String? = null)
 
 /**
  * Groups the monument names that accepted friends expose (shared guides, wishlist entries, ...) by
@@ -31,12 +38,12 @@ internal class FriendMonumentAggregator(
    * the names of a friend is propagated to the collector. Profiles are loaded once per friend, only
    * when that friend has a named monument.
    *
-   * @param namesOf Observes the monument names of the friend with the given UID.
+   * @param namesOf Observes the monuments of the friend with the given UID.
    * @param build Builds a result from the normalized key, the display name as first seen and the
    *   friends who have it, ordered by UID.
    */
   fun <T> observe(
-      namesOf: (String) -> Flow<List<String>>,
+      namesOf: (String) -> Flow<List<FriendMonumentRef>>,
       build: (key: String, displayName: String, friends: List<FriendProfile>) -> T,
   ): Flow<List<T>> = flow {
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct().sorted()
@@ -47,19 +54,27 @@ internal class FriendMonumentAggregator(
     val perFriendNames = friendUids.map { uid -> namesOf(uid).catch { emit(emptyList()) } }
     emitAll(
         combine(perFriendNames) { namesByFriend ->
-          val groups = linkedMapOf<String, Pair<String, MutableSet<String>>>()
-          namesByFriend.forEachIndexed { index, rawNames ->
+          val groups = linkedMapOf<String, Pair<String, MutableMap<String, MutableSet<String>>>>()
+          namesByFriend.forEachIndexed { index, refs ->
             val uid = friendUids[index]
-            for (name in rawNames.map { it.collapse() }.filter { it.isNotEmpty() }) {
-              groups
-                  .getOrPut(normalizeSharedMonumentName(name)) { name to linkedSetOf() }
-                  .second
-                  .add(uid)
+            for (ref in refs) {
+              val name = ref.name.collapse()
+              if (name.isEmpty()) continue
+              val ids =
+                  groups
+                      .getOrPut(normalizeSharedMonumentName(name)) { name to linkedMapOf() }
+                      .second
+                      .getOrPut(uid) { linkedSetOf() }
+              ref.id?.let(ids::add)
             }
           }
           groups.map { (key, entry) ->
-            val (displayName, uids) = entry
-            build(key, displayName, uids.map { uid -> FriendProfile(uid, profileOrNull(uid)) })
+            val (displayName, idsByUid) = entry
+            build(
+                key,
+                displayName,
+                idsByUid.map { (uid, ids) -> FriendProfile(uid, profileOrNull(uid), ids) },
+            )
           }
         }
     )

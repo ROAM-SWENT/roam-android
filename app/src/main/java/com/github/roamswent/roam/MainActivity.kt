@@ -698,6 +698,10 @@ internal fun RoamApp(
                       bottom = dockClearance,
                   ),
               onGuideClick = { guideId -> navController.navigate(Routes.monumentDetail(guideId)) },
+              onWishlistGuideClick = { ownerUid, guideId ->
+                navController.navigate(Routes.sharedMonumentDetail(ownerUid, guideId))
+              },
+              wishlistRepository = testOverrides?.wishlistRepository,
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
               monumentSharingProvider = monumentSharingProvider,

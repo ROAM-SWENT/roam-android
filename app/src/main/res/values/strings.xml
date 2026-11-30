@@ -159,6 +159,7 @@
     <string name="collection_wishlist_load_error">Couldn’t load your wishlist. Please try again.</string>
     <string name="collection_wishlist_update_error">Couldn’t update your wishlist. Please try again.</string>
     <string name="collection_wishlist_guide_load_error">Couldn’t load this shared guide.</string>
+    <string name="collection_wishlist_guide_refresh_error">Couldn’t refresh your wishlist. Please try again.</string>
     <string name="collection_wishlist_added">Added to wishlist</string>
     <string name="collection_wishlist_removed">Removed from wishlist</string>
     <string name="collection_wishlist_unavailable">This shared guide is no longer available.</string>

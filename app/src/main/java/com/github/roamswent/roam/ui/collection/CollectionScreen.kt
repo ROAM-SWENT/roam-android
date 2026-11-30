@@ -198,6 +198,7 @@ fun CollectionScreen(
     onWishlistGuideClick: (String, String) -> Unit = { _, _ -> },
     onRetryWishlistFriends: () -> Unit = {},
     onRetryWishlistGuides: () -> Unit = {},
+    onWishlistAvailabilityErrorShown: () -> Unit = {},
     onWishlistShown: () -> Unit = {},
     onWishlistHidden: () -> Unit = {},
     initialShowWishlist: Boolean = false,
@@ -216,6 +217,7 @@ fun CollectionScreen(
   val deleteErrorMessage = stringResource(R.string.collection_delete_error)
   val sharingErrorMessage = stringResource(R.string.collection_share_error)
   val wishlistErrorMessage = stringResource(R.string.collection_wishlist_update_error)
+  val wishlistRefreshErrorMessage = stringResource(R.string.collection_wishlist_guide_refresh_error)
   val wishlistAddedMessage = stringResource(R.string.collection_wishlist_added)
   val wishlistRemovedMessage = stringResource(R.string.collection_wishlist_removed)
 
@@ -254,6 +256,13 @@ fun CollectionScreen(
     if (wishlistState.mutationError != null) {
       showMessage(wishlistErrorMessage)
       onWishlistErrorShown()
+    }
+  }
+
+  LaunchedEffect(wishlistState.availabilityError) {
+    if (wishlistState.availabilityError != null) {
+      showMessage(wishlistRefreshErrorMessage)
+      onWishlistAvailabilityErrorShown()
     }
   }
 
@@ -693,6 +702,7 @@ private fun WishlistContent(
                     { onGuideClick(ownerUid, guideId) }
                   } else null,
               onRetryGuide = onRetryGuides,
+              isRetrying = wishlistState.isRefreshingAvailability,
           ) {
             onSetWishlisted(monument.id, !monument.isWishlisted)
           }
@@ -709,6 +719,7 @@ private fun WishlistCard(
     enabled: Boolean,
     onGuideClick: (() -> Unit)?,
     onRetryGuide: () -> Unit,
+    isRetrying: Boolean,
     onToggleWishlist: () -> Unit,
 ) {
   Card(
@@ -775,9 +786,20 @@ private fun WishlistCard(
             )
             TextButton(
                 onClick = onRetryGuide,
+                enabled = !isRetrying,
                 modifier = Modifier.semantics { testTag = C.Tag.collection_wishlist_guide_retry },
             ) {
-              Text(stringResource(R.string.saved_monument_detail_retry))
+              if (isRetrying) {
+                CircularProgressIndicator(
+                    modifier =
+                        Modifier.size(16.dp).semantics {
+                          testTag = C.Tag.collection_wishlist_guide_retry_progress
+                        },
+                    strokeWidth = 2.dp,
+                )
+              } else {
+                Text(stringResource(R.string.saved_monument_detail_retry))
+              }
             }
           } else {
             Text(

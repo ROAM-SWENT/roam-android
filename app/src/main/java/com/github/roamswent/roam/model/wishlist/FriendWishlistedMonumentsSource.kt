@@ -6,6 +6,7 @@ import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /**
  * Monument present in accepted friends' wishlists.
@@ -43,10 +44,13 @@ class FriendWishlistedMonumentsSource(
    * friend wishlists a named monument.
    */
   fun observe(): Flow<List<FriendWishlistedMonument>> =
-      aggregator.observe(friendWishlistRepository::observeWishlistedMonumentNames) {
-          key,
-          displayName,
-          friends ->
+      aggregator.observe(
+          namesOf = { uid ->
+            friendWishlistRepository.observeWishlistedMonumentNames(uid).map { names ->
+              names.map(::FriendMonumentRef)
+            }
+          }
+      ) { key, displayName, friends ->
         FriendWishlistedMonument(
             key,
             displayName,
