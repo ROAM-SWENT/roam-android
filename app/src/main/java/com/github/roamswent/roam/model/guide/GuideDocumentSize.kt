@@ -79,6 +79,10 @@ internal object GuideDocumentSize {
       fieldsSize += fieldSize("discoveryDate", NUMBER_SIZE_BYTES)
     }
 
+    guide.wikidataId?.let {
+      fieldsSize += fieldSize(GuideFirestoreMapper.WIKIDATA_ID_FIELD, it.firestoreStringSize())
+    }
+
     fieldsSize += fieldSize(GuideFirestoreMapper.FAVORITE_FIELD, BOOLEAN_SIZE_BYTES)
     fieldsSize +=
         fieldSize(

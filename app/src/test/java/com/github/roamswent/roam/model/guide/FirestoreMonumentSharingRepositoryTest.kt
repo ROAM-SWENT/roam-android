@@ -1,6 +1,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.guide
 
@@ -580,6 +581,26 @@ class FirestoreMonumentSharingRepositoryTest {
     assertThrowsSuspending<CancellationException> {
       repository.getSharedGuideFrom(ownerUid, guideId)
     }
+  }
+
+  @Test
+  fun friendReadingASharedGuideReceivesItsWikidataId() = runTest {
+    // Shared guides are the owner's saved guide documents, so the QID needs no sharing-specific
+    // mapping.
+    val shared = expectedGuide(guideId, ShareAudience.ALL_FRIENDS).copy(wikidataId = "Q243")
+    val doc = mockk<QueryDocumentSnapshot>()
+    every { doc.id } returns guideId
+    every { doc.exists() } returns true
+    every { doc.data } returns GuideFirestoreMapper.toFields(shared)
+    val ref = mockk<DocumentReference>()
+    every { ownerSavedGuidesCollection.document(guideId) } returns ref
+    every { ref.get() } returns Tasks.forResult(doc)
+    every { allFriendsQuery.get() } returns Tasks.forResult(mockQuerySnapshot(doc))
+    every { allFollowersQuery.get() } returns Tasks.forResult(mockQuerySnapshot())
+    every { selectedQuery.get() } returns Tasks.forResult(mockQuerySnapshot())
+
+    assertEquals(shared, repository.getSharedGuideFrom(ownerUid, guideId))
+    assertEquals(listOf(shared), repository.getSharedGuidesFrom(ownerUid))
   }
 
   @Test

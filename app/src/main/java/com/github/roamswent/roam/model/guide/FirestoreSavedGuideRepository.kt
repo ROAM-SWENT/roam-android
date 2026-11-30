@@ -10,6 +10,7 @@ import com.github.roamswent.roam.model.ai.GuideMilestone
 import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.monument.WikidataId
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
@@ -131,6 +132,7 @@ internal object GuideFirestoreMapper {
   const val SHARED_WITH_UIDS_FIELD = "sharedWithUids"
   const val DISMISSED_BY_UIDS_FIELD = "dismissedByUids"
   const val SHARING_ELIGIBILITY_FIELD = "sharingEligibility"
+  const val WIKIDATA_ID_FIELD = "wikidataId"
 
   fun locationFields(location: Coordinates): Map<String, Double> =
       mapOf("latitude" to location.latitude, "longitude" to location.longitude)
@@ -150,6 +152,7 @@ internal object GuideFirestoreMapper {
     }
     guide.location?.let { put(LOCATION_FIELD, locationFields(it)) }
     guide.discoveryDate?.let { put("discoveryDate", it) }
+    guide.wikidataId?.let { put(WIKIDATA_ID_FIELD, it) }
     put(FAVORITE_FIELD, guide.isFavorite)
     put(SHARE_AUDIENCE_FIELD, guide.shareSettings.audience.name)
     put(SHARING_ELIGIBILITY_FIELD, guide.sharingEligibility.name)
@@ -205,6 +208,9 @@ internal object GuideFirestoreMapper {
                 dismissedByUids = optionalStringSet(fields, DISMISSED_BY_UIDS_FIELD),
             ),
         sharingEligibility = sharingEligibility,
+        // Unlike a broken location, a missing, malformed or non-string QID never makes the guide
+        // unreadable: it is optional, so it is read as null.
+        wikidataId = WikidataId.parseOrNull(fields[WIKIDATA_ID_FIELD]),
     )
   }
 
