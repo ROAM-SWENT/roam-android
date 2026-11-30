@@ -7,6 +7,7 @@ import com.github.roamswent.roam.model.location.Coordinates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GuideTest {
@@ -45,6 +46,11 @@ class GuideTest {
     assertNotEquals(guide, guide.copy(location = null))
     assertNotEquals(guide, guide.copy(discoveryDate = null))
     assertNotEquals(guide, guide.copy(isFavorite = true))
+    assertNotEquals(guide, guide.copy(wikidataId = "Q243"))
+    assertNotEquals(
+        guide.copy(wikidataId = "Q243"),
+        guide.copy(wikidataId = "Q244"),
+    )
     assertNotEquals(
         guide,
         guide.copy(shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS)),
@@ -87,6 +93,21 @@ class GuideTest {
   fun newGuidesAreNotFavoritesAndFavoriteChangesTheHashCode() {
     assertEquals(false, guide.isFavorite)
     assertNotEquals(guide.hashCode(), guide.copy(isFavorite = true).hashCode())
+  }
+
+  @Test
+  fun guidesHaveNoWikidataIdByDefault() {
+    assertNull(guide.wikidataId)
+  }
+
+  @Test
+  fun wikidataIdParticipatesInEqualityAndHashCode() {
+    val withQid = guide.copy(wikidataId = "Q243")
+    val equalWithQid = withQid.copy(photoBytes = byteArrayOf(1, 2, 3))
+
+    assertEquals(withQid, equalWithQid)
+    assertEquals(withQid.hashCode(), equalWithQid.hashCode())
+    assertNotEquals(guide.hashCode(), withQid.hashCode())
   }
 
   @Test
