@@ -24,7 +24,10 @@ interface AchievementRepository {
   suspend fun getUnlockedAchievements(): List<UnlockedAchievement>
 
   /**
-   * Observes the signed-in user's unlocked achievements as a real-time stream.
+   * Observes the signed-in user's unlocked achievements as a real-time stream. Reacts to
+   * authentication state changes by re-subscribing when the signed-in user changes, and fails with
+   * [AchievementRepositoryException.UnauthenticatedUser] upon collection or sign-out when no valid
+   * user is signed in.
    *
    * @return A [Flow] emitting sorted [UnlockedAchievement] lists whenever changes occur.
    */

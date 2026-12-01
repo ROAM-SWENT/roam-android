@@ -10,9 +10,13 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -90,28 +94,22 @@ class FirestoreAchievementRepository(
 
   /**
    * Observes the signed-in user's unlocked achievements in real time, including metadata changes
-   * for offline cache updates.
+   * for offline cache updates. Reacts to authentication state changes by detaching the previous
+   * Firestore listener and re-subscribing for the new user, or failing with
+   * [AchievementRepositoryException.UnauthenticatedUser] upon collection or sign-out when no valid
+   * user is signed in.
    *
    * @return A [Flow] emitting sorted [UnlockedAchievement] lists whenever the collection changes.
-   * @throws AchievementRepositoryException.UnauthenticatedUser if no valid signed-in user exists.
    */
-  override fun observeUnlockedAchievements(): Flow<List<UnlockedAchievement>> {
-    val uid = requireCurrentUid()
-    return callbackFlow {
-      val registration =
-          achievementsCollection(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error
-            ->
-            if (error != null) {
-              close(AchievementRepositoryException.FirestoreFailure(error))
-              return@addSnapshotListener
-            }
-            val items =
-                snapshot?.documents.orEmpty().mapNotNull(::fromDocument).let(::sortAchievements)
-            trySend(items)
-          }
-      awaitClose { registration.remove() }
-    }
-  }
+  @OptIn(ExperimentalCoroutinesApi::class)
+  override fun observeUnlockedAchievements(): Flow<List<UnlockedAchievement>> =
+      observeCurrentUid().flatMapLatest { uid ->
+        if (uid == null) {
+          flow { throw AchievementRepositoryException.UnauthenticatedUser() }
+        } else {
+          observeAchievementsForUid(uid)
+        }
+      }
 
   /**
    * Loads unlocked achievements for [userUid] sorted by ascending
@@ -138,6 +136,33 @@ class FirestoreAchievementRepository(
           .let(::sortAchievements)
     }
   }
+
+  private fun observeCurrentUid(): Flow<String?> = callbackFlow {
+    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+      trySend(firebaseAuth.currentUser?.uid?.takeIf(UID_REGEX::matches))
+    }
+    auth.addAuthStateListener(listener)
+    trySend(auth.currentUser?.uid?.takeIf(UID_REGEX::matches))
+    awaitClose { auth.removeAuthStateListener(listener) }
+  }
+      .distinctUntilChanged()
+
+  private fun observeAchievementsForUid(uid: String): Flow<List<UnlockedAchievement>> =
+      callbackFlow {
+        val registration =
+            achievementsCollection(uid).addSnapshotListener(MetadataChanges.INCLUDE) {
+                snapshot,
+                error ->
+              if (error != null) {
+                close(AchievementRepositoryException.FirestoreFailure(error))
+                return@addSnapshotListener
+              }
+              val items =
+                  snapshot?.documents.orEmpty().mapNotNull(::fromDocument).let(::sortAchievements)
+              trySend(items)
+            }
+        awaitClose { registration.remove() }
+      }
 
   private fun achievementsCollection(uid: String) =
       firestore.collection(USERS_COLLECTION).document(uid).collection(ACHIEVEMENTS_COLLECTION)
