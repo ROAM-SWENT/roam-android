@@ -128,6 +128,10 @@ val MaterialTheme.photoButtonContainer: Color
 val MaterialTheme.accentIcon: Color
   @Composable get() = if (isDark) LoadingProgressAccent else HomeAccentGreen
 
+/** Teal text of a clickable link on a card surface. */
+val MaterialTheme.linkText: Color
+  @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
 /** Secondary text on a surface, such as a hint or an empty-state message. */
 val MaterialTheme.secondaryText: Color
   @Composable get() = if (isDark) colorScheme.onSurfaceVariant else HomeTextSecondary
