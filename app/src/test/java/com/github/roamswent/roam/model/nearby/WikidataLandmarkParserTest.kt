@@ -55,6 +55,21 @@ class WikidataLandmarkParserTest {
   }
 
   @Test
+  fun matchesOnlyTheCanonicalWikidataEntityIri() {
+    // Wikidata item IRIs are identifiers defined with http; they are compared, never fetched.
+    val landmarks =
+        WikidataLandmarkParser.parse(
+            response(
+                rowWithItem("http://www.wikidata.org/entity/Q1", "Canonical"),
+                rowWithItem("https://www.wikidata.org/entity/Q2", "Not the canonical IRI"),
+                rowWithItem("http://www.wikidata.org/wiki/Q3", "Page URL, not an entity"),
+            )
+        )
+
+    assertEquals(listOf("Q1"), landmarks.map { it.id })
+  }
+
+  @Test
   fun keepsTheDescriptionOptional() {
     val landmarks =
         WikidataLandmarkParser.parse(
