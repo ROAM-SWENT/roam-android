@@ -1,6 +1,9 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -23,7 +26,9 @@ import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -292,6 +297,42 @@ class SharedMonumentDetailRouteTest {
 
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Louvre")
     assertEquals(listOf("friend" to "louvre"), requested)
+  }
+
+  @Test
+  fun supersededLoadIsCancelledWithoutShowingAnError() {
+    var cancelled = false
+    var guideId by mutableStateOf("slow")
+    val repository =
+        object : MonumentSharingRepository by FakeMonumentSharingRepository() {
+          override suspend fun getSharedGuideFrom(ownerUid: String, guideId: String): Guide? {
+            if (guideId != "slow") return louvre
+            try {
+              awaitCancellation()
+            } catch (exception: CancellationException) {
+              cancelled = true
+              throw exception
+            }
+          }
+        }
+    composeTestRule.setContent {
+      SampleAppTheme {
+        SharedMonumentDetailRoute(
+            ownerUid = "friend",
+            guideId = guideId,
+            repository = repository,
+            onBackClick = {},
+            wishlistRepository = FakeWishlistRepository(),
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.shared_monument_detail_loading).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { guideId = "louvre" }
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Louvre")
+    composeTestRule.onNodeWithTag(C.Tag.shared_monument_detail_error).assertDoesNotExist()
+    assertTrue(cancelled)
   }
 
   private fun setRoute(
