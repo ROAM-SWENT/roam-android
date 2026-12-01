@@ -338,4 +338,7 @@
     <string name="achievement_first_friend_description">Ajoutez votre premier ami sur Roam.</string>
     <string name="achievement_friends_5_title">Compagnons de voyage</string>
     <string name="achievement_friends_5_description">Connectez-vous avec 5 amis sur Roam.</string>
+    <string name="profile_title">Profil</string>
+    <string name="profile_tab_overview">Vue d\'ensemble</string>
+    <string name="profile_tab_settings">Paramètres</string>
 </resources>

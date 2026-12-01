@@ -337,4 +337,7 @@
     <string name="achievement_first_friend_description">Add your first friend on Roam.</string>
     <string name="achievement_friends_5_title">Travel Crew</string>
     <string name="achievement_friends_5_description">Connect with 5 friends on Roam.</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_tab_overview">Overview</string>
+    <string name="profile_tab_settings">Settings</string>
 </resources>
