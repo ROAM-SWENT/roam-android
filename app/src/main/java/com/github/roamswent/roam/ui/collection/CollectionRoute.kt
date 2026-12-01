@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
@@ -39,7 +38,6 @@ fun CollectionRoute(
     profileAvatarBytes: ByteArray? = null,
     onProfileClicked: () -> Unit = {},
     onPickFromGallery: () -> Unit = {},
-    achievementEvaluator: AchievementEvaluator? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -52,10 +50,8 @@ fun CollectionRoute(
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
   val resolvedAchievementEvaluator =
-      remember(achievementEvaluator, repository) {
-        achievementEvaluator
-            ?: DefaultAchievementEvaluatorProvider(savedGuideRepository = repository)
-                .asLazyEvaluator()
+      remember(repository) {
+        DefaultAchievementEvaluatorProvider(savedGuideRepository = repository).asLazyEvaluator()
       }
   val viewModel: SavedGuidesViewModel = viewModel {
     SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator)

@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
 import com.github.roamswent.roam.R
-import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
@@ -61,7 +60,6 @@ fun SavedMonumentDetailRoute(
     friendRepository: FriendRepository? = null,
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
-    achievementEvaluator: AchievementEvaluator? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -74,10 +72,8 @@ fun SavedMonumentDetailRoute(
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
   val resolvedAchievementEvaluator =
-      remember(achievementEvaluator, repository) {
-        achievementEvaluator
-            ?: DefaultAchievementEvaluatorProvider(savedGuideRepository = repository)
-                .asLazyEvaluator()
+      remember(repository) {
+        DefaultAchievementEvaluatorProvider(savedGuideRepository = repository).asLazyEvaluator()
       }
   val viewModel: SavedGuidesViewModel = viewModel {
     SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator).also {

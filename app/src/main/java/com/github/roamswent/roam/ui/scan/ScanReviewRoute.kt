@@ -17,7 +17,6 @@ import androidx.navigation.NavHostController
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
-import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
@@ -66,7 +65,6 @@ fun ScanReviewRoute(
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
     onStartDiscovery: (() -> Unit) -> Unit = { proceed -> proceed() },
-    achievementEvaluatorOverride: AchievementEvaluator? = null,
 ) {
   val context = LocalContext.current
   val capturedImageManager = remember(context) { FileCapturedImageManager(context, Dispatchers.IO) }
@@ -123,20 +121,10 @@ fun ScanReviewRoute(
               }
             }
       }
-  val resolvedFriendRepository =
-      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
-  val resolvedProfileRepository =
-      remember(publicProfileRepository) {
-        publicProfileRepository ?: FirestorePublicProfileRepository()
-      }
-  val achievementEvaluator: AchievementEvaluator =
-      remember(achievementEvaluatorOverride, savedGuideRepository, resolvedFriendRepository) {
-        achievementEvaluatorOverride
-            ?: DefaultAchievementEvaluatorProvider(
-                    savedGuideRepository = savedGuideRepository,
-                    friendRepository = resolvedFriendRepository,
-                )
-                .asLazyEvaluator()
+  val achievementEvaluator =
+      remember(savedGuideRepository) {
+        DefaultAchievementEvaluatorProvider(savedGuideRepository = savedGuideRepository)
+            .asLazyEvaluator()
       }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {
@@ -152,6 +140,12 @@ fun ScanReviewRoute(
                 (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository(),
             achievementEvaluator = achievementEvaluator,
         )
+      }
+  val resolvedFriendRepository =
+      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
+  val resolvedProfileRepository =
+      remember(publicProfileRepository) {
+        publicProfileRepository ?: FirestorePublicProfileRepository()
       }
   val sharingViewModel: CollectionSharingViewModel =
       viewModel(key = "scan-sharing-$uri") {
