@@ -78,6 +78,7 @@ import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.EmailVerificationScreen
+import com.github.roamswent.roam.ui.authentication.ForgotPasswordScreen
 import com.github.roamswent.roam.ui.authentication.SignInScreen
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.authentication.SignUpScreen
@@ -520,10 +521,28 @@ internal fun RoamApp(
                   { onSignedIn(locationPermissionController) }
                 } ?: registerProfileViewModel::checkCurrentProfile,
             onSignUp = { navController.navigate(Routes.SignUp) },
+            onForgotPassword = { email -> navController.navigate(Routes.forgotPassword(email)) },
             onEmailVerification = {
               navController.navigate(Routes.EmailVerification) { launchSingleTop = true }
             },
             onSignInClickOverride = testOverrides?.onSignInClick,
+        )
+      }
+      composable(
+          route = Routes.ForgotPasswordPattern,
+          arguments =
+              listOf(
+                  navArgument(Routes.ForgotPasswordEmailArg) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                  }
+              ),
+      ) { backStackEntry ->
+        ForgotPasswordScreen(
+            authViewModel = authViewModel,
+            initialEmail =
+                backStackEntry.arguments?.getString(Routes.ForgotPasswordEmailArg).orEmpty(),
+            onBack = { navController.popBackStack() },
         )
       }
       composable(Routes.SignUp) {

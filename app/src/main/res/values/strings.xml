@@ -12,6 +12,12 @@
     <string name="sign_in_email_label">Email</string>
     <string name="sign_in_password_label">Password</string>
     <string name="sign_in_email_button">Sign in</string>
+    <string name="sign_in_forgot_password">Forgot password?</string>
+    <string name="forgot_password_title">Reset your password</string>
+    <string name="forgot_password_message">Enter your email address and we’ll send a reset link if an account exists.</string>
+    <string name="forgot_password_submit">Send reset link</string>
+    <string name="password_reset_sent">If an account exists for this email, you’ll receive a password reset link shortly.</string>
+    <string name="password_reset_error">We couldn’t send the reset email. Please try again.</string>
     <string name="sign_up_button">Create account</string>
     <string name="sign_up_title">Create your account</string>
     <string name="sign_up_password_confirmation_label">Confirm password</string>

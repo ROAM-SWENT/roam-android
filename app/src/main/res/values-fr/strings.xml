@@ -12,6 +12,12 @@
     <string name="sign_in_email_label">E-mail</string>
     <string name="sign_in_password_label">Mot de passe</string>
     <string name="sign_in_email_button">Se connecter</string>
+    <string name="sign_in_forgot_password">Mot de passe oublié ?</string>
+    <string name="forgot_password_title">Réinitialiser votre mot de passe</string>
+    <string name="forgot_password_message">Saisissez votre adresse e-mail. Si un compte existe, nous vous enverrons un lien de réinitialisation.</string>
+    <string name="forgot_password_submit">Envoyer le lien</string>
+    <string name="password_reset_sent">Si un compte existe pour cette adresse, vous recevrez bientôt un lien de réinitialisation.</string>
+    <string name="password_reset_error">Impossible d’envoyer l’e-mail de réinitialisation. Veuillez réessayer.</string>
     <string name="sign_up_button">Créer un compte</string>
     <string name="sign_up_title">Créez votre compte</string>
     <string name="sign_up_password_confirmation_label">Confirmer le mot de passe</string>

@@ -8,6 +8,10 @@ import android.net.Uri
 object Routes {
   const val SignIn = "sign_in"
   const val SignUp = "sign_up"
+  const val ForgotPassword = "forgot_password"
+  const val ForgotPasswordEmailArg = "email"
+  const val ForgotPasswordPattern =
+      "$ForgotPassword?$ForgotPasswordEmailArg={$ForgotPasswordEmailArg}"
   const val EmailVerification = "email_verification"
   const val RegisterProfile = "register_profile"
   const val Home = "home"
@@ -35,6 +39,10 @@ object Routes {
   fun friendCollection(friendUid: String, friendName: String): String =
       "$FriendCollection/${Uri.encode(friendUid)}" +
           if (friendName.isEmpty()) "" else "?$FriendNameArg=${Uri.encode(friendName)}"
+
+  /** Route that opens password recovery with a prefilled email address. */
+  fun forgotPassword(email: String): String =
+      "$ForgotPassword?$ForgotPasswordEmailArg=${Uri.encode(email)}"
 
   const val SharedMonumentDetail = "shared_monument_detail"
   const val SharedMonumentDetailPattern =

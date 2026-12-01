@@ -69,6 +69,14 @@ class AuthRepositoryFirebase(
         Result.failure(mapEmailAuthError("Email verification", e))
       }
 
+  override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
+      try {
+        auth.sendPasswordResetEmail(email).await()
+        Result.success(Unit)
+      } catch (e: Exception) {
+        Result.failure(mapEmailAuthError("Password reset", e))
+      }
+
   override suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
 
   override suspend fun reloadEmailVerificationStatus(): Result<Boolean> =

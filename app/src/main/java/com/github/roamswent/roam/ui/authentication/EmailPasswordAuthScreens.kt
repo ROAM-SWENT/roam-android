@@ -182,3 +182,77 @@ fun EmailVerificationScreen(
     }
   }
 }
+
+@Composable
+fun ForgotPasswordScreen(
+    authViewModel: SignInViewModel,
+    initialEmail: String,
+    onBack: () -> Unit,
+) {
+  val uiState by authViewModel.uiState.collectAsState()
+  var email by remember(initialEmail) { mutableStateOf(initialEmail) }
+
+  LaunchedEffect(initialEmail) { authViewModel.clearPasswordResetState() }
+
+  Scaffold(
+      modifier = Modifier.fillMaxSize().testTag(C.Tag.forgot_password_screen_container),
+  ) { padding ->
+    Column(
+        modifier = Modifier.fillMaxSize().imePadding().padding(padding).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+      Text(
+          text = stringResource(R.string.forgot_password_title),
+          style = MaterialTheme.typography.headlineSmall,
+      )
+      Spacer(Modifier.height(16.dp))
+      Text(
+          text = stringResource(R.string.forgot_password_message),
+          style = MaterialTheme.typography.bodyLarge,
+          textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      )
+      Spacer(Modifier.height(24.dp))
+      OutlinedTextField(
+          value = email,
+          onValueChange = { email = it },
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.forgot_password_email),
+          label = { Text(stringResource(R.string.sign_in_email_label)) },
+          singleLine = true,
+          enabled = !uiState.isPasswordResetLoading,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+      )
+      uiState.passwordResetError?.let { error ->
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text =
+                error.formatArg?.let { stringResource(error.messageRes, it) }
+                    ?: stringResource(error.messageRes),
+            color = MaterialTheme.colorScheme.error,
+        )
+      }
+      if (uiState.passwordResetEmailSent) {
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.password_reset_sent))
+      }
+      Spacer(Modifier.height(16.dp))
+      Button(
+          onClick = { authViewModel.sendPasswordResetEmail(email) },
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.forgot_password_submit),
+          enabled = !uiState.isPasswordResetLoading,
+      ) {
+        if (uiState.isPasswordResetLoading) {
+          CircularProgressIndicator()
+        } else {
+          Text(stringResource(R.string.forgot_password_submit))
+        }
+      }
+      TextButton(
+          onClick = onBack,
+          modifier = Modifier.testTag(C.Tag.forgot_password_back),
+      ) {
+        Text(stringResource(R.string.sign_up_back))
+      }
+    }
+  }
+}
