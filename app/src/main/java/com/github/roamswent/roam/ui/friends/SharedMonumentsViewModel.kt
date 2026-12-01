@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 /**
  * State of the screen listing the monuments shared with the user.
  *
- * @property cards The cards of the current page in repository order.
+ * @property cards The cards of the current page, most recently shared first; undated shares last.
  * @property pageIndex Zero-based index of the current page.
  * @property pageCount Number of pages, at least 1 even when there is no card.
  * @property isLoading Whether the shared monuments are being loaded.
@@ -58,11 +58,10 @@ data class SharedMonumentsUiState(
  * Builds the cards of the monuments friends shared with the user and serves them one page at a
  * time, so that the screen only passes cards to a list and forwards the user's actions.
  *
- * The backend has no share date or cross-friend query, so the guides of each friend are read in
- * parallel and kept in repository order without claiming a share-date ordering. A friend whose
- * guides cannot be read is skipped; loading only fails when no friend could be read at all. The
- * city and country of the visible cards are resolved lazily, and the wishlist state follows the
- * wishlist repository.
+ * The guides of each friend are read in parallel and sorted by their guide-wide share date. Legacy
+ * shares without a date come last in repository order. A friend whose guides cannot be read is
+ * skipped; loading only fails when no friend could be read at all. The city and country of the
+ * visible cards are resolved lazily, and the wishlist state follows the wishlist repository.
  */
 internal class SharedMonumentsViewModel(
     private val friendRepository: FriendRepository,
@@ -118,7 +117,7 @@ internal class SharedMonumentsViewModel(
     publish()
     loadJob = viewModelScope.launch {
       try {
-        entries = loadEntries()
+        entries = loadEntries().sortedByDescending { it.guide.shareSettings.sharedAtMillis }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -225,7 +224,7 @@ internal class SharedMonumentsViewModel(
         guideId = entry.guide.id,
         friendName = entry.friendName,
         friendAvatarBytes = entry.friendAvatarBytes,
-        sharedAtMillis = null,
+        sharedAtMillis = entry.guide.shareSettings.sharedAtMillis,
         monumentName = entry.guide.monumentName,
         city = locality?.city,
         country = locality?.country,

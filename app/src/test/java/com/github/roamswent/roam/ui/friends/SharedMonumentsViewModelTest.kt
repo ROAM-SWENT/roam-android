@@ -137,6 +137,36 @@ class SharedMonumentsViewModelTest {
       }
 
   @Test
+  fun sharedDatesOrderCardsAndLeaveLegacySharesUndated() =
+      runTest(dispatcher) {
+        val now = 1_000_000_000_000L
+        shareFrom(
+            "ada",
+            guide("old-scan", now - 400L * 24 * 60 * 60 * 1000).let {
+              it.copy(shareSettings = it.shareSettings.copy(sharedAtMillis = now))
+            },
+            guide("legacy", now),
+        )
+        shareFrom(
+            "grace",
+            guide("older-share", now).let {
+              it.copy(shareSettings = it.shareSettings.copy(sharedAtMillis = now - 1))
+            },
+        )
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("ada/old-scan", "grace/older-share", "ada/legacy"),
+            viewModel.uiState.value.cards.map { it.id },
+        )
+        assertEquals(
+            listOf(now, now - 1, null),
+            viewModel.uiState.value.cards.map { it.sharedAtMillis },
+        )
+      }
+
+  @Test
   fun noFriendsGivesOneEmptyPage() =
       runTest(dispatcher) {
         coEvery { friends.getFriends() } returns emptyList()

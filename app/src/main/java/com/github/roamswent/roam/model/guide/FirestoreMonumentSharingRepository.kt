@@ -1,5 +1,4 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
-// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 
@@ -55,6 +54,9 @@ class FirestoreMonumentSharingRepository(
             val updates =
                 mutableMapOf<String, Any>(
                     GuideFirestoreMapper.SHARE_AUDIENCE_FIELD to audience.name,
+                    GuideFirestoreMapper.SHARED_AT_FIELD to
+                        if (audience == ShareAudience.NONE) FieldValue.delete()
+                        else FieldValue.serverTimestamp(),
                 )
 
             if (audience == ShareAudience.SELECTED_FRIENDS) {
@@ -98,6 +100,7 @@ class FirestoreMonumentSharingRepository(
 
             val rawAudience = snapshot.getString(GuideFirestoreMapper.SHARE_AUDIENCE_FIELD)
             val updates = mutableMapOf<String, Any>()
+            updates[GuideFirestoreMapper.SHARED_AT_FIELD] = FieldValue.serverTimestamp()
             if (rawAudience == null || rawAudience == ShareAudience.NONE.name) {
               updates[GuideFirestoreMapper.SHARE_AUDIENCE_FIELD] =
                   ShareAudience.SELECTED_FRIENDS.name

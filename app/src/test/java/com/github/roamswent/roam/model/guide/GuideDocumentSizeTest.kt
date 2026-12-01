@@ -172,6 +172,17 @@ class GuideDocumentSizeTest {
     )
   }
 
+  @Test
+  fun estimatesShareTimestamp() {
+    val base = guide(photoBytes = byteArrayOf())
+    val dated = base.copy(shareSettings = base.shareSettings.copy(sharedAtMillis = 123L))
+    assertEquals(
+        17L,
+        GuideDocumentSize.estimatedBytes(dated, documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath),
+    )
+  }
+
   private fun guide(photoBytes: ByteArray) =
       Guide(
           id = "guide-id",
