@@ -185,6 +185,26 @@ class WishlistScreenTest {
   }
 
   @Test
+  fun availableCardOpensTheSharedGuideWithItsOwnerAndGuideIds() {
+    val opened = mutableListOf<Pair<String, String>>()
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionScreen(
+            state = SavedGuidesUiState(),
+            wishlistState =
+                WishlistUiState(
+                    listOf(monument.copy(sourceOwnerUid = "friend", sourceGuideId = "guide-1"))
+                ),
+            initialShowWishlist = true,
+            onWishlistGuideClick = { ownerUid, guideId -> opened += ownerUid to guideId },
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.collection_wishlist_card).performClick()
+    assertEquals(listOf("friend" to "guide-1"), opened)
+  }
+
+  @Test
   fun coordinatesAreShownWhenNoLocationNameIsAvailable() {
     composeTestRule.setContent {
       SampleAppTheme {
