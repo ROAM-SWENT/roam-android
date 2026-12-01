@@ -102,4 +102,73 @@ class AndroidLocationNameResolverTest {
     shadow.setFromLocation(listOf(Address(Locale.ENGLISH).apply { locality = "Paris" }))
     assertEquals(LocationName("Paris", ""), resolver.resolve(coordinates))
   }
+
+  @Test
+  fun looksUpTheCoarsenedCoordinates() = runTest {
+    ShadowGeocoder.setIsPresent(true)
+    val coarseGeocoder = mockk<Geocoder>()
+    every { coarseGeocoder.getFromLocation(48.858, 2.294, 1) } returns
+        listOf(Address(Locale.ENGLISH).apply { locality = "Paris" })
+
+    val name = AndroidLocationNameResolver(coarseGeocoder).resolve(Coordinates(48.858412, 2.294481))
+
+    assertEquals(LocationName("Paris", ""), name)
+  }
+
+  @Test
+  fun returnsNullWhenTheGeocoderRejectsTheCoordinates() = runTest {
+    ShadowGeocoder.setIsPresent(true)
+    val rejectingGeocoder = mockk<Geocoder>()
+    every { rejectingGeocoder.getFromLocation(48.86, 2.34, 1) } throws
+        IllegalArgumentException("bad")
+    assertNull(AndroidLocationNameResolver(rejectingGeocoder).resolve(coordinates))
+  }
+
+  @Test
+  fun treatsBlankFieldsAsMissing() = runTest {
+    ShadowGeocoder.setIsPresent(true)
+    shadow.setFromLocation(
+        listOf(
+            Address(Locale.ENGLISH).apply {
+              subAdminArea = " "
+              countryName = "France"
+            }
+        )
+    )
+    assertEquals(LocationName("", "France"), resolver.resolve(coordinates))
+
+    shadow.setFromLocation(
+        listOf(
+            Address(Locale.ENGLISH).apply {
+              locality = "Paris"
+              countryName = " "
+            }
+        )
+    )
+    assertEquals(LocationName("Paris", ""), resolver.resolve(coordinates))
+
+    shadow.setFromLocation(
+        listOf(
+            Address(Locale.ENGLISH).apply {
+              subAdminArea = " "
+              countryName = " "
+            }
+        )
+    )
+    assertNull(resolver.resolve(coordinates))
+  }
+
+  @Test
+  fun trimsTheNames() = runTest {
+    ShadowGeocoder.setIsPresent(true)
+    shadow.setFromLocation(
+        listOf(
+            Address(Locale.ENGLISH).apply {
+              locality = " Paris "
+              countryName = " France "
+            }
+        )
+    )
+    assertEquals(LocationName("Paris", "France"), resolver.resolve(coordinates))
+  }
 }

@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +30,23 @@ class WishlistMonumentKeyTest {
     assertThrowsIllegalArgument("long") {
       WishlistMonumentKey.forSharedGuide("alice", "g".repeat(129))
     }
+  }
+
+  @Test
+  fun sharedGuideKeyErrorsNameTheInvalidId() {
+    val ownerError =
+        assertThrows(IllegalArgumentException::class.java) {
+          WishlistMonumentKey.forSharedGuide("a/b", "guide")
+        }
+    assertTrue(ownerError.message.orEmpty().contains("sourceOwnerUid"))
+    assertTrue(ownerError.message.orEmpty().contains("a/b"))
+
+    val guideError =
+        assertThrows(IllegalArgumentException::class.java) {
+          WishlistMonumentKey.forSharedGuide("alice", "x/y")
+        }
+    assertTrue(guideError.message.orEmpty().contains("sourceGuideId"))
+    assertTrue(guideError.message.orEmpty().contains("x/y"))
   }
 
   @Test
