@@ -46,6 +46,7 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -330,6 +331,29 @@ fun ExploreScreen(
       // Wait for the saved monuments (a few frames at most) so the first frame is already framed
       // on them rather than on the world view.
       if (shouldShowExploreMap(userLocation, monumentsLoaded)) {
+        val friendMonuments by
+            exploreViewModel.friendMonuments.collectAsStateWithLifecycle(
+                minActiveState = Lifecycle.State.RESUMED
+            )
+        val friendGroups = remember(friendMonuments) { friendMonuments.groupFriendPins() }
+        val visibleOwners =
+            remember(friendGroups) {
+              buildSet { friendGroups.forEach { addAll(it.visibleOwnerUids) } }
+            }
+        var selectedFriendGroup by remember { mutableStateOf<Pair<String, String>?>(null) }
+        val openSharedPin: (ExploreSharedPin) -> Unit = { pin ->
+          selectedFriendGroup = null
+          selectedMonumentId = null
+          onSharedMonumentClick(pin.ownerUid, pin.monument.guideId)
+        }
+        val artwork = mutableMapOf<String, FriendMarkerArtwork>()
+        friendMonuments.forEach { friend ->
+          if (friend.ownerUid in visibleOwners) {
+            key(friend.ownerUid) {
+              artwork[friend.ownerUid] = rememberFriendMarkerArtwork(friend.profile)
+            }
+          }
+        }
         GoogleMap(
             modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.explore_map },
             cameraPositionState = cameraPositionState,
@@ -351,37 +375,64 @@ fun ExploreScreen(
                   state = remember(position) { MarkerState(position = position) },
                   isSelected = selectedMonumentId == monument.guideId,
                   onClick = {
+                    selectedFriendGroup = null
                     selectedMonumentId = monument.guideId
                     true
                   },
               )
             }
           }
-          val friendMonuments by
-              exploreViewModel.friendMonuments.collectAsStateWithLifecycle(
-                  minActiveState = Lifecycle.State.RESUMED
+          friendGroups.forEach { group ->
+            val first = group.first
+            val groupId = first.key
+            key(groupId) {
+              val position =
+                  remember(first.monument.coordinates) { first.monument.coordinates.toLatLng() }
+              val markerState = remember { MarkerState(position = position) }
+              SideEffect { markerState.position = position }
+              val icon =
+                  if (group.ownerUids.size == 1) artwork.getValue(first.ownerUid).icon
+                  else
+                      rememberFriendGroupIcon(
+                          group.visibleOwnerUids.map(artwork::getValue),
+                          group.additionalOwnerCount,
+                      )
+              Marker(
+                  state = markerState,
+                  title =
+                      if (group.pins.size == 1) first.monument.name
+                      else
+                          stringResource(
+                              R.string.explore_friend_pin_group_marker,
+                              first.monument.name,
+                              group.pins.size,
+                          ),
+                  icon = icon,
+                  anchor = Offset(0.5f, 1f),
+                  onClick = {
+                    selectedMonumentId = null
+                    selectedFriendGroup = groupId
+                    true
+                  },
               )
-          friendMonuments.forEach { friend ->
-            key(friend.ownerUid) {
-              val avatarIcon = rememberFriendMarkerIcon(friend.profile)
-              friend.monuments.forEach { monument ->
-                key(monument.guideId) {
-                  val position = remember(monument.coordinates) { monument.coordinates.toLatLng() }
-                  val markerState = remember { MarkerState(position = position) }
-                  markerState.position = position
-                  Marker(
-                      state = markerState,
-                      title = monument.name,
-                      icon = avatarIcon,
-                      anchor = Offset(0.5f, 1f),
-                      onClick = {
-                        selectedMonumentId = null
-                        onSharedMonumentClick(friend.ownerUid, monument.guideId)
-                        true
-                      },
-                  )
-                }
-              }
+            }
+          }
+        }
+        selectedFriendGroup?.let { selectedId ->
+          val group = friendGroups.firstOrNull { it.pins.any { pin -> pin.key == selectedId } }
+          if (group == null) {
+            LaunchedEffect(selectedId) { selectedFriendGroup = null }
+          } else {
+            key(selectedId) {
+              ExploreFriendPreview(
+                  group = group,
+                  friends = friendMonuments,
+                  mapArtwork = artwork,
+                  viewModel = exploreViewModel,
+                  onDismiss = { selectedFriendGroup = null },
+                  onGuideClick = openSharedPin,
+                  modifier = Modifier.align(Alignment.BottomCenter),
+              )
             }
           }
         }
@@ -399,12 +450,16 @@ fun ExploreScreen(
             onExpand = { isMonumentExpanded = true },
             onMinimize = { isMonumentExpanded = false },
             // The Scan halo rises 36 dp above the dock body reserved by the route.
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE),
         )
       }
     }
   }
 }
+
+internal val EXPLORE_CARD_DOCK_CLEARANCE = 36.dp
 
 /** Draws the bundled world map, sea then land, with theme colors. Markers stay on top of it. */
 @Composable
@@ -469,16 +524,7 @@ internal fun ExploreMonumentCard(
     onExpand: () -> Unit = {},
     onMinimize: () -> Unit = {},
 ) {
-  Card(
-      modifier =
-          modifier
-              .fillMaxWidth()
-              .then(if (isExpanded) Modifier.fillMaxHeight(0.75f) else Modifier)
-              .padding(16.dp)
-              .then(if (isExpanded) Modifier else Modifier.clickable(onClick = onExpand)),
-      shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
-  ) {
+  ExplorePreviewSurface(modifier, isExpanded, onExpand) {
     if (isExpanded) {
       Column(
           modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
@@ -503,7 +549,8 @@ internal fun ExploreMonumentCard(
         }
         ExploreMonumentPhoto(
             monument = monument,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(220.dp),
+            modifier =
+                Modifier.fillMaxWidth().padding(top = 12.dp).height(EXPLORE_PREVIEW_PHOTO_HEIGHT),
         )
         Text(
             text = monument.description,
@@ -517,7 +564,7 @@ internal fun ExploreMonumentCard(
           modifier = Modifier.fillMaxWidth().padding(16.dp),
           verticalAlignment = Alignment.Top,
       ) {
-        ExploreMonumentPhoto(monument)
+        ExploreMonumentPhoto(monument, Modifier.size(EXPLORE_PREVIEW_THUMBNAIL_SIZE))
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
           Text(
               text = monument.name,
@@ -545,9 +592,37 @@ internal fun ExploreMonumentCard(
 }
 
 @Composable
-private fun ExploreMonumentPhoto(
+internal fun ExplorePreviewSurface(
+    modifier: Modifier,
+    isExpanded: Boolean,
+    onExpand: () -> Unit,
+    expandedHeightFraction: Float = EXPANDED_PREVIEW_HEIGHT_FRACTION,
+    content: @Composable () -> Unit,
+) {
+  Card(
+      modifier =
+          modifier
+              .fillMaxWidth()
+              .then(if (isExpanded) Modifier.fillMaxHeight(expandedHeightFraction) else Modifier)
+              .padding(EXPLORE_PREVIEW_PADDING)
+              .then(if (isExpanded) Modifier else Modifier.clickable(onClick = onExpand)),
+      shape = RoundedCornerShape(EXPLORE_PREVIEW_RADIUS),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+  ) {
+    content()
+  }
+}
+
+internal val EXPLORE_PREVIEW_PADDING = 16.dp
+internal val EXPLORE_PREVIEW_PHOTO_HEIGHT = 220.dp
+internal val EXPLORE_PREVIEW_THUMBNAIL_SIZE = 96.dp
+private val EXPLORE_PREVIEW_RADIUS = 20.dp
+private const val EXPANDED_PREVIEW_HEIGHT_FRACTION = 0.75f
+
+@Composable
+internal fun ExploreMonumentPhoto(
     monument: ExploreMonument,
-    modifier: Modifier = Modifier.size(96.dp),
+    modifier: Modifier = Modifier,
 ) {
   val photoModifier = modifier.clip(RoundedCornerShape(12.dp))
   if (monument.photoBytes.isEmpty()) {
