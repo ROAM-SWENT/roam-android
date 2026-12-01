@@ -289,7 +289,7 @@ private fun SettingsContent(
     onAddInterest: (String) -> Unit,
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
-    initialTab: ProfileTab = ProfileTab.Overview,
+    initialTab: ProfileTab,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }

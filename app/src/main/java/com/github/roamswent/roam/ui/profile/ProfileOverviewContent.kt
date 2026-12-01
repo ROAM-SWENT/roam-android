@@ -3,36 +3,41 @@
 package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
-import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
-import com.github.roamswent.roam.ui.theme.onAccentContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContent
+import com.github.roamswent.roam.ui.theme.profileTabInactiveContent
+import com.github.roamswent.roam.ui.theme.profileTabTrackContainer
 import com.github.roamswent.roam.ui.theme.secondaryText
 
 /** Top-level tabs displayed on the Profile screen. */
@@ -81,14 +86,13 @@ data class ProfileOverviewHeader(
 }
 
 /**
- * Segmented control allowing the user to switch between [ProfileTab.Overview] and
+ * Pill-inside-pill switcher allowing the user to switch between [ProfileTab.Overview] and
  * [ProfileTab.Settings].
  *
  * @param selectedTab Currently active [ProfileTab].
  * @param onTabSelected Callback invoked when a tab is selected.
- * @param modifier Modifier applied to the segmented button row.
+ * @param modifier Modifier applied to the outer tab track container.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileTabSelector(
     selectedTab: ProfileTab,
@@ -100,20 +104,49 @@ fun ProfileTabSelector(
           Triple(ProfileTab.Overview, R.string.profile_tab_overview, C.Tag.profile_tab_overview),
           Triple(ProfileTab.Settings, R.string.profile_tab_settings, C.Tag.profile_tab_settings),
       )
-  SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-    tabs.forEachIndexed { index, (tab, labelRes, tag) ->
-      SegmentedButton(
-          selected = selectedTab == tab,
-          onClick = { onTabSelected(tab) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-          colors =
-              SegmentedButtonDefaults.colors(
-                  activeContainerColor = MaterialTheme.accentContainer,
-                  activeContentColor = MaterialTheme.onAccentContainer,
-              ),
-          modifier = Modifier.heightIn(min = 40.dp).testTag(tag),
-      ) {
-        Text(text = stringResource(labelRes), style = MaterialTheme.typography.labelLarge)
+  Surface(
+      modifier = modifier.fillMaxWidth(),
+      shape = CircleShape,
+      color = MaterialTheme.profileTabTrackContainer,
+  ) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      tabs.forEach { (tab, labelRes, tag) ->
+        val isSelected = selectedTab == tab
+        Surface(
+            modifier =
+                Modifier.weight(1f)
+                    .heightIn(min = 40.dp)
+                    .clip(CircleShape)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.Tab,
+                        onClick = { onTabSelected(tab) },
+                    )
+                    .testTag(tag),
+            shape = CircleShape,
+            color = if (isSelected) MaterialTheme.profileTabActiveContainer else Color.Transparent,
+        ) {
+          Box(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              contentAlignment = Alignment.Center,
+          ) {
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color =
+                    if (isSelected) {
+                      MaterialTheme.profileTabActiveContent
+                    } else {
+                      MaterialTheme.profileTabInactiveContent
+                    },
+                textAlign = TextAlign.Center,
+            )
+          }
+        }
       }
     }
   }

@@ -1,6 +1,7 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.theme
 
 import androidx.compose.material3.MaterialTheme
@@ -179,5 +180,21 @@ val MaterialTheme.destructiveContainer: Color
 /** Content of a destructive action button. */
 val MaterialTheme.destructiveContent: Color
   @Composable get() = if (isDark) colorScheme.error else SignOutContent
+
+/** Track container behind the Profile screen's pill-inside-pill tab switcher. */
+val MaterialTheme.profileTabTrackContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerLow else Color(0xFFE5EFE6)
+
+/** Active pill container for the selected Profile tab. */
+val MaterialTheme.profileTabActiveContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerHighest else HomeAccentGreen
+
+/** Label color for the selected Profile tab. */
+val MaterialTheme.profileTabActiveContent: Color
+  @Composable get() = if (isDark) colorScheme.onSurface else OnBrand
+
+/** Label color for an unselected Profile tab. */
+val MaterialTheme.profileTabInactiveContent: Color
+  @Composable get() = if (isDark) colorScheme.onSurfaceVariant else HomeAccentGreen
 
 private const val PHOTO_BUTTON_ALPHA = 0.85f
