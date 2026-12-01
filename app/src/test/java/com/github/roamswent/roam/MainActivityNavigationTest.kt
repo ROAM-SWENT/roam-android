@@ -66,8 +66,6 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
-import com.github.roamswent.roam.model.onboarding.FakeOnboardingRepository
-import com.github.roamswent.roam.model.onboarding.OnboardingRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
@@ -168,21 +166,17 @@ class MainActivityNavigationTest {
         .commit()
   }
 
-  /** A first sign-in shows onboarding; skipping it records completion and opens Home. */
+  /** A new account sees onboarding after registering its username; skipping it opens Home. */
   @Test
-  fun newUserSeesOnboardingAfterSignInThenHome() {
+  fun newAccountSeesOnboardingAfterRegistrationThenHome() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
-    val onboarding = FakeOnboardingRepository()
-    val authState = MutableStateFlow(AuthUIState())
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        authState,
+        MutableStateFlow(AuthUIState(user = mock())),
         onNavControllerReady = { navController[0] = it },
-        onboardingRepository = onboarding,
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
     )
-    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
-
-    authState.value = AuthUIState(user = userWithUid(ONBOARDING_USER_ID))
+    registerUsername()
 
     waitAndAssertDisplayed(C.Tag.onboarding_screen)
     assertEquals(listOf(Routes.Onboarding), backStackRoutes(checkNotNull(navController[0])))
@@ -190,34 +184,33 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
-    assertEquals(setOf(ONBOARDING_USER_ID), onboarding.completedUserIds.value)
   }
 
   /** Onboarding runs before the location permission prompt, which follows Get started. */
   @Test
   fun onboardingGetStartedRequestsLocationPermission() {
-    val onboarding = FakeOnboardingRepository()
     renderApp(
-        MutableStateFlow(AuthUIState(user = userWithUid(ONBOARDING_USER_ID))),
-        onboardingRepository = onboarding,
+        MutableStateFlow(AuthUIState(user = mock())),
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
     )
+    registerUsername()
     waitAndAssertDisplayed(C.Tag.onboarding_screen)
     assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
 
     repeat(5) { composeTestRule.onNodeWithTag(C.Tag.onboarding_next).performClick() }
 
     waitForLocationPermissionRequest()
-    assertEquals(setOf(ONBOARDING_USER_ID), onboarding.completedUserIds.value)
   }
 
-  /** A user who already completed onboarding goes straight to Home. */
+  /** Signing in to an existing account, on any device, goes straight to Home. */
   @Test
-  fun returningUserSkipsOnboarding() {
+  fun signInWithExistingProfileSkipsOnboarding() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
-    renderApp(
-        MutableStateFlow(AuthUIState(user = userWithUid(ONBOARDING_USER_ID))),
-        onboardingRepository = FakeOnboardingRepository(setOf(ONBOARDING_USER_ID)),
-    )
+    val authState = MutableStateFlow(AuthUIState())
+    renderApp(authState)
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+
+    authState.value = AuthUIState(user = mock())
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.onboarding_screen).assertDoesNotExist()
@@ -229,15 +222,16 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = userWithUid(ONBOARDING_USER_ID))),
+        MutableStateFlow(AuthUIState(user = mock())),
         onNavControllerReady = { navController[0] = it },
         notificationNavigationOnLaunch =
             NotificationNavigationRequest(
                 NotificationNavigation.Friends,
                 preserveBackStack = false,
             ),
-        onboardingRepository = FakeOnboardingRepository(),
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
     )
+    registerUsername()
     waitAndAssertDisplayed(C.Tag.onboarding_screen)
     composeTestRule.waitForIdle()
     assertEquals(Routes.Onboarding, navController[0]?.currentDestination?.route)
@@ -253,8 +247,11 @@ class MainActivityNavigationTest {
     )
   }
 
-  private fun userWithUid(uid: String): FirebaseUser =
-      mock<FirebaseUser>().also { whenever(it.uid).thenReturn(uid) }
+  private fun registerUsername() {
+    waitAndAssertDisplayed(C.Tag.register_profile_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.register_profile_username).performTextInput("traveler_1")
+    composeTestRule.onNodeWithTag(C.Tag.register_profile_submit).performClick()
+  }
 
   @Test
   fun startsAtSignInWithoutAccessToHomeOrScan() {
@@ -684,8 +681,11 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.register_profile_username).performTextInput("traveler_1")
     composeTestRule.onNodeWithTag(C.Tag.register_profile_submit).performClick()
 
-    val request = waitForLocationPermissionRequest()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
     assertEquals("traveler_1", repository.registeredUsername)
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
+
+    val request = waitForLocationPermissionRequest()
     waitForGone(C.Tag.home_screen_container)
     dispatchLocationPermissionResult(request, granted = true)
 
@@ -2384,7 +2384,6 @@ class MainActivityNavigationTest {
       monumentSharingRepository: MonumentSharingRepository? = null,
       friendRepository: FriendRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
-      onboardingRepository: OnboardingRepository? = null,
   ) {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(authState)
@@ -2439,7 +2438,6 @@ class MainActivityNavigationTest {
                           notificationInstallationRepositoryOverride,
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
-                      onboardingRepository = onboardingRepository,
                   ),
               notificationNavigationOnLaunch = notificationNavigationOnLaunch,
               notificationNavigationEvents = notificationNavigationEvents,
@@ -2615,9 +2613,5 @@ class MainActivityNavigationTest {
     composeTestRule.waitUntil {
       composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()
     }
-  }
-
-  private companion object {
-    const val ONBOARDING_USER_ID = "onboarding-user"
   }
 }

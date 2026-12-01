@@ -63,8 +63,6 @@ import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
-import com.github.roamswent.roam.model.onboarding.DataStoreOnboardingRepository
-import com.github.roamswent.roam.model.onboarding.OnboardingRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
@@ -129,7 +127,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 
 /**
  * Clears tab and settings back stacks saved during navigation.
@@ -221,8 +218,6 @@ internal data class RoamAppTestOverrides(
     val exploreLocationPermissionController: LocationPermissionController? = null,
     val notificationInstallationRepository: NotificationInstallationRepository? = null,
     val privateProfileRepository: ProfileRepository? = null,
-    /** Onboarding state; when overrides are set without it, onboarding is treated as completed. */
-    val onboardingRepository: OnboardingRepository? = null,
 )
 
 @Composable
@@ -278,12 +273,6 @@ internal fun RoamApp(
   val notificationPermissionDecisionRepository =
       remember(context.applicationContext) {
         SharedPreferencesNotificationPermissionDecisionRepository(context.applicationContext)
-      }
-  val onboardingRepository: OnboardingRepository? =
-      remember(context.applicationContext) {
-        testOverrides?.onboardingRepository
-            ?: if (testOverrides == null) DataStoreOnboardingRepository(context.applicationContext)
-            else null
       }
   // Home becomes the navigation root, whether the user arrives from sign-in or from onboarding.
   val navigateToHome = {
@@ -391,7 +380,9 @@ internal fun RoamApp(
                 currentBackStackEntry?.destination?.route == Routes.EmailVerification ||
                 currentBackStackEntry?.destination?.route == Routes.RegisterProfile
         ) {
-          if (needsOnboarding(onboardingRepository, authUiState.user?.uid.orEmpty())) {
+          // Only a new account passes through profile registration, so returning users who sign
+          // in, on any device, skip onboarding.
+          if (currentBackStackEntry?.destination?.route == Routes.RegisterProfile) {
             navController.navigate(Routes.Onboarding) {
               popUpTo(navController.graph.id) { inclusive = true }
             }
@@ -576,11 +567,7 @@ internal fun RoamApp(
         RegisterProfileScreen(registerProfileViewModel, onCancel = cancelProfileRegistration)
       }
       composable(Routes.Onboarding) {
-        val repository = onboardingRepository ?: return@composable
-        val userId = authUiState.user?.uid.orEmpty()
-        val onboardingViewModel: OnboardingViewModel = viewModel {
-          OnboardingViewModel(repository, userId)
-        }
+        val onboardingViewModel: OnboardingViewModel = viewModel { OnboardingViewModel() }
         OnboardingRoute(onboardingViewModel, onFinished = requestPostSignInPermissions)
       }
       composable(Routes.Home) {
@@ -889,21 +876,5 @@ fun RefreshProfileOnResume(homeViewModel: HomeViewModel) {
     lifecycleOwner.lifecycle.addObserver(observer)
 
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-  }
-}
-
-/**
- * Whether [userId] still has to see onboarding. A storage failure skips it rather than blocking the
- * user out of the app.
- */
-private suspend fun needsOnboarding(repository: OnboardingRepository?, userId: String): Boolean {
-  if (repository == null) return false
-  return try {
-    !repository.isCompleted(userId).first()
-  } catch (exception: CancellationException) {
-    throw exception
-  } catch (exception: Exception) {
-    Log.e(TAG, "Could not read the onboarding state.", exception)
-    false
   }
 }

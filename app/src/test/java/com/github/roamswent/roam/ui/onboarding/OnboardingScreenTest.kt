@@ -17,11 +17,9 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.R
-import com.github.roamswent.roam.model.onboarding.FakeOnboardingRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,11 +29,10 @@ import org.robolectric.RobolectricTestRunner
 class OnboardingScreenTest {
   @get:Rule val composeTestRule = createComposeRule()
   private val context = ApplicationProvider.getApplicationContext<Context>()
-  private val repository = FakeOnboardingRepository()
   private var finishedCalls = 0
 
   private fun render(): OnboardingViewModel {
-    val viewModel = OnboardingViewModel(repository, USER_ID)
+    val viewModel = OnboardingViewModel()
     composeTestRule.setContent {
       SampleAppTheme(darkTheme = false, dynamicColor = false) {
         OnboardingRoute(viewModel, onFinished = { finishedCalls++ })
@@ -83,7 +80,6 @@ class OnboardingScreenTest {
     composeTestRule.waitForIdle()
 
     assertEquals(1, finishedCalls)
-    assertTrue(USER_ID in repository.completedUserIds.value)
     assertEquals(false, viewModel.uiState.value.isFinished)
   }
 
@@ -96,7 +92,6 @@ class OnboardingScreenTest {
     composeTestRule.waitForIdle()
 
     assertEquals(1, finishedCalls)
-    assertTrue(USER_ID in repository.completedUserIds.value)
   }
 
   @Test
@@ -116,7 +111,7 @@ class OnboardingScreenTest {
 
   @Test
   fun darkTheme_rendersEverySlide() {
-    val viewModel = OnboardingViewModel(repository, USER_ID)
+    val viewModel = OnboardingViewModel()
     composeTestRule.setContent {
       SampleAppTheme(darkTheme = true, dynamicColor = false) {
         OnboardingRoute(viewModel, onFinished = {})
@@ -130,9 +125,5 @@ class OnboardingScreenTest {
         composeTestRule.waitForIdle()
       }
     }
-  }
-
-  private companion object {
-    const val USER_ID = "user-1"
   }
 }
