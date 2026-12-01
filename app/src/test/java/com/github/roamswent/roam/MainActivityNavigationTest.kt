@@ -192,6 +192,28 @@ class MainActivityNavigationTest {
   }
 
   @Test
+  fun forgotPasswordNavigatesWithPrefilledEmailAndBackToSignIn() {
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState()),
+        onNavControllerReady = { navController[0] = it },
+    )
+
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.sign_in_email).performTextInput("traveler@example.com")
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.forgot_password_screen_container)
+    composeTestRule
+        .onNodeWithTag(C.Tag.forgot_password_email)
+        .assertTextEquals("Email", "traveler@example.com", includeEditableText = true)
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_back).performClick()
+
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+    assertEquals(Routes.SignIn, navController[0]?.currentDestination?.route)
+  }
+
+  @Test
   fun unverifiedEmailUserIsBlockedAtEmailVerification() {
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(

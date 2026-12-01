@@ -13,9 +13,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -195,21 +197,93 @@ class SignInScreenRobolectricTest {
     val viewModel = mock<SignInViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(AuthUIState()))
     var signUpCount = 0
+    var forgotPasswordEmail: String? = null
 
     composeTestRule.setContent {
       SignInScreen(
           authViewModel = viewModel,
           onSignUp = { signUpCount++ },
+          onForgotPassword = { forgotPasswordEmail = it },
       )
     }
 
     composeTestRule.onNodeWithTag(C.Tag.sign_in_email).performTextInput("traveler@example.com")
     composeTestRule.onNodeWithTag(C.Tag.sign_in_password).performTextInput("secret1")
     composeTestRule.onNodeWithTag(C.Tag.sign_in_email_button).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_button).performClick()
     composeTestRule.onNodeWithTag(C.Tag.sign_up_button).performClick()
 
     verify(viewModel).signInWithEmail("traveler@example.com", "secret1")
+    assertEquals("traveler@example.com", forgotPasswordEmail)
     assertEquals(1, signUpCount)
+  }
+
+  @Test
+  fun forgotPasswordScreen_prefillsEmailAndProvidesBackNavigation() {
+    val viewModel = mock<SignInViewModel>()
+    whenever(viewModel.uiState).thenReturn(MutableStateFlow(AuthUIState()))
+    var backCount = 0
+
+    composeTestRule.setContent {
+      ForgotPasswordScreen(
+          authViewModel = viewModel,
+          initialEmail = "traveler@example.com",
+          onBack = { backCount++ },
+      )
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.forgot_password_email)
+        .assert(hasText("traveler@example.com"))
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_submit).performClick()
+    verify(viewModel).sendPasswordResetEmail("traveler@example.com")
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_back).performClick()
+    assertEquals(1, backCount)
+  }
+
+  @Test
+  fun forgotPasswordScreen_showsGenericConfirmationAndErrorStates() {
+    val viewModel = mock<SignInViewModel>()
+    val state = MutableStateFlow(AuthUIState(passwordResetEmailSent = true))
+    whenever(viewModel.uiState).thenReturn(state)
+
+    composeTestRule.setContent {
+      ForgotPasswordScreen(
+          authViewModel = viewModel,
+          initialEmail = "",
+          onBack = {},
+      )
+    }
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.password_reset_sent))
+        .assertIsDisplayed()
+    state.value = AuthUIState(passwordResetError = AuthError(R.string.password_reset_error))
+    composeTestRule.waitForIdle()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.password_reset_error))
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun forgotPasswordScreen_loadingDisablesFormButKeepsBackAvailable() {
+    val viewModel = mock<SignInViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(MutableStateFlow(AuthUIState(isPasswordResetLoading = true)))
+    var backCount = 0
+
+    composeTestRule.setContent {
+      ForgotPasswordScreen(
+          authViewModel = viewModel,
+          initialEmail = "",
+          onBack = { backCount++ },
+      )
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_email).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_submit).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_back).performClick()
+    assertEquals(1, backCount)
   }
 
   @Test

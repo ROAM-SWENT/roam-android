@@ -377,6 +377,101 @@ class SignInViewModelTest {
       }
 
   @Test
+  fun sendPasswordResetEmail_successUpdatesResetState() =
+      runTest(dispatcher) {
+        whenever(repository.sendPasswordResetEmail("roam@example.com"))
+            .thenReturn(Result.success(Unit))
+        val viewModel = SignInViewModel(repository)
+
+        viewModel.sendPasswordResetEmail(" roam@example.com ")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.passwordResetEmailSent)
+        assertFalse(viewModel.uiState.value.isPasswordResetLoading)
+        assertNull(viewModel.uiState.value.passwordResetError)
+        verify(repository).sendPasswordResetEmail("roam@example.com")
+      }
+
+  @Test
+  fun sendPasswordResetEmail_rejectsInvalidEmailBeforeRepository() =
+      runTest(dispatcher) {
+        val viewModel = SignInViewModel(repository)
+
+        viewModel.sendPasswordResetEmail("not-an-email")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isPasswordResetLoading)
+        assertEquals(
+            R.string.auth_validation_email,
+            viewModel.uiState.value.passwordResetError?.messageRes,
+        )
+        verify(repository, never()).sendPasswordResetEmail(any())
+      }
+
+  @Test
+  fun sendPasswordResetEmail_repositoryFailureUsesGenericError() =
+      runTest(dispatcher) {
+        whenever(repository.sendPasswordResetEmail("roam@example.com"))
+            .thenReturn(Result.failure(IllegalStateException("unknown account")))
+        val viewModel = SignInViewModel(repository)
+
+        viewModel.sendPasswordResetEmail("roam@example.com")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isPasswordResetLoading)
+        assertFalse(viewModel.uiState.value.passwordResetEmailSent)
+        assertEquals(
+            AuthError(R.string.password_reset_error),
+            viewModel.uiState.value.passwordResetError,
+        )
+      }
+
+  @Test
+  fun sendPasswordResetEmail_ignoresDuplicateSubmissionWhileLoading() =
+      runTest(dispatcher) {
+        val pendingResult = CompletableDeferred<Result<Unit>>()
+        var resetCalls = 0
+        repository =
+            object : AuthRepository {
+              override suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser> =
+                  Result.failure(UnsupportedOperationException())
+
+              override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
+                resetCalls++
+                return pendingResult.await()
+              }
+
+              override fun currentUser(): FirebaseUser? = null
+
+              override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+
+              override fun signOut(): Result<Unit> = Result.success(Unit)
+            }
+        val viewModel = SignInViewModel(repository)
+
+        viewModel.sendPasswordResetEmail("roam@example.com")
+        runCurrent()
+        viewModel.sendPasswordResetEmail("roam@example.com")
+        pendingResult.complete(Result.success(Unit))
+        advanceUntilIdle()
+
+        assertEquals(1, resetCalls)
+        assertTrue(viewModel.uiState.value.passwordResetEmailSent)
+        assertFalse(viewModel.uiState.value.isPasswordResetLoading)
+      }
+
+  @Test
+  fun clearPasswordResetState_clearsOnlyResetStatus() {
+    val viewModel = SignInViewModel(repository)
+    viewModel.sendPasswordResetEmail("not-an-email")
+
+    viewModel.clearPasswordResetState()
+
+    assertNull(viewModel.uiState.value.passwordResetError)
+    assertFalse(viewModel.uiState.value.passwordResetEmailSent)
+  }
+
+  @Test
   fun signUpWithEmail_sendsVerificationAndUpdatesUser() =
       runTest(dispatcher) {
         whenever(repository.signUpWithEmail("roam@example.com", "password"))
