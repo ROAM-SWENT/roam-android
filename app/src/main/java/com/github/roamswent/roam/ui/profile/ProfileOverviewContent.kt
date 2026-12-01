@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -110,7 +111,7 @@ fun ProfileTabSelector(
       color = MaterialTheme.profileTabTrackContainer,
   ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(4.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup().padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       tabs.forEach { (tab, labelRes, tag) ->
