@@ -18,7 +18,14 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 internal object WikidataLandmarkParser {
 
-  private const val ENTITY_PREFIX = "http://www.wikidata.org/entity/"
+  /**
+   * Canonical RDF IRI prefix of Wikidata items, as written in SPARQL results. It is an identifier
+   * compared with strings, never a URL that is fetched, and Wikidata defines it with `http`: using
+   * `https` here would reject every result. Requests themselves go to the HTTPS
+   * [WikidataNearbyLandmarkRepository.ENDPOINT].
+   */
+  private const val ENTITY_PREFIX =
+      "http://www.wikidata.org/entity/" // NOSONAR: RDF IRI, not a request
 
   private const val NUMBER = """[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"""
 
