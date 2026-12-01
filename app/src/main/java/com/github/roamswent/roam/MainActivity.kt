@@ -63,6 +63,8 @@ import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
+import com.github.roamswent.roam.model.onboarding.DataStoreOnboardingRepository
+import com.github.roamswent.roam.model.onboarding.OnboardingRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
@@ -102,6 +104,8 @@ import com.github.roamswent.roam.ui.notifications.NotificationCleanup
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationParser
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
+import com.github.roamswent.roam.ui.onboarding.OnboardingRoute
+import com.github.roamswent.roam.ui.onboarding.OnboardingViewModel
 import com.github.roamswent.roam.ui.permission.CameraPermissionDialog
 import com.github.roamswent.roam.ui.permission.CameraPermissionState
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
@@ -125,6 +129,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Clears tab and settings back stacks saved during navigation.
@@ -216,6 +221,8 @@ internal data class RoamAppTestOverrides(
     val exploreLocationPermissionController: LocationPermissionController? = null,
     val notificationInstallationRepository: NotificationInstallationRepository? = null,
     val privateProfileRepository: ProfileRepository? = null,
+    /** Onboarding state; when overrides are set without it, onboarding is treated as completed. */
+    val onboardingRepository: OnboardingRepository? = null,
 )
 
 @Composable
@@ -272,8 +279,15 @@ internal fun RoamApp(
       remember(context.applicationContext) {
         SharedPreferencesNotificationPermissionDecisionRepository(context.applicationContext)
       }
+  val onboardingRepository: OnboardingRepository? =
+      remember(context.applicationContext) {
+        testOverrides?.onboardingRepository
+            ?: if (testOverrides == null) DataStoreOnboardingRepository(context.applicationContext)
+            else null
+      }
+  // Home becomes the navigation root, whether the user arrives from sign-in or from onboarding.
   val navigateToHome = {
-    navController.navigate(Routes.Home) { popUpTo(Routes.SignIn) { inclusive = true } }
+    navController.navigate(Routes.Home) { popUpTo(navController.graph.id) { inclusive = true } }
   }
   val notificationPermissionController =
       rememberNotificationPermissionController(notificationPermissionDecisionRepository) {
@@ -319,6 +333,14 @@ internal fun RoamApp(
       rememberLocationPermissionController(locationPermissionDecisionRepository) {
         requestNotificationPermission()
       }
+  // Asked once the user is signed in and has seen onboarding, then Home opens.
+  val requestPostSignInPermissions = {
+    if (locationPermissionController.state.value.decision == LocationPermissionDecision.NOT_ASKED) {
+      locationPermissionController.requestPermission()
+    } else {
+      requestNotificationPermission()
+    }
+  }
   val cameraAvailable = rememberCameraAvailability()
   var showPermissionDialog by remember { mutableStateOf(false) }
   val permissionController = rememberCameraPermissionController { granted ->
@@ -369,13 +391,12 @@ internal fun RoamApp(
                 currentBackStackEntry?.destination?.route == Routes.EmailVerification ||
                 currentBackStackEntry?.destination?.route == Routes.RegisterProfile
         ) {
-          if (
-              locationPermissionController.state.value.decision ==
-                  LocationPermissionDecision.NOT_ASKED
-          ) {
-            locationPermissionController.requestPermission()
+          if (needsOnboarding(onboardingRepository, authUiState.user?.uid.orEmpty())) {
+            navController.navigate(Routes.Onboarding) {
+              popUpTo(navController.graph.id) { inclusive = true }
+            }
           } else {
-            requestNotificationPermission()
+            requestPostSignInPermissions()
           }
         }
       }
@@ -405,6 +426,7 @@ internal fun RoamApp(
                     Routes.SignUp,
                     Routes.EmailVerification,
                     Routes.RegisterProfile,
+                    Routes.Onboarding,
                 ) &&
             pendingNotificationNavigation != null
     ) {
@@ -552,6 +574,14 @@ internal fun RoamApp(
       }
       composable(Routes.RegisterProfile) {
         RegisterProfileScreen(registerProfileViewModel, onCancel = cancelProfileRegistration)
+      }
+      composable(Routes.Onboarding) {
+        val repository = onboardingRepository ?: return@composable
+        val userId = authUiState.user?.uid.orEmpty()
+        val onboardingViewModel: OnboardingViewModel = viewModel {
+          OnboardingViewModel(repository, userId)
+        }
+        OnboardingRoute(onboardingViewModel, onFinished = requestPostSignInPermissions)
       }
       composable(Routes.Home) {
         val homeViewModel: HomeViewModel = viewModel {
@@ -859,5 +889,21 @@ fun RefreshProfileOnResume(homeViewModel: HomeViewModel) {
     lifecycleOwner.lifecycle.addObserver(observer)
 
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+}
+
+/**
+ * Whether [userId] still has to see onboarding. A storage failure skips it rather than blocking the
+ * user out of the app.
+ */
+private suspend fun needsOnboarding(repository: OnboardingRepository?, userId: String): Boolean {
+  if (repository == null) return false
+  return try {
+    !repository.isCompleted(userId).first()
+  } catch (exception: CancellationException) {
+    throw exception
+  } catch (exception: Exception) {
+    Log.e(TAG, "Could not read the onboarding state.", exception)
+    false
   }
 }
