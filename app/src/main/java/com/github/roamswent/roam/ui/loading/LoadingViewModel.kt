@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.ui.loading
 
@@ -9,6 +10,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.AchievementDefinition
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.ai.BlockedException
 import com.github.roamswent.roam.model.ai.ConfigurationException
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
@@ -112,6 +115,7 @@ class LoadingViewModel(
     private val sharingRepository: MonumentSharingRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val newGuideId: () -> String = { UUID.randomUUID().toString() },
+    private val achievementEvaluator: AchievementEvaluator? = null,
 ) : ViewModel() {
   private val _showLoading = MutableStateFlow(false)
   val showLoading: StateFlow<Boolean> = _showLoading.asStateFlow()
@@ -173,6 +177,16 @@ class LoadingViewModel(
   /** ID of the guide saved from this discovery, or null while there is none to update. */
   val savedGuideId: StateFlow<String?> = _savedGuideId.asStateFlow()
 
+  private val _newlyUnlockedAchievements =
+      MutableStateFlow<List<AchievementDefinition>>(emptyList())
+  /** Achievements newly unlocked during this discovery or sharing session. */
+  val newlyUnlockedAchievements: StateFlow<List<AchievementDefinition>> =
+      _newlyUnlockedAchievements.asStateFlow()
+
+  private val _achievementError = MutableStateFlow<Exception?>(null)
+  /** Failure from the most recent non-blocking achievement evaluation, or `null`. */
+  val achievementError: StateFlow<Exception?> = _achievementError.asStateFlow()
+
   private var activeGuideId: String? = null
   /** Favourite value the repository last confirmed, restored when the latest write fails. */
   private var confirmedFavorite = false
@@ -208,6 +222,9 @@ class LoadingViewModel(
     viewModelScope.launch {
       try {
         sharing.setShareAudience(guideId, audience, friendUids)
+        if (audience != ShareAudience.NONE) {
+          evaluateAchievements()
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -226,6 +243,12 @@ class LoadingViewModel(
   /** Clears the latest sharing error after it has been displayed. */
   fun clearSharingError() {
     _sharingError.value = null
+  }
+
+  /** Clears [newlyUnlockedAchievements] and [achievementError] once handled by the UI. */
+  fun clearAchievementFeedback() {
+    _newlyUnlockedAchievements.value = emptyList()
+    _achievementError.value = null
   }
 
   private val _uiState = MutableStateFlow<LoadingUiState>(LoadingUiState.Loading)
@@ -386,7 +409,10 @@ class LoadingViewModel(
             }
             false
           }
-      if (saved && verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
+      if (saved) {
+        if (verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
+        evaluateAchievements()
+      }
     }
   }
 
@@ -402,6 +428,23 @@ class LoadingViewModel(
     } catch (exception: Exception) {
       Log.w(TAG, "The verified monument could not be recorded on the leaderboard.", exception)
       _verifiedMonumentError.value = exception
+    }
+  }
+
+  private suspend fun evaluateAchievements() {
+    val evaluator = achievementEvaluator ?: return
+    _achievementError.value = null
+    try {
+      val result = evaluator.evaluateAndUnlock()
+      if (result.newlyUnlocked.isNotEmpty()) {
+        _newlyUnlockedAchievements.value =
+            (_newlyUnlockedAchievements.value + result.newlyUnlocked).distinctBy { it.id }
+      }
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (exception: Exception) {
+      Log.w(TAG, "Achievement evaluation failed.", exception)
+      _achievementError.value = exception
     }
   }
 

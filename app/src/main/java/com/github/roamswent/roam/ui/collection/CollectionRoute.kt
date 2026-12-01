@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.collection
 
 import androidx.compose.runtime.Composable
@@ -9,6 +10,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.DefaultMonumentSharingProvider
@@ -35,6 +40,7 @@ fun CollectionRoute(
     profileAvatarBytes: ByteArray? = null,
     onProfileClicked: () -> Unit = {},
     onPickFromGallery: () -> Unit = {},
+    achievementEvaluator: AchievementEvaluator? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -46,8 +52,22 @@ fun CollectionRoute(
       remember(monumentSharingProvider) {
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
+  val resolvedAchievementEvaluator =
+      remember(achievementEvaluator, repository) {
+        achievementEvaluator
+            ?: run {
+              val provider = DefaultAchievementEvaluatorProvider(savedGuideRepository = repository)
+              object : AchievementEvaluator {
+                override suspend fun getProgress(): List<AchievementProgress> =
+                    provider.evaluator().getProgress()
+
+                override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
+                    provider.evaluator().evaluateAndUnlock()
+              }
+            }
+      }
   val viewModel: SavedGuidesViewModel = viewModel {
-    SavedGuidesViewModel(repository, sharingRepository)
+    SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator)
   }
   val sharingViewModel: CollectionSharingViewModel = viewModel {
     CollectionSharingViewModel(resolvedFriendRepository, resolvedProfileRepository)

@@ -1,9 +1,12 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.guide
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.model.achievement.AchievementDefinition
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
@@ -53,12 +56,17 @@ data class SavedGuidesUiState(
     /** Whether the collection screen shows only favourite guides. [guides] is never filtered. */
     val showFavoritesOnly: Boolean = false,
     val searchQuery: String = "",
+    /** Achievements newly unlocked by saving or sharing guides. */
+    val newlyUnlockedAchievements: List<AchievementDefinition> = emptyList(),
+    /** Failure from the most recent non-blocking achievement evaluation, or `null`. */
+    val achievementError: Exception? = null,
 )
 
 /** Saves and retrieves the current user's guides and exposes operation status through [uiState]. */
 class SavedGuidesViewModel(
     private val repository: SavedGuideRepository,
     private val sharingRepository: MonumentSharingRepository? = null,
+    private val achievementEvaluator: AchievementEvaluator? = null,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(SavedGuidesUiState())
   val uiState: StateFlow<SavedGuidesUiState> = _uiState.asStateFlow()
@@ -197,6 +205,7 @@ class SavedGuidesViewModel(
               _uiState.update {
                 it.copy(guides = it.guides.upsert(savedGuide), savedGuideId = savedGuide.id)
               }
+              evaluateAchievements()
             }
           } catch (exception: CancellationException) {
             rollbackFailedSave(guideToSave.id, previousGuide)
@@ -399,6 +408,9 @@ class SavedGuidesViewModel(
         } else if (pending != null) {
           pendingSharing[guideId] = pending.copy(rollbackTo = requested)
         }
+        if (audience != ShareAudience.NONE) {
+          evaluateAchievements()
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -427,6 +439,14 @@ class SavedGuidesViewModel(
   /** Clears [SavedGuidesUiState.sharingError] once the UI has shown it. */
   fun clearSharingError() {
     _uiState.update { it.copy(sharingError = null) }
+  }
+
+  /**
+   * Clears [SavedGuidesUiState.newlyUnlockedAchievements] and [SavedGuidesUiState.achievementError]
+   * once handled by the UI.
+   */
+  fun clearAchievementFeedback() {
+    _uiState.update { it.copy(newlyUnlockedAchievements = emptyList(), achievementError = null) }
   }
 
   /** Clears operation errors and the last save result from the UI state. */
@@ -507,4 +527,24 @@ class SavedGuidesViewModel(
   }
 
   private fun sharingGuideIds(): Set<String> = pendingSharing.keys.toSet()
+
+  private suspend fun evaluateAchievements() {
+    val evaluator = achievementEvaluator ?: return
+    _uiState.update { it.copy(achievementError = null) }
+    try {
+      val result = evaluator.evaluateAndUnlock()
+      if (result.newlyUnlocked.isNotEmpty()) {
+        _uiState.update { state ->
+          state.copy(
+              newlyUnlockedAchievements =
+                  (state.newlyUnlockedAchievements + result.newlyUnlocked).distinctBy { it.id }
+          )
+        }
+      }
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (exception: Exception) {
+      _uiState.update { it.copy(achievementError = exception) }
+    }
+  }
 }

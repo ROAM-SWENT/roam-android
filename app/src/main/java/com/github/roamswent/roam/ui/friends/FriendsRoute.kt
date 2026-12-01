@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.friends
@@ -12,6 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.FirestoreLeaderboardRepository
@@ -38,6 +43,7 @@ fun FriendsRoute(
     friendRepository: FriendRepository? = null,
     publicProfileRepository: PublicProfileRepository? = null,
     leaderboardRepository: LeaderboardRepository? = null,
+    achievementEvaluator: AchievementEvaluator? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -53,11 +59,27 @@ fun FriendsRoute(
                 publicProfileRepository = resolvedProfileRepository,
             )
       }
+  val resolvedAchievementEvaluator =
+      remember(achievementEvaluator, resolvedFriendRepository) {
+        achievementEvaluator
+            ?: run {
+              val provider =
+                  DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
+              object : AchievementEvaluator {
+                override suspend fun getProgress(): List<AchievementProgress> =
+                    provider.evaluator().getProgress()
+
+                override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
+                    provider.evaluator().evaluateAndUnlock()
+              }
+            }
+      }
   val viewModel: FriendsViewModel = viewModel {
     FriendsViewModel(
         resolvedFriendRepository,
         resolvedProfileRepository,
         resolvedLeaderboardRepository,
+        achievementEvaluator = resolvedAchievementEvaluator,
     )
   }
   val state by viewModel.uiState.collectAsState()

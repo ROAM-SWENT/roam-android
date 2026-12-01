@@ -1,0 +1,206 @@
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
+
+package com.github.roamswent.roam.model.achievement
+
+import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.guide.ShareAudience
+import java.util.Locale
+
+/** Resolves the set of distinct city identifiers represented across a user's saved [Guide]s. */
+fun interface CityResolver {
+  /**
+   * Resolves distinct normalized city identifiers from [guides].
+   *
+   * @param guides The user's saved guides to inspect.
+   * @return The set of distinct city identifiers found.
+   */
+  suspend fun resolveDistinctCities(guides: List<Guide>): Set<String>
+}
+
+/** Default [CityResolver] implementation that always returns an empty set. */
+object NoOpCityResolver : CityResolver {
+  override suspend fun resolveDistinctCities(guides: List<Guide>): Set<String> = emptySet()
+}
+
+/**
+ * Aggregated user activity counts used to evaluate [AchievementCatalog] conditions.
+ *
+ * @property savedScans Total number of saved monument scans.
+ * @property uniqueMonuments Number of distinct monument names discovered.
+ * @property distinctCities Number of distinct cities represented in saved guides.
+ * @property sharedMonuments Number of saved guides shared with at least one audience.
+ * @property acceptedFriends Number of accepted friendships.
+ * @throws IllegalArgumentException if any count is negative.
+ */
+data class AchievementActivitySnapshot(
+    val savedScans: Int = 0,
+    val uniqueMonuments: Int = 0,
+    val distinctCities: Int = 0,
+    val sharedMonuments: Int = 0,
+    val acceptedFriends: Int = 0,
+) {
+  init {
+    require(savedScans >= 0) { "savedScans must be non-negative" }
+    require(uniqueMonuments >= 0) { "uniqueMonuments must be non-negative" }
+    require(distinctCities >= 0) { "distinctCities must be non-negative" }
+    require(sharedMonuments >= 0) { "sharedMonuments must be non-negative" }
+    require(acceptedFriends >= 0) { "acceptedFriends must be non-negative" }
+  }
+
+  /**
+   * Returns the activity count corresponding to [metric].
+   *
+   * @param metric The [AchievementMetric] to look up.
+   * @return The current non-negative count for [metric].
+   */
+  fun countFor(metric: AchievementMetric): Int =
+      when (metric) {
+        AchievementMetric.SAVED_SCANS -> savedScans
+        AchievementMetric.UNIQUE_MONUMENTS -> uniqueMonuments
+        AchievementMetric.DISTINCT_CITIES -> distinctCities
+        AchievementMetric.SHARED_MONUMENTS -> sharedMonuments
+        AchievementMetric.ACCEPTED_FRIENDS -> acceptedFriends
+      }
+
+  companion object {
+    /**
+     * Builds an [AchievementActivitySnapshot] from raw user data.
+     *
+     * @param guides The user's saved monument guides.
+     * @param acceptedFriendCount The number of accepted friendships.
+     * @param distinctCities Distinct city identifiers resolved from [guides].
+     * @return The computed [AchievementActivitySnapshot].
+     * @throws IllegalArgumentException if [acceptedFriendCount] is negative.
+     */
+    fun from(
+        guides: List<Guide>,
+        acceptedFriendCount: Int,
+        distinctCities: Set<String> = emptySet(),
+    ): AchievementActivitySnapshot =
+        AchievementActivitySnapshot(
+            savedScans = guides.size,
+            uniqueMonuments =
+                guides
+                    .map { it.monumentName.trim().lowercase(Locale.ROOT) }
+                    .filter(String::isNotEmpty)
+                    .toSet()
+                    .size,
+            distinctCities = distinctCities.size,
+            sharedMonuments = guides.count { it.shareSettings.audience != ShareAudience.NONE },
+            acceptedFriends = acceptedFriendCount,
+        )
+  }
+}
+
+/**
+ * Outcome of evaluating all catalog achievements and persisting any newly satisfied unlocks.
+ *
+ * @property newlyUnlocked Catalog definitions that were newly unlocked during this evaluation.
+ * @property progress Full ordered progress list across [AchievementCatalog.all].
+ */
+data class AchievementEvaluationResult(
+    val newlyUnlocked: List<AchievementDefinition>,
+    val progress: List<AchievementProgress>,
+)
+
+/** Evaluates user activity against [AchievementCatalog] and persists newly unlocked entries. */
+interface AchievementEvaluator {
+  /**
+   * Computes current progress across all catalog achievements without performing any writes.
+   *
+   * @return Ordered [AchievementProgress] entries matching [AchievementCatalog.all].
+   */
+  suspend fun getProgress(): List<AchievementProgress>
+
+  /**
+   * Evaluates current activity, idempotently unlocks any newly satisfied achievements, and returns
+   * both the newly unlocked definitions and the updated progress list.
+   *
+   * @return The [AchievementEvaluationResult] containing newly unlocked definitions and progress.
+   */
+  suspend fun evaluateAndUnlock(): AchievementEvaluationResult
+}
+
+/** Provides access to an [AchievementEvaluator] instance. */
+fun interface AchievementEvaluatorProvider {
+  /**
+   * Returns the [AchievementEvaluator] implementation to use.
+   *
+   * @return An [AchievementEvaluator] instance.
+   */
+  fun evaluator(): AchievementEvaluator
+}
+
+/**
+ * Default [AchievementEvaluator] combining [SavedGuideRepository], [FriendRepository],
+ * [CityResolver], and [AchievementRepository].
+ *
+ * @param achievementRepository Repository storing unlocked achievements.
+ * @param savedGuideRepository Repository providing the signed-in user's saved guides.
+ * @param friendRepository Repository providing the signed-in user's accepted friendships.
+ * @param cityResolver Strategy resolving distinct cities from saved guides.
+ */
+class DefaultAchievementEvaluator(
+    private val achievementRepository: AchievementRepository,
+    private val savedGuideRepository: SavedGuideRepository,
+    private val friendRepository: FriendRepository,
+    private val cityResolver: CityResolver = NoOpCityResolver,
+) : AchievementEvaluator {
+
+  override suspend fun getProgress(): List<AchievementProgress> {
+    val (snapshot, unlockedById) = loadEvaluationInputs()
+    return buildProgress(snapshot, unlockedById)
+  }
+
+  override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
+    val (snapshot, initialUnlockedById) = loadEvaluationInputs()
+    val candidates =
+        AchievementCatalog.all.filter { def ->
+          def.id !in initialUnlockedById &&
+              snapshot.countFor(def.condition.metric) >= def.condition.targetCount
+        }
+    val newlyUnlocked = mutableListOf<AchievementDefinition>()
+    for (definition in candidates) {
+      if (
+          achievementRepository.unlockAchievement(definition.id) == UnlockAchievementResult.UNLOCKED
+      ) {
+        newlyUnlocked += definition
+      }
+    }
+    val finalUnlockedById =
+        if (newlyUnlocked.isNotEmpty()) {
+          achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
+        } else {
+          initialUnlockedById
+        }
+    return AchievementEvaluationResult(
+        newlyUnlocked = newlyUnlocked,
+        progress = buildProgress(snapshot, finalUnlockedById),
+    )
+  }
+
+  private suspend fun loadEvaluationInputs():
+      Pair<AchievementActivitySnapshot, Map<String, UnlockedAchievement>> {
+    val guides = savedGuideRepository.getSavedGuides()
+    val friends = friendRepository.getFriends()
+    val cities = cityResolver.resolveDistinctCities(guides)
+    val unlockedById =
+        achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
+    val snapshot = AchievementActivitySnapshot.from(guides, friends.size, cities)
+    return snapshot to unlockedById
+  }
+
+  private fun buildProgress(
+      snapshot: AchievementActivitySnapshot,
+      unlockedById: Map<String, UnlockedAchievement>,
+  ): List<AchievementProgress> =
+      AchievementCatalog.all.map { def ->
+        AchievementProgress(
+            definition = def,
+            currentCount = snapshot.countFor(def.condition.metric),
+            unlockedAtMillis = unlockedById[def.id]?.unlockedAtMillis,
+        )
+      }
+}

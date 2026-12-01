@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.ui.scan
 
@@ -16,6 +17,10 @@ import androidx.navigation.NavHostController
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
 import com.github.roamswent.roam.model.ai.FirebaseGeminiClient
 import com.github.roamswent.roam.model.ai.GeminiImageScreen
@@ -62,6 +67,7 @@ fun ScanReviewRoute(
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
     onStartDiscovery: (() -> Unit) -> Unit = { proceed -> proceed() },
+    achievementEvaluatorOverride: AchievementEvaluator? = null,
 ) {
   val context = LocalContext.current
   val capturedImageManager = remember(context) { FileCapturedImageManager(context, Dispatchers.IO) }
@@ -118,6 +124,30 @@ fun ScanReviewRoute(
               }
             }
       }
+  val resolvedFriendRepository =
+      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
+  val resolvedProfileRepository =
+      remember(publicProfileRepository) {
+        publicProfileRepository ?: FirestorePublicProfileRepository()
+      }
+  val achievementEvaluator: AchievementEvaluator =
+      remember(achievementEvaluatorOverride, savedGuideRepository, resolvedFriendRepository) {
+        achievementEvaluatorOverride
+            ?: run {
+              val provider =
+                  DefaultAchievementEvaluatorProvider(
+                      savedGuideRepository = savedGuideRepository,
+                      friendRepository = resolvedFriendRepository,
+                  )
+              object : AchievementEvaluator {
+                override suspend fun getProgress(): List<AchievementProgress> =
+                    provider.evaluator().getProgress()
+
+                override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
+                    provider.evaluator().evaluateAndUnlock()
+              }
+            }
+      }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {
         LoadingViewModel(
@@ -130,13 +160,8 @@ fun ScanReviewRoute(
             leaderboardRepository,
             sharingRepository =
                 (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository(),
+            achievementEvaluator = achievementEvaluator,
         )
-      }
-  val resolvedFriendRepository =
-      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
-  val resolvedProfileRepository =
-      remember(publicProfileRepository) {
-        publicProfileRepository ?: FirestorePublicProfileRepository()
       }
   val sharingViewModel: CollectionSharingViewModel =
       viewModel(key = "scan-sharing-$uri") {

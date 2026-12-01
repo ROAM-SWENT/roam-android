@@ -1,12 +1,15 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.friends
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.model.achievement.AchievementDefinition
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
@@ -55,6 +58,9 @@ data class FriendSearchResult(
  *   stays `false` until the Leaderboard segment is first shown, as the leaderboard is only loaded
  *   on demand.
  * @property currentUserUid UID of the signed-in user, used to highlight their leaderboard entry.
+ * @property newlyUnlockedAchievements Achievements newly unlocked after accepting a friend request.
+ * @property achievementError Failure from the most recent non-blocking achievement evaluation, or
+ *   `null`.
  */
 data class FriendsUiState(
     val friends: List<FriendUser> = emptyList(),
@@ -72,6 +78,8 @@ data class FriendsUiState(
     val isLeaderboardLoading: Boolean = false,
     val hasLoadedLeaderboard: Boolean = false,
     val currentUserUid: String? = null,
+    val newlyUnlockedAchievements: List<AchievementDefinition> = emptyList(),
+    val achievementError: Exception? = null,
 )
 
 /**
@@ -95,6 +103,7 @@ class FriendsViewModel(
     private val friendRepository: FriendRepository,
     private val publicProfileRepository: PublicProfileRepository,
     private val leaderboardRepository: LeaderboardRepository,
+    private val achievementEvaluator: AchievementEvaluator? = null,
     private val cacheClockMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(FriendsUiState())
@@ -192,6 +201,7 @@ class FriendsViewModel(
   fun acceptRequest(request: FriendRequest) {
     mutate("Friend request accepted.", changesFriends = true) {
       friendRepository.acceptFriendRequest(request.id)
+      evaluateAchievements()
     }
   }
 
@@ -213,6 +223,34 @@ class FriendsViewModel(
 
   fun clearMessage() {
     _uiState.update { it.copy(message = null, error = null) }
+  }
+
+  /**
+   * Clears [FriendsUiState.newlyUnlockedAchievements] and [FriendsUiState.achievementError] once
+   * handled by the UI.
+   */
+  fun clearAchievementFeedback() {
+    _uiState.update { it.copy(newlyUnlockedAchievements = emptyList(), achievementError = null) }
+  }
+
+  private suspend fun evaluateAchievements() {
+    val evaluator = achievementEvaluator ?: return
+    _uiState.update { it.copy(achievementError = null) }
+    try {
+      val result = evaluator.evaluateAndUnlock()
+      if (result.newlyUnlocked.isNotEmpty()) {
+        _uiState.update { state ->
+          state.copy(
+              newlyUnlockedAchievements =
+                  (state.newlyUnlockedAchievements + result.newlyUnlocked).distinctBy { it.id }
+          )
+        }
+      }
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (exception: Exception) {
+      _uiState.update { it.copy(achievementError = exception) }
+    }
   }
 
   /**
