@@ -5,7 +5,9 @@ package com.github.roamswent.roam.model.wishlist
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -39,8 +41,10 @@ class FriendWishlistedMonumentsSource(
 ) {
   /**
    * Emits the aggregated monuments whenever any friend's wishlist changes. Emits an empty list when
-   * there are no friends. Friend, wishlist and profile errors are propagated to the collector.
-   * Profiles are loaded once per friend, only when that friend wishlists a named monument.
+   * there are no friends. A friend whose wishlist cannot be observed counts as having none, and a
+   * failing profile counts as missing; only a failure to load the friend list or to start observing
+   * a wishlist is propagated to the collector. Profiles are loaded once per friend, only when that
+   * friend wishlists a named monument.
    */
   fun observe(): Flow<List<FriendWishlistedMonument>> = flow {
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct().sorted()
@@ -48,9 +52,8 @@ class FriendWishlistedMonumentsSource(
       emit(emptyList())
       return@flow
     }
-    val profiles = mutableMapOf<String, PublicProfile?>()
     val perFriendNames = friendUids.map { uid ->
-      friendWishlistRepository.observeWishlistedMonumentNames(uid)
+      friendWishlistRepository.observeWishlistedMonumentNames(uid).catch { emit(emptyList()) }
     }
     emitAll(
         combine(perFriendNames) { namesByFriend ->
@@ -69,19 +72,27 @@ class FriendWishlistedMonumentsSource(
             FriendWishlistedMonument(
                 key = key,
                 displayName = displayName,
-                friends =
-                    uids.map { uid ->
-                      if (uid !in profiles) {
-                        profiles[uid] = publicProfileRepository.getProfile(uid)
-                      }
-                      FriendWishlister(uid, profiles[uid])
-                    },
+                friends = uids.map { uid -> FriendWishlister(uid, profileOrNull(uid)) },
             )
           }
         }
     )
   }
       .distinctUntilChanged()
+
+  // Kept across observations so reopening the wishlist does not reload every profile.
+  private val profiles = mutableMapOf<String, PublicProfile?>()
+
+  private suspend fun profileOrNull(uid: String): PublicProfile? =
+      if (uid in profiles) profiles[uid]
+      else
+          try {
+            publicProfileRepository.getProfile(uid).also { profiles[uid] = it }
+          } catch (exception: CancellationException) {
+            throw exception
+          } catch (_: Exception) {
+            null
+          }
 
   private fun String.collapse(): String = trim().replace(WHITESPACE, " ")
 

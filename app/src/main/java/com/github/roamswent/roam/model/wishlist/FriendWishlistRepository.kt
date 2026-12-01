@@ -57,9 +57,4 @@ class FirestoreFriendWishlistRepository(
       awaitClose { registration.remove() }
     }
   }
-
-  private companion object {
-    const val MAX_MONUMENT_NAME_LENGTH = 200
-    val UID_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
-  }
 }

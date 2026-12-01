@@ -10,6 +10,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -130,10 +131,15 @@ class FriendWishlistedMonumentsSourceTest {
   }
 
   @Test
-  fun wishlistErrorIsPropagated() = runTest {
-    friend("a")
+  fun failingFriendDoesNotHideWorkingFriend() = runTest {
+    friend("a", "b")
     wishes("a", flow { throw IllegalStateException("wishlist") })
-    assertPropagated("wishlist") { source.observe().toList() }
+    wishes("b", "Louvre")
+    profile("b")
+
+    val result = source.observe().first().single()
+
+    assertEquals(listOf("b"), result.friends.map { it.uid })
   }
 
   @Test
@@ -148,11 +154,53 @@ class FriendWishlistedMonumentsSourceTest {
   }
 
   @Test
-  fun profileErrorIsPropagated() = runTest {
+  fun failingProfileKeepsFriendWithNullProfile() = runTest {
+    friend("a", "b")
+    wishes("a", "Louvre")
+    wishes("b", "Louvre")
+    coEvery { profiles.getProfile("a") } throws IllegalStateException("profile")
+    profile("b")
+
+    val result = source.observe().first().single()
+
+    assertEquals(listOf("a", "b"), result.friends.map { it.uid })
+    assertEquals(null, result.friends[0].profile)
+    assertEquals("user_b", result.friends[1].profile?.username)
+  }
+
+  @Test
+  fun failedProfileLoadIsNotCached() = runTest {
     friend("a")
     wishes("a", "Louvre")
-    coEvery { profiles.getProfile("a") } throws IllegalStateException("profile")
-    assertPropagated("profile") { source.observe().first() }
+    coEvery { profiles.getProfile("a") } throws
+        IllegalStateException("profile") andThen
+        PublicProfile("a", "user_a")
+
+    assertEquals(null, source.observe().first().single().friends.single().profile)
+    assertEquals("user_a", source.observe().first().single().friends.single().profile?.username)
+  }
+
+  @Test
+  fun profilesAreCachedAcrossObservations() = runTest {
+    friend("a")
+    wishes("a", "Louvre")
+    profile("a")
+
+    source.observe().first()
+    source.observe().first()
+
+    coVerify(exactly = 1) { profiles.getProfile("a") }
+  }
+
+  @Test
+  fun cancellationWhileLoadingAProfileIsNotSwallowed() = runTest {
+    friend("a")
+    wishes("a", "Louvre")
+    coEvery { profiles.getProfile("a") } throws CancellationException("stop")
+    try {
+      source.observe().first()
+      fail("expected cancellation")
+    } catch (_: CancellationException) {}
   }
 
   private suspend fun assertPropagated(message: String, block: suspend () -> Unit) {
