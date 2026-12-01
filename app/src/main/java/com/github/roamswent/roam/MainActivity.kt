@@ -92,6 +92,7 @@ import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.friends.FriendsRoute
 import com.github.roamswent.roam.ui.home.HomeScreen
 import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.home.RecentScansViewModel
 import com.github.roamswent.roam.ui.home.rememberInternetConnectivity
 import com.github.roamswent.roam.ui.monumentDetail.SavedMonumentDetailRoute
 import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
@@ -559,6 +560,10 @@ internal fun RoamApp(
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
+        val recentScansViewModel: RecentScansViewModel = viewModel {
+          RecentScansViewModel(savedGuideRepository.value)
+        }
+        val recentScans by recentScansViewModel.uiState.collectAsStateWithLifecycle()
         RefreshProfileOnResume(homeViewModel)
         // HomeScreen and the dock apply their own status/nav bar insets, so the
         // scaffold only contributes the ScreenBackground behind the status bar.
@@ -575,6 +580,10 @@ internal fun RoamApp(
               onDockDestinationSelected = onDockDestinationSelected,
               onProfileClicked = onProfileClicked,
               isConnectedToInternet = isOnline,
+              recentScans = recentScans,
+              onRecentScanClick = { guideId ->
+                navController.navigate(Routes.monumentDetail(guideId))
+              },
           )
         }
       }

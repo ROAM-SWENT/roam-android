@@ -823,6 +823,36 @@ class MainActivityNavigationTest {
     assertEquals(listOf(Routes.Home, Routes.Collection), backStackRoutes(navController))
   }
 
+  /** Home lists recent scans from the shared repository; tapping one opens its guide. */
+  @Test
+  fun recentScanOnHomeOpensItsGuide() {
+    lateinit var navController: NavHostController
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A symbol of Paris.",
+        )
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(listOf(guide)),
+    )
+    waitAndAssertDisplayed(C.Tag.home_recent_scan_card)
+
+    composeTestRule.onNodeWithTag(C.Tag.home_recent_scan_card).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Eiffel Tower")
+    assertEquals(
+        listOf(Routes.Home, Routes.MonumentDetailPattern),
+        backStackRoutes(navController),
+    )
+  }
+
   @Test
   fun scannedMonumentAppearsInCollectionThroughTheSharedRepository() {
     lateinit var navController: NavHostController

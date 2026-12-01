@@ -1325,8 +1325,9 @@ private fun ShareFriendRow(
  * Shows the guide's stored photo, with a spinner while it decodes. A guide without a photo, or
  * whose photo cannot be decoded, shows a placeholder instead.
  */
+/** Square photo of a saved guide, with loading and error placeholders. */
 @Composable
-private fun GuidePhoto(guide: Guide) {
+internal fun GuidePhoto(guide: Guide) {
   val photoModifier = Modifier.fillMaxWidth().aspectRatio(1f)
   if (guide.photoBytes.isEmpty()) {
     PhotoPlaceholder(photoModifier, C.Tag.collection_card_photo_placeholder)

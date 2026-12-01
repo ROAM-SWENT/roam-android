@@ -322,4 +322,7 @@
     <string name="monument_detail_shared_with_others">Partagé avec %1$s, %2$s et %3$d autres</string>
     <string name="monument_detail_share_unavailable_title">Impossible d’ajouter à Explorer ou de partager</string>
     <string name="monument_detail_share_unavailable_message">Cette photo a été prise trop loin de %1$s. Le guide reste dans votre collection, pour vous uniquement.</string>
+    <string name="home_recent_scans_title">Récemment scannés</string>
+    <string name="home_recent_scans_empty">Aucun monument pour l’instant. Scannez-en un pour le voir ici.</string>
+    <string name="home_recent_scans_error">Impossible de charger vos monuments récents.</string>
 </resources>

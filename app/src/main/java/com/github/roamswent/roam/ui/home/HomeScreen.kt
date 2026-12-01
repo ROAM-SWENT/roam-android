@@ -42,6 +42,8 @@ fun HomeScreen(
     onDockDestinationSelected: (DockDestination) -> Unit = {},
     onProfileClicked: () -> Unit = {},
     isConnectedToInternet: Boolean? = null,
+    recentScans: RecentScansUiState = RecentScansUiState(),
+    onRecentScanClick: (String) -> Unit = {},
 ) {
   val isOnline = isConnectedToInternet ?: rememberInternetConnectivity()
 
@@ -79,6 +81,11 @@ fun HomeScreen(
         OfflineNoticeCard(modifier = Modifier.padding(bottom = 12.dp))
       }
       ScanPromptCard(onPromptClick = {})
+      RecentScansSection(
+          state = recentScans,
+          onGuideClick = onRecentScanClick,
+          modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
+      )
     }
 
     Box(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
