@@ -158,6 +158,7 @@ fun SettingsScreen(
           }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
   var showChangePasswordDialog by remember { mutableStateOf(false) }
+  var isSettingPassword by remember { mutableStateOf(false) }
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
@@ -269,6 +270,7 @@ fun SettingsScreen(
         hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
         onChangePasswordClick = {
           resolvedSettingsViewModel.clearPasswordChangeFeedback()
+          isSettingPassword = !uiState.hasEmailPasswordProvider
           showChangePasswordDialog = true
         },
     )
@@ -279,7 +281,16 @@ fun SettingsScreen(
         isLoading = uiState.isPasswordChanging,
         errorMessageRes = uiState.passwordChangeErrorMsg,
         succeeded = uiState.passwordChangeSucceeded,
+        isSettingPassword = isSettingPassword,
         onChangePassword = resolvedSettingsViewModel::changePassword,
+        onSetPassword = { newPassword, confirmation ->
+          resolvedSettingsViewModel.setPassword(
+              context,
+              credentialManager,
+              newPassword,
+              confirmation,
+          )
+        },
         onDismiss = {
           showChangePasswordDialog = false
           resolvedSettingsViewModel.clearPasswordChangeFeedback()
@@ -630,13 +641,16 @@ private fun ProfileCard(
             style = MaterialTheme.typography.bodySmall,
         )
       }
-      if (hasEmailPasswordProvider) {
-        Button(
-            onClick = onChangePasswordClick,
-            modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_change_password_button),
-        ) {
-          Text(stringResource(R.string.settings_change_password))
-        }
+      Button(
+          onClick = onChangePasswordClick,
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_change_password_button),
+      ) {
+        Text(
+            stringResource(
+                if (hasEmailPasswordProvider) R.string.settings_change_password
+                else R.string.settings_set_password
+            )
+        )
       }
       Button(
           onClick = onSignOutClick,
@@ -661,7 +675,9 @@ private fun ChangePasswordDialog(
     isLoading: Boolean,
     errorMessageRes: Int?,
     succeeded: Boolean,
+    isSettingPassword: Boolean,
     onChangePassword: (String, String, String) -> Unit,
+    onSetPassword: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
   var currentPassword by remember { mutableStateOf("") }
@@ -682,19 +698,28 @@ private fun ChangePasswordDialog(
   AlertDialog(
       onDismissRequest = { if (!isLoading) onDismiss() },
       modifier = Modifier.testTag(C.Tag.settings_change_password_dialog),
-      title = { Text(stringResource(R.string.settings_change_password_title)) },
+      title = {
+        Text(
+            stringResource(
+                if (isSettingPassword) R.string.settings_set_password_title
+                else R.string.settings_change_password_title
+            )
+        )
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SettingsPasswordField(
-              value = currentPassword,
-              onValueChange = { currentPassword = it },
-              labelRes = R.string.settings_password_current_label,
-              fieldTag = C.Tag.settings_password_current_field,
-              isVisible = showCurrentPassword,
-              onVisibilityChange = { showCurrentPassword = !showCurrentPassword },
-              visibilityTag = C.Tag.settings_password_current_visibility,
-              enabled = !isLoading && !succeeded,
-          )
+          if (!isSettingPassword) {
+            SettingsPasswordField(
+                value = currentPassword,
+                onValueChange = { currentPassword = it },
+                labelRes = R.string.settings_password_current_label,
+                fieldTag = C.Tag.settings_password_current_field,
+                isVisible = showCurrentPassword,
+                onVisibilityChange = { showCurrentPassword = !showCurrentPassword },
+                visibilityTag = C.Tag.settings_password_current_visibility,
+                enabled = !isLoading && !succeeded,
+            )
+          }
           SettingsPasswordField(
               value = newPassword,
               onValueChange = { newPassword = it },
@@ -723,7 +748,11 @@ private fun ChangePasswordDialog(
           }
           if (succeeded) {
             Text(
-                text = stringResource(R.string.settings_password_change_success),
+                text =
+                    stringResource(
+                        if (isSettingPassword) R.string.settings_password_set_success
+                        else R.string.settings_password_change_success
+                    ),
                 color = MaterialTheme.colorScheme.primary,
             )
           }
@@ -731,14 +760,25 @@ private fun ChangePasswordDialog(
       },
       confirmButton = {
         TextButton(
-            onClick = { onChangePassword(currentPassword, newPassword, confirmation) },
+            onClick = {
+              if (isSettingPassword) {
+                onSetPassword(newPassword, confirmation)
+              } else {
+                onChangePassword(currentPassword, newPassword, confirmation)
+              }
+            },
             enabled = !isLoading && !succeeded,
             modifier = Modifier.testTag(C.Tag.settings_password_submit),
         ) {
           if (isLoading) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp))
           } else {
-            Text(stringResource(R.string.settings_password_change_submit))
+            Text(
+                stringResource(
+                    if (isSettingPassword) R.string.settings_password_set_submit
+                    else R.string.settings_password_change_submit
+                )
+            )
           }
         }
       },

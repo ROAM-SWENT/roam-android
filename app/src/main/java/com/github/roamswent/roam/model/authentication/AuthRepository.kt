@@ -22,6 +22,18 @@ class PasswordChangeException(
     cause: Throwable,
 ) : Exception(cause)
 
+enum class PasswordSetupFailureReason {
+  GOOGLE_REAUTHENTICATION_FAILED,
+  WEAK_PASSWORD,
+  TOO_MANY_REQUESTS,
+  NETWORK,
+}
+
+class PasswordSetupException(
+    val reason: PasswordSetupFailureReason,
+    cause: Throwable,
+) : Exception(cause)
+
 /** Handles authentication operations such as signing in with Google and signing out. */
 interface AuthRepository {
 
@@ -51,6 +63,10 @@ interface AuthRepository {
   /** Reauthenticates the current user with their current password, then updates it. */
   suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> =
       Result.failure(UnsupportedOperationException("Password changes are not supported"))
+
+  /** Reauthenticates with Google and sets a password on the current account. */
+  suspend fun addPasswordWithGoogle(credential: Credential, password: String): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Adding a password is not supported"))
 
   /** Resends a verification email to the currently signed-in user. */
   suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
