@@ -15,6 +15,7 @@ import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -70,9 +71,25 @@ class FirestoreSavedGuideRepository(
         )
       }
 
-  override fun observeSavedGuides(): Flow<List<Guide>> = callbackFlow {
+  override fun observeSavedGuides(): Flow<List<Guide>> = observe { savedGuidesCollection() }
+
+  /**
+   * Lets Firestore sort and limit the guides, so only the newest [limit] documents and their photos
+   * are downloaded. Guides without a discovery date are not part of the result.
+   */
+  override fun observeRecentGuides(limit: Int): Flow<List<Guide>> = observe {
+    savedGuidesCollection()
+        .orderBy(DISCOVERY_DATE_FIELD, Query.Direction.DESCENDING)
+        .limit(limit.toLong())
+  }
+
+  /**
+   * Observes the query built by [query], cached results included, and closes the flow on any error.
+   * The query is built on collection, so a missing user fails the flow rather than the caller.
+   */
+  private fun observe(query: () -> Query): Flow<List<Guide>> = callbackFlow {
     val registration =
-        savedGuidesCollection().addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+        query().addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
           if (error != null) {
             close(error)
           } else {
@@ -121,6 +138,7 @@ class FirestoreSavedGuideRepository(
   private companion object {
     const val USERS_COLLECTION = "users"
     const val SAVED_GUIDES_COLLECTION = "savedGuides"
+    const val DISCOVERY_DATE_FIELD = "discoveryDate"
   }
 }
 

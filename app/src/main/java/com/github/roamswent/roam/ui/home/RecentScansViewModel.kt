@@ -35,8 +35,8 @@ data class RecentScansUiState(
 )
 
 /**
- * Observes the saved collection, cached data included, so Home stays up to date after a new scan or
- * a deletion, also offline.
+ * Observes the most recent saved guides, cached data included, so Home stays up to date after a new
+ * scan or a deletion, also offline. Only [RECENT_SCANS_LIMIT] guides are loaded.
  */
 class RecentScansViewModel(private val repository: SavedGuideRepository) : ViewModel() {
   private val _uiState = MutableStateFlow(RecentScansUiState())
@@ -56,8 +56,8 @@ class RecentScansViewModel(private val repository: SavedGuideRepository) : ViewM
     if (observationJob?.isActive == true) return
     observationJob = viewModelScope.launch {
       try {
-        repository.observeSavedGuides().collect { guides ->
-          _uiState.value = RecentScansUiState(isLoading = false, guides = recentScans(guides))
+        repository.observeRecentGuides(RECENT_SCANS_LIMIT).collect { guides ->
+          _uiState.value = RecentScansUiState(isLoading = false, guides = guides)
         }
       } catch (exception: CancellationException) {
         throw exception
@@ -67,9 +67,3 @@ class RecentScansViewModel(private val repository: SavedGuideRepository) : ViewM
     }
   }
 }
-
-/** Returns [guides] newest first, guides without a scan date last, limited to [limit]. */
-internal fun recentScans(guides: List<Guide>, limit: Int = RECENT_SCANS_LIMIT): List<Guide> =
-    guides
-        .sortedWith(compareByDescending<Guide, Long?>(nullsFirst()) { it.discoveryDate })
-        .take(limit)

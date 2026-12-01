@@ -85,6 +85,23 @@ class RecentScansViewModelTest {
       }
 
   @Test
+  fun asksTheRepositoryForTheRecentScansLimit() =
+      runTest(dispatcher) {
+        var requestedLimit: Int? = null
+        val repository =
+            object : SavedGuideRepository by FakeSavedGuideRepository() {
+              override fun observeRecentGuides(limit: Int): Flow<List<Guide>> {
+                requestedLimit = limit
+                return flow { emit(emptyList()) }
+              }
+            }
+        RecentScansViewModel(repository).also { store.put("limit", it) }
+        runCurrent()
+
+        assertEquals(RECENT_SCANS_LIMIT, requestedLimit)
+      }
+
+  @Test
   fun updatesWhenAGuideIsScannedOrDeleted() =
       runTest(dispatcher) {
         val repository = FakeSavedGuideRepository(listOf(guide("old", 1_000)))
@@ -105,7 +122,7 @@ class RecentScansViewModelTest {
       runTest(dispatcher) {
         val repository =
             object : SavedGuideRepository by FakeSavedGuideRepository() {
-              override fun observeSavedGuides(): Flow<List<Guide>> = flow {
+              override fun observeRecentGuides(limit: Int): Flow<List<Guide>> = flow {
                 emit(listOf(guide("kept", 1_000)))
                 throw IllegalStateException("listener failed")
               }
@@ -156,7 +173,7 @@ class RecentScansViewModelTest {
         var subscriptions = 0
         val repository =
             object : SavedGuideRepository by FakeSavedGuideRepository() {
-              override fun observeSavedGuides(): Flow<List<Guide>> = flow {
+              override fun observeRecentGuides(limit: Int): Flow<List<Guide>> = flow {
                 subscriptions++
                 awaitCancellation()
               }
