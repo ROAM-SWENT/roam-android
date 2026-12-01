@@ -405,6 +405,110 @@ class AchievementEvaluatorTest {
         )
       }
 
+  @Test
+  fun asLazyEvaluator_defersProviderCreationAndDelegatesBothMethodsOnce() = runTest {
+    val delegate = mockk<AchievementEvaluator>()
+    val firstDef =
+        requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_DISCOVERY))
+    val expectedProgress = listOf(AchievementProgress(firstDef, 1, 100L))
+    val expectedResult = AchievementEvaluationResult(listOf(firstDef), expectedProgress)
+    coEvery { delegate.getProgress() } returns expectedProgress
+    coEvery { delegate.evaluateAndUnlock() } returns expectedResult
+
+    var providerCalls = 0
+    val provider = AchievementEvaluatorProvider {
+      providerCalls++
+      delegate
+    }
+
+    val lazyEvaluator = provider.asLazyEvaluator()
+    assertEquals(0, providerCalls)
+
+    assertEquals(expectedProgress, lazyEvaluator.getProgress())
+    assertEquals(1, providerCalls)
+
+    assertEquals(expectedResult, lazyEvaluator.evaluateAndUnlock())
+    assertEquals(expectedProgress, lazyEvaluator.getProgress())
+    assertEquals(1, providerCalls)
+    coVerify(exactly = 2) { delegate.getProgress() }
+    coVerify(exactly = 1) { delegate.evaluateAndUnlock() }
+  }
+
+  @Test
+  fun evaluateSafely_handlesNullUnlocksEmptyErrorsCancellationAndDefaultOnStart() = runTest {
+    val firstDef =
+        requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_DISCOVERY))
+    val events = mutableListOf<String>()
+
+    val nullEvaluator: AchievementEvaluator? = null
+    nullEvaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked" },
+        onError = { events += "error" },
+    )
+    assertTrue(events.isEmpty())
+
+    val evaluator = mockk<AchievementEvaluator>()
+    coEvery { evaluator.evaluateAndUnlock() } returns
+        AchievementEvaluationResult(listOf(firstDef), emptyList())
+    evaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked:${it.map(AchievementDefinition::id)}" },
+        onError = { events += "error" },
+    )
+    assertEquals(listOf("start", "unlocked:[first_discovery]"), events)
+
+    // Exercise default onStart parameter
+    var defaultUnlocked = emptyList<AchievementDefinition>()
+    evaluator.evaluateSafely(
+        onUnlocked = { defaultUnlocked = it },
+        onError = { throw AssertionError("Unexpected error", it) },
+    )
+    assertEquals(listOf(firstDef), defaultUnlocked)
+
+    events.clear()
+    coEvery { evaluator.evaluateAndUnlock() } returns
+        AchievementEvaluationResult(emptyList(), emptyList())
+    evaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked" },
+        onError = { events += "error" },
+    )
+    assertEquals(listOf("start"), events)
+
+    events.clear()
+    val failure = IllegalStateException("eval boom")
+    var capturedError: Exception? = null
+    coEvery { evaluator.evaluateAndUnlock() } throws failure
+    evaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked" },
+        onError = {
+          events += "error"
+          capturedError = it
+        },
+    )
+    assertEquals(listOf("start", "error"), events)
+    assertSame(failure, capturedError)
+
+    events.clear()
+    val cancel = CancellationException("cancelled")
+    coEvery { evaluator.evaluateAndUnlock() } throws cancel
+    val caught =
+        try {
+          evaluator.evaluateSafely(
+              onStart = { events += "start" },
+              onUnlocked = { events += "unlocked" },
+              onError = { events += "error" },
+          )
+          null
+        } catch (e: CancellationException) {
+          e
+        }
+    assertSame(cancel, caught)
+    assertEquals(listOf("start"), events)
+  }
+
   private fun guide(
       id: String,
       name: String,

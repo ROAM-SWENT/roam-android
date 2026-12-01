@@ -134,6 +134,7 @@ class FriendRequestActionReceiverAchievementTest {
     verify(timeout = 2_000) { pendingResult.finish() }
     coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
     coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 0) { FriendRequestNotifications.cancel(any(), any()) }
     verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
   }
 
