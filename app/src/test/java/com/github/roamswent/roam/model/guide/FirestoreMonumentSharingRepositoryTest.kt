@@ -184,6 +184,7 @@ class FirestoreMonumentSharingRepositoryTest {
                   audience = audience,
                   sharedWithUids = sharedWithUids,
                   dismissedByUids = dismissedByUids,
+                  sharedAtMillis = 1_800_000_000_123,
               ),
       )
 
@@ -235,6 +236,28 @@ class FirestoreMonumentSharingRepositoryTest {
   }
 
   // region setShareAudience tests
+
+  @Test
+  fun explicitSharesUseServerTimeAndUnsharingDeletesIt() = runTest {
+    val updates = setupTransaction()
+    repository.setShareAudience(guideId, ShareAudience.ALL_FRIENDS)
+    assertEquals(
+        FieldValue.serverTimestamp(),
+        updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD],
+    )
+    repository.setShareAudience(guideId, ShareAudience.SELECTED_FRIENDS, emptySet())
+    assertEquals(
+        FieldValue.serverTimestamp(),
+        updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD],
+    )
+    repository.grantAccess(guideId, setOf("friend"))
+    assertEquals(
+        FieldValue.serverTimestamp(),
+        updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD],
+    )
+    repository.setShareAudience(guideId, ShareAudience.NONE)
+    assertEquals(FieldValue.delete(), updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD])
+  }
 
   @Test
   fun setShareAudienceSelectedFriendsWritesSortedRecipientsAndClearsDismissed() = runTest {
@@ -450,6 +473,7 @@ class FirestoreMonumentSharingRepositoryTest {
             audience = ShareAudience.SELECTED_FRIENDS,
             sharedWithUids = setOf("friend-1", "friend-2"),
             dismissedByUids = setOf("dismissed-1"),
+            sharedAtMillis = 1_800_000_000_123,
         )
     stubGetShareSettingsSnapshot(
         exists = true,

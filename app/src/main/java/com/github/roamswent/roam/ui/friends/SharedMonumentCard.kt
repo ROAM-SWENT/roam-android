@@ -11,11 +11,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -34,12 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.theme.CollectionPlaceholder
@@ -55,18 +62,17 @@ import java.util.concurrent.TimeUnit
  * A monument a friend shared with the user.
  *
  * @property id Stable identifier, meant to be the key of the item in a list.
- * @property sharedAtMillis When the friend shared it, to order a list of cards from newest to
- *   oldest (see [sortedByMostRecentShare]).
+ * @property sharedAtMillis When the friend shared it, or null for a legacy share without a date.
  */
 data class SharedMonumentCardState(
     val id: String,
     val friendName: String,
     val friendAvatarBytes: ByteArray? = null,
-    val sharedAtMillis: Long,
+    val sharedAtMillis: Long?,
     val monumentName: String,
     val city: String,
     val country: String,
-    val photoUrl: String? = null,
+    val photoBytes: ByteArray = ByteArray(0),
     val isWishlisted: Boolean = false,
 )
 
@@ -123,16 +129,18 @@ fun SharedMonumentCard(
     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       SharedByRow(state, onToggleWishlist)
       Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        MonumentPhoto(state.photoUrl)
-        MonumentDetails(state, onReadGuide)
+        MonumentPhoto(state.photoBytes, state.monumentName)
+        MonumentDetails(state)
       }
+      MonumentActions(state, onReadGuide)
     }
   }
 }
 
 @Composable
 private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> Unit) {
-  val sharedAgo = remember(state.sharedAtMillis) { shareAge(state.sharedAtMillis, now()).format() }
+  val sharedAgo =
+      remember(state.sharedAtMillis) { state.sharedAtMillis?.let { shareAge(it, now()).format() } }
   Row(verticalAlignment = Alignment.CenterVertically) {
     ProfilePicture(
         name = state.friendName,
@@ -149,7 +157,9 @@ private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> 
           overflow = TextOverflow.Ellipsis,
       )
       Text(
-          text = stringResource(R.string.friends_shared_monument_shared, sharedAgo),
+          text =
+              if (sharedAgo == null) stringResource(R.string.friends_shared_monument_shared_undated)
+              else stringResource(R.string.friends_shared_monument_shared, sharedAgo),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.secondaryText,
           maxLines = 1,
@@ -172,7 +182,7 @@ private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> 
 }
 
 @Composable
-private fun MonumentPhoto(photoUrl: String?) {
+private fun MonumentPhoto(photoBytes: ByteArray, monumentName: String) {
   Box(
       contentAlignment = Alignment.Center,
       modifier =
@@ -191,10 +201,11 @@ private fun MonumentPhoto(photoUrl: String?) {
             else CollectionPlaceholderIcon,
         modifier = Modifier.size(40.dp),
     )
-    if (photoUrl != null) {
+    if (photoBytes.isNotEmpty()) {
       AsyncImage(
-          model = photoUrl,
-          contentDescription = null,
+          model = ImageRequest.Builder(LocalContext.current).data(photoBytes).build(),
+          contentDescription =
+              stringResource(R.string.explore_monument_photo_description, monumentName),
           contentScale = ContentScale.Crop,
           modifier = Modifier.matchParentSize(),
       )
@@ -203,7 +214,7 @@ private fun MonumentPhoto(photoUrl: String?) {
 }
 
 @Composable
-private fun RowScope.MonumentDetails(state: SharedMonumentCardState, onReadGuide: () -> Unit) {
+private fun RowScope.MonumentDetails(state: SharedMonumentCardState) {
   Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
         text = state.monumentName,
@@ -213,55 +224,76 @@ private fun RowScope.MonumentDetails(state: SharedMonumentCardState, onReadGuide
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Icon(
-          imageVector = Icons.Filled.LocationOn,
-          contentDescription = null,
-          tint = MaterialTheme.secondaryText,
-          modifier = Modifier.size(16.dp),
-      )
-      Text(
-          text = stringResource(R.string.explore_friend_city_country, state.city, state.country),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.secondaryText,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.padding(start = 4.dp),
-      )
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val city = state.city.trim()
+    val country = state.country.trim()
+    val location =
+        when {
+          city.isNotEmpty() && country.isNotEmpty() ->
+              stringResource(R.string.explore_friend_city_country, city, country)
+          city.isNotEmpty() -> city
+          else -> country
+        }
+    if (location.isNotEmpty()) {
       Row(
-          modifier = Modifier.clickable(onClick = onReadGuide).weight(1f, fill = false),
+          modifier = Modifier.testTag("shared_monument_location"),
           verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-            text = stringResource(R.string.friends_shared_monument_read_guide),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.linkText,
-        )
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            imageVector = Icons.Filled.LocationOn,
             contentDescription = null,
-            tint = MaterialTheme.linkText,
-            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.secondaryText,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = location,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.secondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 4.dp),
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun MonumentActions(state: SharedMonumentCardState, onReadGuide: () -> Unit) {
+  FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.Center,
+  ) {
+    Row(
+        modifier =
+            Modifier.widthIn(min = 48.dp)
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onReadGuide),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
       Text(
-          text =
-              stringResource(
-                  if (state.isWishlisted) R.string.explore_friend_wishlist_saved
-                  else R.string.explore_friend_wishlist_add
-              ),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.secondaryText,
-          modifier = Modifier.padding(start = 8.dp),
+          text = stringResource(R.string.friends_shared_monument_read_guide),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.linkText,
+          modifier = Modifier.weight(1f, fill = false),
+      )
+      Icon(
+          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+          contentDescription = null,
+          tint = MaterialTheme.linkText,
+          modifier = Modifier.size(20.dp),
       )
     }
+    Text(
+        text =
+            stringResource(
+                if (state.isWishlisted) R.string.explore_friend_wishlist_saved
+                else R.string.explore_friend_wishlist_add
+            ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.secondaryText,
+    )
   }
 }
 
