@@ -177,6 +177,22 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun changePasswordActionIsShownOnlyForEmailPasswordProvider() {
+    val state = MutableStateFlow(SettingsUIState())
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onAllNodesWithTag(C.Tag.settings_change_password_button).assertCountEquals(0)
+
+    state.value = SettingsUIState(hasEmailPasswordProvider = true)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+    verify(viewModel).clearPasswordChangeFeedback()
+  }
+
+  @Test
   fun profileUsernameCanBeEditedAndSaved() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState)

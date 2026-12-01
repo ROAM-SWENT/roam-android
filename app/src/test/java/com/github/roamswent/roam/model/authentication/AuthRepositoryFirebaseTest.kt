@@ -12,9 +12,11 @@ import com.google.android.gms.tasks.Tasks
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.auth.AuthResult
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.UserInfo
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -313,6 +315,91 @@ class AuthRepositoryFirebaseTest {
   }
 
   @Test
+  fun changePassword_reauthenticatesAndUpdatesExistingUser() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.email).thenReturn("roam@example.com")
+    whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+    whenever(user.updatePassword("new-password")).thenReturn(Tasks.forResult(null))
+
+    val result = repository.changePassword("current-password", "new-password")
+
+    assertTrue(result.isSuccess)
+    assertEquals(user, repository.currentUser())
+    verify(user).reauthenticate(any())
+    verify(user).updatePassword("new-password")
+    verify(auth, never()).signInWithCredential(any())
+    verify(auth, never()).createUserWithEmailAndPassword(any(), any())
+  }
+
+  @Test
+  fun changePassword_doesNotUpdateWhenReauthenticationFails() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.email).thenReturn("roam@example.com")
+    whenever(user.reauthenticate(any()))
+        .thenReturn(Tasks.forException(FirebaseAuthException("ERROR_WRONG_PASSWORD", "invalid")))
+
+    val result = repository.changePassword("incorrect-password", "new-password")
+
+    assertFalse(result.isSuccess)
+    assertEquals(
+        PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD,
+        (result.exceptionOrNull() as PasswordChangeException).reason,
+    )
+    verify(user, never()).updatePassword(any())
+  }
+
+  @Test
+  fun changePassword_mapsFirebaseUpdateFailure() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.email).thenReturn("roam@example.com")
+    whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+    whenever(user.updatePassword("new-password"))
+        .thenReturn(Tasks.forException(FirebaseAuthException("ERROR_WEAK_PASSWORD", "weak")))
+
+    val result = repository.changePassword("current-password", "new-password")
+
+    assertFalse(result.isSuccess)
+    assertEquals(
+        PasswordChangeFailureReason.WEAK_PASSWORD,
+        (result.exceptionOrNull() as PasswordChangeException).reason,
+    )
+  }
+
+  @Test
+  fun changePassword_mapsKnownFirebaseFailures() {
+    val cases =
+        mapOf(
+            "ERROR_WRONG_PASSWORD" to PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD,
+            "ERROR_INVALID_CREDENTIAL" to PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD,
+            "ERROR_WEAK_PASSWORD" to PasswordChangeFailureReason.WEAK_PASSWORD,
+            "ERROR_TOO_MANY_REQUESTS" to PasswordChangeFailureReason.TOO_MANY_REQUESTS,
+            "ERROR_NETWORK_REQUEST_FAILED" to PasswordChangeFailureReason.NETWORK,
+            "ERROR_REQUIRES_RECENT_LOGIN" to PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED,
+        )
+
+    cases.forEach { (code, expectedReason) ->
+      val result = mapPasswordChangeError(FirebaseAuthException(code, "Firebase error"))
+
+      assertEquals(expectedReason, (result as PasswordChangeException).reason)
+    }
+  }
+
+  @Test
+  fun hasPasswordProvider_checksLinkedProviders() {
+    val googleProvider = mock<UserInfo>()
+    val passwordProvider = mock<UserInfo>()
+    whenever(googleProvider.providerId).thenReturn("google.com")
+    whenever(passwordProvider.providerId).thenReturn(EmailAuthProvider.PROVIDER_ID)
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.providerData).thenReturn(listOf(googleProvider, passwordProvider))
+
+    assertTrue(repository.hasPasswordProvider())
+
+    whenever(user.providerData).thenReturn(listOf(googleProvider))
+    assertFalse(repository.hasPasswordProvider())
+  }
+
+  @Test
   fun resendEmailVerification_failsWhenNoUserIsSignedIn() = runTest {
     whenever(auth.currentUser).thenReturn(null)
 
@@ -481,6 +568,16 @@ class AuthRepositoryFirebaseTest {
             )
     method.isAccessible = true
     return method.invoke(repository, operation, error) as IllegalStateException
+  }
+
+  private fun mapPasswordChangeError(error: Exception): Exception {
+    val repository = mock(AuthRepositoryFirebase::class.java, CALLS_REAL_METHODS)
+    val method =
+        AuthRepositoryFirebase::class
+            .java
+            .getDeclaredMethod("mapPasswordChangeError", Exception::class.java)
+    method.isAccessible = true
+    return method.invoke(repository, error) as Exception
   }
 
   @Test
