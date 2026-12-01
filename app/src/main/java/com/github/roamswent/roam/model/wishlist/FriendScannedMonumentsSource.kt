@@ -6,13 +6,7 @@ import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -40,70 +34,30 @@ fun normalizeSharedMonumentName(name: String): String =
 
 /** Supplies live friend-scanned monuments for wishlist "scanned by" aggregation. */
 class FriendScannedMonumentsSource(
-    private val friendRepository: FriendRepository,
+    friendRepository: FriendRepository,
     private val monumentSharingRepository: MonumentSharingRepository,
-    private val publicProfileRepository: PublicProfileRepository,
+    publicProfileRepository: PublicProfileRepository,
 ) {
+  private val aggregator = FriendMonumentAggregator(friendRepository, publicProfileRepository)
+
   /**
    * Emits the aggregated monuments whenever any friend's shared guides change. Emits an empty list
    * when there are no friends. A friend whose guides cannot be observed counts as sharing none, and
    * a failing profile counts as missing; only a failure to load the friend list is propagated to
    * the collector. Profiles are loaded once per friend, only when that friend shares a named guide.
    */
-  fun observe(): Flow<List<FriendScannedMonument>> = flow {
-    val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct().sorted()
-    if (friendUids.isEmpty()) {
-      emit(emptyList())
-      return@flow
-    }
-    val perFriendNames = friendUids.map { uid ->
-      monumentSharingRepository
-          .observeSharedGuidesFrom(uid)
-          .map { guides -> guides.map { it.monumentName.collapse() }.filter { it.isNotEmpty() } }
-          .catch { emit(emptyList()) }
-    }
-    emitAll(
-        combine(perFriendNames) { namesByFriend ->
-          val scanners = linkedMapOf<String, Pair<String, MutableSet<String>>>()
-          namesByFriend.forEachIndexed { index, names ->
-            val uid = friendUids[index]
-            for (name in names) {
-              scanners
-                  .getOrPut(normalizeSharedMonumentName(name)) { name to linkedSetOf() }
-                  .second
-                  .add(uid)
+  fun observe(): Flow<List<FriendScannedMonument>> =
+      aggregator.observe(
+          namesOf = { uid ->
+            monumentSharingRepository.observeSharedGuidesFrom(uid).map { guides ->
+              guides.map { it.monumentName }
             }
           }
-          scanners.map { (key, entry) ->
-            val (displayName, uids) = entry
-            FriendScannedMonument(
-                key = key,
-                displayName = displayName,
-                friends = uids.map { uid -> FriendScanner(uid, profileOrNull(uid)) },
-            )
-          }
-        }
-    )
-  }
-      .distinctUntilChanged()
-
-  // Kept across observations so reopening the wishlist does not reload every profile.
-  private val profiles = mutableMapOf<String, PublicProfile?>()
-
-  private suspend fun profileOrNull(uid: String): PublicProfile? =
-      if (uid in profiles) profiles[uid]
-      else
-          try {
-            publicProfileRepository.getProfile(uid).also { profiles[uid] = it }
-          } catch (exception: CancellationException) {
-            throw exception
-          } catch (_: Exception) {
-            null
-          }
-
-  private fun String.collapse(): String = trim().replace(WHITESPACE, " ")
-
-  private companion object {
-    val WHITESPACE = Regex("\\s+")
-  }
+      ) { key, displayName, friends ->
+        FriendScannedMonument(
+            key,
+            displayName,
+            friends.map { FriendScanner(it.uid, it.profile) },
+        )
+      }
 }
