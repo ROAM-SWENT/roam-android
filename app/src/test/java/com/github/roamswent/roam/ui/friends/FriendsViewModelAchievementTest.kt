@@ -5,6 +5,7 @@ package com.github.roamswent.roam.ui.friends
 import com.github.roamswent.roam.model.achievement.AchievementCatalog
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
@@ -14,6 +15,7 @@ import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -23,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -197,4 +200,128 @@ class FriendsViewModelAchievementTest {
 
         assertNull(viewModel.uiState.value.achievementError)
       }
+
+  @Test
+  fun acceptRequest_achievementEvaluationDoesNotBlockMutationOrFriendsRefresh() =
+      runTest(dispatcher) {
+        val evalDeferred = CompletableDeferred<AchievementEvaluationResult>()
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { evalDeferred.await() }
+        val viewModel =
+            FriendsViewModel(
+                friendRepository,
+                publicProfileRepository,
+                leaderboardRepository,
+                achievementEvaluator = achievementEvaluator,
+            )
+
+        viewModel.acceptRequest(sampleRequest)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isMutating)
+        assertEquals("Friend request accepted.", viewModel.uiState.value.message)
+        assertEquals(
+            listOf(FriendUser("friend-1", "name-friend-1")),
+            viewModel.uiState.value.friends,
+        )
+        assertTrue(viewModel.uiState.value.newlyUnlockedAchievements.isEmpty())
+
+        evalDeferred.complete(AchievementEvaluationResult(listOf(firstFriend), emptyList()))
+        advanceUntilIdle()
+        assertEquals(listOf(firstFriend), viewModel.uiState.value.newlyUnlockedAchievements)
+      }
+
+  @Test
+  fun loadFriends_retriesPendingEvaluationAndClearsPendingOnSuccess() =
+      runTest(dispatcher) {
+        val store = FakePendingStore(initialPending = true)
+        coEvery { achievementEvaluator.evaluateAndUnlock() } returnsMany
+            listOf(
+                AchievementEvaluationResult(listOf(firstFriend), emptyList()),
+                AchievementEvaluationResult(emptyList(), emptyList()),
+            )
+        val viewModel =
+            FriendsViewModel(
+                friendRepository,
+                publicProfileRepository,
+                leaderboardRepository,
+                achievementEvaluator = achievementEvaluator,
+                pendingAchievementEvaluationStore = store,
+            )
+
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        assertEquals(listOf(firstFriend), viewModel.uiState.value.newlyUnlockedAchievements)
+        assertFalse(store.isPending())
+        assertEquals(1, store.clearCalls)
+
+        store.markPending()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        assertFalse(store.isPending())
+        assertEquals(2, store.clearCalls)
+        coVerify(exactly = 2) { achievementEvaluator.evaluateAndUnlock() }
+      }
+
+  @Test
+  fun loadFriends_keepsPendingFlagAndSetsAchievementErrorWhenRetryFails() =
+      runTest(dispatcher) {
+        val store = FakePendingStore(initialPending = true)
+        val evalError = IllegalStateException("retry failed")
+        coEvery { achievementEvaluator.evaluateAndUnlock() } throws evalError
+        val viewModel =
+            FriendsViewModel(
+                friendRepository,
+                publicProfileRepository,
+                leaderboardRepository,
+                achievementEvaluator = achievementEvaluator,
+                pendingAchievementEvaluationStore = store,
+            )
+
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        assertSame(evalError, viewModel.uiState.value.achievementError)
+        assertTrue(store.isPending())
+        assertEquals(0, store.clearCalls)
+      }
+
+  @Test
+  fun loadFriends_skipsEvaluationWhenNoPendingRetry() =
+      runTest(dispatcher) {
+        val store = FakePendingStore(initialPending = false)
+        val viewModel =
+            FriendsViewModel(
+                friendRepository,
+                publicProfileRepository,
+                leaderboardRepository,
+                achievementEvaluator = achievementEvaluator,
+                pendingAchievementEvaluationStore = store,
+            )
+
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { achievementEvaluator.evaluateAndUnlock() }
+        assertEquals(0, store.clearCalls)
+      }
+
+  private class FakePendingStore(initialPending: Boolean = false) :
+      PendingAchievementEvaluationStore {
+    private var pending = initialPending
+    var clearCalls = 0
+      private set
+
+    override fun isPending(): Boolean = pending
+
+    override fun markPending() {
+      pending = true
+    }
+
+    override fun clearPending() {
+      pending = false
+      clearCalls++
+    }
+  }
 }

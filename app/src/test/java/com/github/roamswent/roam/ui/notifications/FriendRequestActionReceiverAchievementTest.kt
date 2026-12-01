@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -36,6 +37,7 @@ class FriendRequestActionReceiverAchievementTest {
   private val user = mockk<FirebaseUser>()
   private val friendRepository = mockk<FriendRepository>()
   private val achievementEvaluator = mockk<AchievementEvaluator>()
+  private val pendingEvaluationStore = mockk<PendingAchievementEvaluationStore>()
 
   @Before
   fun setUp() {
@@ -52,6 +54,8 @@ class FriendRequestActionReceiverAchievementTest {
     coEvery { friendRepository.rejectFriendRequest(REQUEST_ID) } returns Unit
     coEvery { achievementEvaluator.evaluateAndUnlock() } returns
         AchievementEvaluationResult(emptyList(), emptyList())
+    every { pendingEvaluationStore.markPending() } just Runs
+    every { pendingEvaluationStore.clearPending() } just Runs
   }
 
   @After
@@ -60,7 +64,7 @@ class FriendRequestActionReceiverAchievementTest {
   }
 
   @Test
-  fun onReceive_acceptCallsEvaluateAndUnlockAndCancelsNotification() {
+  fun onReceive_acceptCallsEvaluateAndUnlockClearsPendingAndCancelsNotification() {
     val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
     val receiver = createReceiver(pendingResult)
 
@@ -69,6 +73,8 @@ class FriendRequestActionReceiverAchievementTest {
     verify(timeout = 2_000) { pendingResult.finish() }
     coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
     coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { pendingEvaluationStore.clearPending() }
+    verify(exactly = 0) { pendingEvaluationStore.markPending() }
     verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
     verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
   }
@@ -83,12 +89,14 @@ class FriendRequestActionReceiverAchievementTest {
     verify(timeout = 2_000) { pendingResult.finish() }
     coVerify(exactly = 1) { friendRepository.rejectFriendRequest(REQUEST_ID) }
     coVerify(exactly = 0) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 0) { pendingEvaluationStore.markPending() }
+    verify(exactly = 0) { pendingEvaluationStore.clearPending() }
     verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
     verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
   }
 
   @Test
-  fun onReceive_acceptSwallowsEvaluatorExceptionCancelsNotificationWithoutFailureAlert() {
+  fun onReceive_acceptSwallowsEvaluatorExceptionMarksPendingAndCancelsNotification() {
     coEvery { achievementEvaluator.evaluateAndUnlock() } throws
         IllegalStateException("evaluator failed")
     val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
@@ -99,25 +107,29 @@ class FriendRequestActionReceiverAchievementTest {
     verify(timeout = 2_000) { pendingResult.finish() }
     coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
     coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { pendingEvaluationStore.markPending() }
+    verify(exactly = 0) { pendingEvaluationStore.clearPending() }
     verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
     verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
   }
 
   @Test
-  fun onReceive_acceptSwallowsEvaluatorTimeoutCancelsNotificationWithoutFailureAlert() {
+  fun onReceive_acceptSwallowsEvaluatorTimeoutMarksPendingAndCancelsNotification() {
     coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers
         {
-          delay(5_000L)
+          delay(1_000L)
           AchievementEvaluationResult(emptyList(), emptyList())
         }
     val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
-    val receiver = createReceiver(pendingResult)
+    val receiver = createReceiver(pendingResult, achievementEvaluationTimeoutMillis = 100L)
 
     receiver.onReceive(context, validIntent("accept"))
 
-    verify(timeout = 3_000) { pendingResult.finish() }
+    verify(timeout = 2_000) { pendingResult.finish() }
     coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
     coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { pendingEvaluationStore.markPending() }
+    verify(exactly = 0) { pendingEvaluationStore.clearPending() }
     verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
     verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
   }
@@ -134,17 +146,22 @@ class FriendRequestActionReceiverAchievementTest {
     verify(timeout = 2_000) { pendingResult.finish() }
     coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
     coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 0) { pendingEvaluationStore.markPending() }
+    verify(exactly = 0) { pendingEvaluationStore.clearPending() }
     verify(exactly = 0) { FriendRequestNotifications.cancel(any(), any()) }
     verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
   }
 
   private fun createReceiver(
       pendingResult: BroadcastReceiver.PendingResult,
+      achievementEvaluationTimeoutMillis: Long = 5_000L,
   ): FriendRequestActionReceiver =
       spyk(
               FriendRequestActionReceiver(
                   friendRepositoryFactory = { friendRepository },
                   achievementEvaluatorFactory = { achievementEvaluator },
+                  pendingEvaluationStoreFactory = { pendingEvaluationStore },
+                  achievementEvaluationTimeoutMillis = achievementEvaluationTimeoutMillis,
               )
           )
           .also { every { it.goAsync() } returns pendingResult }

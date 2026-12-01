@@ -14,6 +14,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -190,5 +192,44 @@ class SavedGuidesViewModelAchievementTest {
 
         assertEquals(sampleGuide.id, viewModel.uiState.value.savedGuideId)
         assertNull(viewModel.uiState.value.achievementError)
+      }
+
+  @Test
+  fun achievementEvaluation_doesNotBlockSaveOrShareCompletion() =
+      runTest(dispatcher) {
+        val saveEvalDeferred = CompletableDeferred<AchievementEvaluationResult>()
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { saveEvalDeferred.await() }
+        val viewModel =
+            SavedGuidesViewModel(savedGuideRepository, sharingRepository, achievementEvaluator)
+
+        viewModel.saveGuide(sampleGuide)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isSavingGuide)
+        assertEquals(sampleGuide.id, viewModel.uiState.value.savedGuideId)
+        assertTrue(viewModel.uiState.value.newlyUnlockedAchievements.isEmpty())
+
+        saveEvalDeferred.complete(AchievementEvaluationResult(listOf(firstDiscovery), emptyList()))
+        advanceUntilIdle()
+        assertEquals(listOf(firstDiscovery), viewModel.uiState.value.newlyUnlockedAchievements)
+
+        val shareEvalDeferred = CompletableDeferred<AchievementEvaluationResult>()
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { shareEvalDeferred.await() }
+        viewModel.setShareAudience(sampleGuide.id, ShareAudience.ALL_FRIENDS)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.sharingGuideIds.isEmpty())
+        assertEquals(
+            MonumentShareSettings(ShareAudience.ALL_FRIENDS),
+            viewModel.uiState.value.guides.single().shareSettings,
+        )
+        assertEquals(listOf(firstDiscovery), viewModel.uiState.value.newlyUnlockedAchievements)
+
+        shareEvalDeferred.complete(AchievementEvaluationResult(listOf(firstShare), emptyList()))
+        advanceUntilIdle()
+        assertEquals(
+            listOf(firstDiscovery, firstShare),
+            viewModel.uiState.value.newlyUnlockedAchievements,
+        )
       }
 }

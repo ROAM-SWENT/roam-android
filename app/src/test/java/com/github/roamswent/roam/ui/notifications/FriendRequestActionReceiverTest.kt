@@ -94,6 +94,7 @@ class FriendRequestActionReceiverTest {
     every { user.uid } returns "user-b"
     mockkObject(RoamFirestore)
     every { RoamFirestore.instance } returns firestore
+    every { firestore.collection("users") } throws IllegalStateException("skip background eval")
     mockkConstructor(com.github.roamswent.roam.model.friend.FirestoreFriendRepository::class)
     coEvery {
       anyConstructed<com.github.roamswent.roam.model.friend.FirestoreFriendRepository>()

@@ -25,6 +25,7 @@ import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -34,6 +35,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -190,6 +192,40 @@ class LoadingViewModelAchievementTest {
 
         assertEquals(GUIDE_ID, viewModel.savedGuideId.value)
         assertNull(viewModel.achievementError.value)
+      }
+
+  @Test
+  fun achievementEvaluation_doesNotBlockSaveOrShareCompletion() =
+      runTest(dispatcher) {
+        val saveEvalDeferred = CompletableDeferred<AchievementEvaluationResult>()
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { saveEvalDeferred.await() }
+        val viewModel = createViewModel(achievementEvaluator = achievementEvaluator)
+
+        advanceUntilIdle()
+
+        assertEquals(GUIDE_ID, viewModel.savedGuideId.value)
+        assertTrue(viewModel.newlyUnlockedAchievements.value.isEmpty())
+
+        saveEvalDeferred.complete(AchievementEvaluationResult(listOf(firstDiscovery), emptyList()))
+        advanceUntilIdle()
+        assertEquals(listOf(firstDiscovery), viewModel.newlyUnlockedAchievements.value)
+
+        val shareEvalDeferred = CompletableDeferred<AchievementEvaluationResult>()
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { shareEvalDeferred.await() }
+        viewModel.setShareAudience(ShareAudience.ALL_FRIENDS)
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.isSharing.value)
+        assertEquals(
+            MonumentShareSettings(ShareAudience.ALL_FRIENDS),
+            viewModel.shareSettings.value,
+        )
+        assertEquals(listOf(firstDiscovery), viewModel.newlyUnlockedAchievements.value)
+
+        shareEvalDeferred.complete(AchievementEvaluationResult(listOf(firstShare), emptyList()))
+        advanceUntilIdle()
+        assertEquals(listOf(firstDiscovery, firstShare), viewModel.newlyUnlockedAchievements.value)
       }
 
   private fun createViewModel(

@@ -2,6 +2,8 @@
 
 package com.github.roamswent.roam.model.achievement
 
+import android.content.Context
+import android.content.SharedPreferences
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.Guide
@@ -9,9 +11,13 @@ import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -317,18 +323,26 @@ class AchievementEvaluatorTest {
     val friendRepo = mockk<FriendRepository>()
     coEvery { savedGuideRepo.getSavedGuides() } returns listOf(guide("g1", "Eiffel Tower"))
     coEvery { friendRepo.getFriends() } returns emptyList()
-    coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+    coEvery { achievementRepo.getUnlockedAchievements() } returnsMany
+        listOf(
+            emptyList(),
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 4_200L)),
+        )
     coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } returns
         UnlockAchievementResult.ALREADY_UNLOCKED
 
     val evaluator = DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo)
     val result = evaluator.evaluateAndUnlock()
+    val firstDiscoveryProgress =
+        result.progress.single { it.definition.id == AchievementCatalog.ID_FIRST_DISCOVERY }
 
     assertTrue(result.newlyUnlocked.isEmpty())
+    assertTrue(firstDiscoveryProgress.isUnlocked)
+    assertEquals(4_200L, firstDiscoveryProgress.unlockedAtMillis)
     coVerify(exactly = 1) {
       achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY)
     }
-    coVerify(exactly = 1) { achievementRepo.getUnlockedAchievements() }
+    coVerify(exactly = 2) { achievementRepo.getUnlockedAchievements() }
   }
 
   @Test
@@ -507,6 +521,121 @@ class AchievementEvaluatorTest {
         }
     assertSame(cancel, caught)
     assertEquals(listOf("start"), events)
+  }
+
+  @Test
+  fun evaluateSafely_handlesOnStartFailureAndCancellationWithoutInvokingEvaluator() = runTest {
+    val evaluator = mockk<AchievementEvaluator>()
+    val onStartFailure = IllegalStateException("onStart boom")
+    val events = mutableListOf<String>()
+    var capturedError: Exception? = null
+
+    evaluator.evaluateSafely(
+        onStart = {
+          events += "start"
+          throw onStartFailure
+        },
+        onUnlocked = { events += "unlocked" },
+        onError = {
+          events += "error"
+          capturedError = it
+        },
+        onSuccess = { events += "success" },
+    )
+
+    assertEquals(listOf("start", "error"), events)
+    assertSame(onStartFailure, capturedError)
+    coVerify(exactly = 0) { evaluator.evaluateAndUnlock() }
+
+    events.clear()
+    val onStartCancel = CancellationException("onStart cancelled")
+    val caught =
+        try {
+          evaluator.evaluateSafely(
+              onStart = {
+                events += "start"
+                throw onStartCancel
+              },
+              onUnlocked = { events += "unlocked" },
+              onError = { events += "error" },
+              onSuccess = { events += "success" },
+          )
+          null
+        } catch (e: CancellationException) {
+          e
+        }
+
+    assertSame(onStartCancel, caught)
+    assertEquals(listOf("start"), events)
+    coVerify(exactly = 0) { evaluator.evaluateAndUnlock() }
+  }
+
+  @Test
+  fun evaluateSafely_invokesOnSuccessForEmptyAndNonEmptyUnlocksAndSkipsOnFailure() = runTest {
+    val firstDef =
+        requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_DISCOVERY))
+    val evaluator = mockk<AchievementEvaluator>()
+    val events = mutableListOf<String>()
+
+    coEvery { evaluator.evaluateAndUnlock() } returns
+        AchievementEvaluationResult(listOf(firstDef), emptyList())
+    evaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked:${it.map(AchievementDefinition::id)}" },
+        onError = { events += "error" },
+        onSuccess = { events += "success" },
+    )
+    assertEquals(listOf("start", "success", "unlocked:[first_discovery]"), events)
+
+    events.clear()
+    coEvery { evaluator.evaluateAndUnlock() } returns
+        AchievementEvaluationResult(emptyList(), emptyList())
+    evaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked" },
+        onError = { events += "error" },
+        onSuccess = { events += "success" },
+    )
+    assertEquals(listOf("start", "success"), events)
+
+    events.clear()
+    coEvery { evaluator.evaluateAndUnlock() } throws IllegalStateException("eval failed")
+    evaluator.evaluateSafely(
+        onStart = { events += "start" },
+        onUnlocked = { events += "unlocked" },
+        onError = { events += "error" },
+        onSuccess = { events += "success" },
+    )
+    assertEquals(listOf("start", "error"), events)
+  }
+
+  @Test
+  fun sharedPreferencesPendingStore_readsMarksAndClearsPendingFlag() {
+    val context = mockk<Context>()
+    val appContext = mockk<Context>()
+    val prefs = mockk<SharedPreferences>()
+    val editor = mockk<SharedPreferences.Editor>()
+
+    every { context.applicationContext } returns appContext
+    every {
+      appContext.getSharedPreferences("roam_pending_achievement_evaluation", Context.MODE_PRIVATE)
+    } returns prefs
+    every { prefs.getBoolean("pending_evaluation", false) } returnsMany listOf(false, true)
+    every { prefs.edit() } returns editor
+    every { editor.putBoolean("pending_evaluation", any()) } returns editor
+    every { editor.apply() } just Runs
+
+    val store = SharedPreferencesPendingAchievementEvaluationStore(context)
+
+    assertFalse(store.isPending())
+    assertTrue(store.isPending())
+
+    store.markPending()
+    store.clearPending()
+
+    verify(exactly = 1) { editor.putBoolean("pending_evaluation", true) }
+    verify(exactly = 1) { editor.putBoolean("pending_evaluation", false) }
+    verify(exactly = 2) { editor.apply() }
   }
 
   private fun guide(
