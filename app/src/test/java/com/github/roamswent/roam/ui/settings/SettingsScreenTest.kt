@@ -177,17 +177,22 @@ class SettingsScreenTest {
   }
 
   @Test
-  fun changePasswordActionIsShownOnlyForEmailPasswordProvider() {
+  fun passwordActionLabelMatchesLinkedProvider() {
     val state = MutableStateFlow(SettingsUIState())
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(state)
     renderSettingsScreen(viewModel)
 
-    composeTestRule.onAllNodesWithTag(C.Tag.settings_change_password_button).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_set_password))
+        .assertIsDisplayed()
 
     state.value = SettingsUIState(hasEmailPasswordProvider = true)
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_change_password))
+        .assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
     verify(viewModel).clearPasswordChangeFeedback()
   }
@@ -583,7 +588,10 @@ class SettingsScreenTest {
     }
 
     composeTestRule.onNodeWithText("No interests selected yet.").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(C.Tag.settings_add_interest_button).performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_add_interest_button)
+        .performScrollTo()
+        .performClick()
     UserInterestCategories.all.forEach { category ->
       composeTestRule
           .onNodeWithTag(C.Tag.settings_interest_option_prefix + category.id)
