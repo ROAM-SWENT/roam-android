@@ -187,11 +187,11 @@ val MaterialTheme.profileTabTrackContainer: Color
 
 /** Active pill container for the selected Profile tab. */
 val MaterialTheme.profileTabActiveContainer: Color
-  @Composable get() = if (isDark) colorScheme.surfaceContainerHighest else HomeAccentGreen
+  @Composable get() = HomeAccentGreen
 
 /** Label color for the selected Profile tab. */
 val MaterialTheme.profileTabActiveContent: Color
-  @Composable get() = if (isDark) colorScheme.onSurface else OnBrand
+  @Composable get() = OnBrand
 
 /** Label color for an unselected Profile tab. */
 val MaterialTheme.profileTabInactiveContent: Color
