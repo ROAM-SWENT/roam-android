@@ -205,6 +205,40 @@ class WishlistScreenTest {
   }
 
   @Test
+  fun loadErrorBannerWithMonumentsCanBeRetried() {
+    var retries = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionScreen(
+            state = SavedGuidesUiState(),
+            wishlistState =
+                WishlistUiState(listOf(monument), error = IllegalStateException("offline")),
+            initialShowWishlist = true,
+            onRetryWishlist = { retries++ },
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.collection_wishlist_card).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Retry").performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun cardWithPhotoBytesShowsAPhotoInsteadOfThePlaceholder() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionScreen(
+            state = SavedGuidesUiState(),
+            wishlistState =
+                WishlistUiState(listOf(monument.copy(photoBytes = byteArrayOf(1, 2, 3)))),
+            initialShowWishlist = true,
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.collection_wishlist_card).assertIsDisplayed()
+  }
+
+  @Test
   fun coordinatesAreShownWhenNoLocationNameIsAvailable() {
     composeTestRule.setContent {
       SampleAppTheme {

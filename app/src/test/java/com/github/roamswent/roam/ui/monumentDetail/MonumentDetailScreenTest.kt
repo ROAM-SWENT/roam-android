@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -49,6 +50,7 @@ import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
+import com.github.roamswent.roam.ui.collection.WishlistMutationSuccess
 import com.github.roamswent.roam.ui.loading.ExploreOptInUiState
 import com.github.roamswent.roam.ui.loading.ExploreUnavailableReason
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
@@ -251,6 +253,67 @@ class MonumentDetailScreenTest {
     }
     composeTestRule.waitUntil(timeoutMillis = 5_000) { shown == 1 }
     assertEquals(1, shown)
+  }
+
+  @Test
+  fun wishlistSuccessReplacesAVisibleLoadErrorWithoutRetrying() {
+    var retries = 0
+    var shown = emptyList<Long>()
+    var success by mutableStateOf<WishlistMutationSuccess?>(null)
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            isWishlisted = false,
+            showWishlistLoadError = true,
+            wishlistSuccess = success,
+            onWishlistSuccessShown = { shown = shown + it },
+            onWishlistRetry = { retries++ },
+        )
+      }
+    }
+    composeTestRule
+        .onNodeWithText("Couldn’t load your wishlist. Please try again.")
+        .assertIsDisplayed()
+
+    composeTestRule.runOnIdle { success = WishlistMutationSuccess(7, true) }
+
+    composeTestRule.onNodeWithText("Added to wishlist").assertIsDisplayed()
+    assertEquals(listOf(7L), shown)
+    assertEquals(0, retries)
+  }
+
+  @Test
+  fun wishlistLoadErrorOffersRetryAndDisappearsOnceResolved() {
+    var retries = 0
+    var loadError by mutableStateOf(true)
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            isWishlisted = false,
+            showWishlistLoadError = loadError,
+            onWishlistRetry = { retries++ },
+        )
+      }
+    }
+    composeTestRule
+        .onNodeWithText("Couldn’t load your wishlist. Please try again.")
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Retry").performClick()
+    composeTestRule.waitUntil(5_000) { retries == 1 }
+
+    composeTestRule.runOnIdle { loadError = false }
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodesWithText("Couldn’t load your wishlist. Please try again.")
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
   }
 
   @Test
