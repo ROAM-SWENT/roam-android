@@ -101,7 +101,7 @@ class SharedMonumentsViewModelTest {
   }
 
   @Test
-  fun buildsCardsFromAllFriendsNewestFirst() =
+  fun buildsCardsFromAllFriendsInRepositoryOrderWithoutUsingDiscoveryDate() =
       runTest(dispatcher) {
         val viewModel = viewModel()
         assertTrue(viewModel.uiState.value.isLoading)
@@ -111,29 +111,29 @@ class SharedMonumentsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isLoading)
         assertNull(state.error)
-        assertEquals(listOf("ada/a2", "grace/g1", "ada/a1"), state.cards.map { it.id })
+        assertEquals(listOf("ada/a1", "ada/a2", "grace/g1"), state.cards.map { it.id })
         val first = state.cards.first()
         assertEquals("name-ada", first.friendName)
-        assertEquals(300L, first.sharedAtMillis)
-        assertEquals("Monument a2", first.monumentName)
+        assertNull(first.sharedAtMillis)
+        assertEquals("Monument a1", first.monumentName)
         assertEquals(listOf<Byte>(9), first.friendAvatarBytes?.toList())
         assertEquals(listOf<Byte>(1), first.photoBytes?.toList())
         assertFalse(first.isWishlisted)
       }
 
   @Test
-  fun guidesWithoutDateComeLast() =
+  fun discoveryDatesDoNotAffectShareDateOrOrder() =
       runTest(dispatcher) {
-        shareFrom("ada", guide("a1", null), guide("a2", 300))
+        shareFrom("ada", guide("a1", 1), guide("a2", 400L * 24 * 60 * 60 * 1000))
         val viewModel = viewModel()
 
         advanceUntilIdle()
 
         assertEquals(
-            listOf("ada/a2", "grace/g1", "ada/a1"),
+            listOf("ada/a1", "ada/a2", "grace/g1"),
             viewModel.uiState.value.cards.map { it.id },
         )
-        assertNull(viewModel.uiState.value.cards.last().sharedAtMillis)
+        assertTrue(viewModel.uiState.value.cards.all { it.sharedAtMillis == null })
       }
 
   @Test
@@ -163,14 +163,14 @@ class SharedMonumentsViewModelTest {
 
         var state = viewModel.uiState.value
         assertEquals(3, state.pageCount)
-        assertEquals(listOf("grace/g2", "ada/a2"), state.cards.map { it.id })
+        assertEquals(listOf("ada/a1", "ada/a2"), state.cards.map { it.id })
         assertFalse(state.hasPrevious)
         assertTrue(state.hasNext)
 
         viewModel.nextPage()
         state = viewModel.uiState.value
         assertEquals(1, state.pageIndex)
-        assertEquals(listOf("grace/g1", "ada/a1"), state.cards.map { it.id })
+        assertEquals(listOf("grace/g1", "grace/g2"), state.cards.map { it.id })
         assertTrue(state.hasPrevious)
 
         viewModel.nextPage()
@@ -256,16 +256,25 @@ class SharedMonumentsViewModelTest {
       }
 
   @Test
-  fun fallsBackToUidWhenProfileIsUnavailableAndSkipsProfileWithoutGuides() =
+  fun leavesNameUnavailableWhenProfileFailsOrIsMissing() =
       runTest(dispatcher) {
         coEvery { profiles.getProfile("ada") } throws IllegalStateException("no profile")
         coEvery { profiles.getProfile("grace") } returns null
-        shareFrom("grace")
         val viewModel = viewModel()
 
         advanceUntilIdle()
 
-        assertEquals(listOf("ada", "ada"), viewModel.uiState.value.cards.map { it.friendName })
+        assertTrue(viewModel.uiState.value.cards.all { it.friendName == null })
+      }
+
+  @Test
+  fun skipsProfileWithoutGuidesAndLeavesBlankNamesUnavailable() =
+      runTest(dispatcher) {
+        coEvery { profiles.getProfile("ada") } returns PublicProfile("ada", " ")
+        shareFrom("grace")
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.cards.all { it.friendName == null })
         coVerify(exactly = 0) { profiles.getProfile("grace") }
       }
 
@@ -297,7 +306,10 @@ class SharedMonumentsViewModelTest {
             )
         advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.value.cards.all { it.isWishlisted })
+        assertEquals(
+            listOf(false, true, false),
+            viewModel.uiState.value.cards.map { it.isWishlisted },
+        )
       }
 
   @Test
@@ -321,7 +333,7 @@ class SharedMonumentsViewModelTest {
         val added = slot<WishlistItem>()
         coEvery { wishlist.addToWishlist(capture(added)) } answers { firstArg() }
 
-        viewModel.toggleWishlist(viewModel.uiState.value.cards.first())
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first { it.guideId == "a2" })
         advanceUntilIdle()
 
         assertEquals("ada", added.captured.sourceOwnerUid)
@@ -330,7 +342,7 @@ class SharedMonumentsViewModelTest {
         assertEquals(42L, added.captured.addedAt)
         assertEquals(Coordinates(48.8, 2.3), added.captured.location)
         assertEquals(
-            WishlistMonumentKey.fromCoordinates(Coordinates(48.8, 2.3)),
+            WishlistMonumentKey.forSharedGuide("ada", "a2"),
             added.captured.monumentKey,
         )
       }
@@ -343,7 +355,7 @@ class SharedMonumentsViewModelTest {
         val viewModel = viewModel()
         advanceUntilIdle()
 
-        viewModel.toggleWishlist(viewModel.uiState.value.cards.first())
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first { it.guideId == "a2" })
         advanceUntilIdle()
 
         coVerify { wishlist.removeFromWishlist(key) }
@@ -365,19 +377,72 @@ class SharedMonumentsViewModelTest {
       }
 
   @Test
-  fun togglingIgnoresUnknownCardsAndMonumentsWithoutValidKey() =
+  fun togglingUnknownCardsIsIgnoredAndInvalidKeysReportError() =
       runTest(dispatcher) {
-        shareFrom("ada", guide("bad id", 100, location = null))
+        shareFrom("ada", guide("bad/id", 100, location = null))
         val viewModel = viewModel()
         advanceUntilIdle()
         val unknown = viewModel.uiState.value.cards.first().copy(guideId = "other")
 
         viewModel.toggleWishlist(unknown)
-        viewModel.toggleWishlist(viewModel.uiState.value.cards.first { it.guideId == "bad id" })
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first { it.guideId == "bad/id" })
         advanceUntilIdle()
 
         coVerify(exactly = 0) { wishlist.addToWishlist(any()) }
         coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
+        assertTrue(viewModel.uiState.value.wishlistError)
+      }
+
+  @Test
+  fun nearbyGuidesAreSavedIndependentlyAndLegacyEntriesRemoveOnlyTheirOwner() =
+      runTest(dispatcher) {
+        val firstLocation = Coordinates(48.8581, 2.2941)
+        val secondLocation = Coordinates(48.8583, 2.2943)
+        shareFrom("ada", guide("a1", 1, firstLocation), guide("a2", 2, secondLocation))
+        shareFrom("grace")
+        val legacyKey = WishlistMonumentKey.fromCoordinates(firstLocation)
+        assertEquals(legacyKey, WishlistMonumentKey.fromCoordinates(secondLocation))
+        wishlistItems.value = listOf(WishlistItem(legacyKey, "ada", "a1", "first", 1L))
+        val added = slot<WishlistItem>()
+        coEvery { wishlist.addToWishlist(capture(added)) } coAnswers
+            {
+              firstArg<WishlistItem>().also { wishlistItems.value += it }
+            }
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false), viewModel.uiState.value.cards.map { it.isWishlisted })
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.last())
+        advanceUntilIdle()
+        assertEquals(WishlistMonumentKey.forSharedGuide("ada", "a2"), added.captured.monumentKey)
+        assertEquals(listOf(true, true), viewModel.uiState.value.cards.map { it.isWishlisted })
+        coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
+
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first())
+        advanceUntilIdle()
+        coVerify(exactly = 1) { wishlist.removeFromWishlist(legacyKey) }
+        coVerify(exactly = 0) { wishlist.removeFromWishlist(added.captured.monumentKey) }
+      }
+
+  @Test
+  fun removingGuideDeletesAllLegacyAndPerGuideEntriesForItsSourceOnly() =
+      runTest(dispatcher) {
+        val legacy = WishlistMonumentKey.fromCoordinates(Coordinates(48.8, 2.3))
+        val modern = WishlistMonumentKey.forSharedGuide("ada", "a1")
+        val other = WishlistMonumentKey.forSharedGuide("grace", "g1")
+        wishlistItems.value =
+            listOf(
+                WishlistItem(legacy, "ada", "a1", "first", 1),
+                WishlistItem(modern, "ada", "a1", "first", 2),
+                WishlistItem(other, "grace", "g1", "other", 3),
+            )
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first())
+        advanceUntilIdle()
+        coVerify(exactly = 1) { wishlist.removeFromWishlist(legacy) }
+        coVerify(exactly = 1) { wishlist.removeFromWishlist(modern) }
+        coVerify(exactly = 0) { wishlist.removeFromWishlist(other) }
       }
 
   @Test
@@ -424,6 +489,90 @@ class SharedMonumentsViewModelTest {
 
         assertEquals(3, viewModel.uiState.value.cards.size)
         assertNull(viewModel.uiState.value.cards.first().city)
+      }
+
+  @Test
+  fun refreshRetriesNullAndFailedLookups() =
+      runTest(dispatcher) {
+        val attempts = mutableMapOf<Coordinates, Int>()
+        val first = Coordinates(48.8, 2.3)
+        val second = Coordinates(48.9, 2.4)
+        val retrying = MonumentLocalityResolver { coordinates ->
+          val attempt = (attempts[coordinates] ?: 0) + 1
+          attempts[coordinates] = attempt
+          if (attempt == 1) {
+            if (coordinates == first) null else throw IllegalStateException("offline")
+          } else MonumentLocality("Paris", "France")
+        }
+        shareFrom("ada", guide("a1", 100, first), guide("a2", 200, second))
+        shareFrom("grace")
+        val viewModel = SharedMonumentsViewModel(friends, profiles, sharing, wishlist, retrying)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.cards.all { it.city == null })
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Paris", "Paris"), viewModel.uiState.value.cards.map { it.city })
+        assertEquals(2, attempts[first])
+        assertEquals(2, attempts[second])
+      }
+
+  @Test
+  fun refreshRetriesEmptyPlacesAndNormalizesPartialResults() =
+      runTest(dispatcher) {
+        var attempts = 0
+        val retrying = MonumentLocalityResolver {
+          attempts++
+          if (attempts == 1) MonumentLocality(" ", null) else MonumentLocality(" ", " Hong Kong ")
+        }
+        shareFrom("ada", guide("a1", 1))
+        shareFrom("grace")
+        val viewModel = SharedMonumentsViewModel(friends, profiles, sharing, wishlist, retrying)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.cards.single().country)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.cards.single().city)
+        assertEquals("Hong Kong", viewModel.uiState.value.cards.single().country)
+        assertEquals(2, attempts)
+      }
+
+  @Test
+  fun returningToCachedPageCancelsAllPendingLookupsOnOtherPage() =
+      runTest(dispatcher) {
+        val first = Coordinates(48.8, 2.3)
+        val firstCompanion = Coordinates(48.7, 2.2)
+        val second = Coordinates(48.9, 2.4)
+        val third = Coordinates(49.0, 2.5)
+        val gate = CompletableDeferred<MonumentLocality?>()
+        val attempts = mutableListOf<Coordinates>()
+        val slow = MonumentLocalityResolver { coordinates ->
+          attempts += coordinates
+          if (coordinates == first || coordinates == firstCompanion)
+              MonumentLocality("Paris", "France")
+          else gate.await()
+        }
+        shareFrom(
+            "ada",
+            guide("a1", 1, first),
+            guide("a2", 2, firstCompanion),
+            guide("a3", 3, second),
+            guide("a4", 4, third),
+        )
+        shareFrom("grace")
+        val viewModel = SharedMonumentsViewModel(friends, profiles, sharing, wishlist, slow, 2)
+        advanceUntilIdle()
+        viewModel.nextPage()
+        advanceUntilIdle()
+        viewModel.previousPage()
+        gate.complete(MonumentLocality("Rome", "Italy"))
+        advanceUntilIdle()
+        assertEquals(listOf(first, firstCompanion, second), attempts)
+        assertTrue(viewModel.uiState.value.cards.all { it.city == "Paris" })
+        viewModel.nextPage()
+        advanceUntilIdle()
+        assertEquals(listOf(first, firstCompanion, second, second, third), attempts)
       }
 
   @Test

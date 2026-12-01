@@ -5,12 +5,16 @@
 package com.github.roamswent.roam.ui.friends
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -136,6 +140,30 @@ class SharedMonumentCardTest {
 
     composeTestRule.onNodeWithText("shared").assertIsDisplayed()
     composeTestRule.onNodeWithText("Paris, France").assertDoesNotExist()
+  }
+
+  @Test
+  fun missingFriendNameUsesLocalizedEnglishFallback() {
+    show(card.copy(friendName = null))
+    composeTestRule.onNodeWithText("Friend").assertIsDisplayed()
+    composeTestRule.onNodeWithText("friend").assertDoesNotExist()
+  }
+
+  @Test
+  fun missingFriendNameUsesLocalizedFrenchFallback() {
+    composeTestRule.setContent {
+      val context = LocalContext.current
+      val configuration = android.content.res.Configuration(LocalConfiguration.current)
+      configuration.setLocale(Locale.FRENCH)
+      CompositionLocalProvider(
+          LocalContext provides context.createConfigurationContext(configuration),
+          LocalConfiguration provides configuration,
+      ) {
+        SampleAppTheme { SharedMonumentCard(card.copy(friendName = null), {}, {}) }
+      }
+    }
+    composeTestRule.onNodeWithText("Ami").assertIsDisplayed()
+    composeTestRule.onNodeWithText("friend").assertDoesNotExist()
   }
 
   @Test

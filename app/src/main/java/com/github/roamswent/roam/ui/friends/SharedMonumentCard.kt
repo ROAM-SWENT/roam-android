@@ -65,7 +65,7 @@ import java.util.concurrent.TimeUnit
 data class SharedMonumentCardState(
     val ownerUid: String,
     val guideId: String,
-    val friendName: String,
+    val friendName: String?,
     val friendAvatarBytes: ByteArray? = null,
     val sharedAtMillis: Long? = null,
     val monumentName: String,
@@ -142,17 +142,20 @@ fun SharedMonumentCard(
 
 @Composable
 private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> Unit) {
+  val friendName =
+      state.friendName?.takeIf(String::isNotBlank)
+          ?: stringResource(R.string.friends_shared_monument_unknown_friend)
   val sharedAgo =
       remember(state.sharedAtMillis) { state.sharedAtMillis?.let { shareAge(it, now()).format() } }
   Row(verticalAlignment = Alignment.CenterVertically) {
     ProfilePicture(
-        name = state.friendName,
+        name = friendName,
         avatarBytes = state.friendAvatarBytes,
         modifier = Modifier.size(40.dp),
     )
     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
       Text(
-          text = state.friendName,
+          text = friendName,
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.Bold,
           color = textPrimaryColor(),

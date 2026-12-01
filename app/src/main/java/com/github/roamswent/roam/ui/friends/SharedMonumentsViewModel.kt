@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.MonumentLocality
 import com.github.roamswent.roam.model.location.MonumentLocalityResolver
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +32,7 @@ import kotlinx.coroutines.launch
 /**
  * State of the screen listing the monuments shared with the user.
  *
- * @property cards The cards of the current page, most recently shared first.
+ * @property cards The cards of the current page in repository order.
  * @property pageIndex Zero-based index of the current page.
  * @property pageCount Number of pages, at least 1 even when there is no card.
  * @property isLoading Whether the shared monuments are being loaded.
@@ -57,10 +59,10 @@ data class SharedMonumentsUiState(
  * time, so that the screen only passes cards to a list and forwards the user's actions.
  *
  * The backend has no share date or cross-friend query, so the guides of each friend are read in
- * parallel and sorted here, using the discovery date as the share date. A friend whose guides
- * cannot be read is skipped; loading only fails when no friend could be read at all. The city and
- * country of the visible cards are resolved lazily, and the wishlist state follows the wishlist
- * repository.
+ * parallel and kept in repository order without claiming a share-date ordering. A friend whose
+ * guides cannot be read is skipped; loading only fails when no friend could be read at all. The
+ * city and country of the visible cards are resolved lazily, and the wishlist state follows the
+ * wishlist repository.
  */
 internal class SharedMonumentsViewModel(
     private val friendRepository: FriendRepository,
@@ -73,25 +75,19 @@ internal class SharedMonumentsViewModel(
 ) : ViewModel() {
   private class SharedEntry(
       val ownerUid: String,
-      val friendName: String,
+      val friendName: String?,
       val friendAvatarBytes: ByteArray?,
       val guide: Guide,
   ) {
     val id = "$ownerUid/${guide.id}"
-    val wishlistKey: String? =
-        try {
-          WishlistMonumentKey.forGuide(ownerUid, guide)
-        } catch (_: IllegalArgumentException) {
-          null
-        }
   }
 
   private val _uiState = MutableStateFlow(SharedMonumentsUiState())
   val uiState: StateFlow<SharedMonumentsUiState> = _uiState.asStateFlow()
 
   private var entries: List<SharedEntry> = emptyList()
-  private var wishlistKeys: Set<String> = emptySet()
-  private val localities = mutableMapOf<String, MonumentLocality?>()
+  private var wishlistByGuide: Map<Pair<String, String>, List<WishlistItem>> = emptyMap()
+  private val localities = mutableMapOf<Pair<String, Coordinates>, MonumentLocality>()
   private var pageIndex = 0
   private var error: Exception? = null
   private var isLoading = true
@@ -107,7 +103,7 @@ internal class SharedMonumentsViewModel(
           // Without the wishlist, cards simply show no monument as saved.
           .catch {}
           .collect { items ->
-            wishlistKeys = items.mapTo(mutableSetOf(), WishlistItem::monumentKey)
+            wishlistByGuide = items.groupBy { it.sourceOwnerUid to it.sourceGuideId }
             publish()
           }
     }
@@ -122,7 +118,7 @@ internal class SharedMonumentsViewModel(
     publish()
     loadJob = viewModelScope.launch {
       try {
-        entries = loadEntries().sortedByDescending { it.guide.discoveryDate ?: Long.MIN_VALUE }
+        entries = loadEntries()
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -147,12 +143,13 @@ internal class SharedMonumentsViewModel(
   /** Adds the monument of [card] to the wishlist, or removes it when already there. */
   fun toggleWishlist(card: SharedMonumentCardState) {
     val entry = entries.firstOrNull { it.id == card.id } ?: return
-    val key = entry.wishlistKey ?: return
     viewModelScope.launch {
       try {
-        if (key in wishlistKeys) {
-          wishlistRepository.removeFromWishlist(key)
+        val saved = wishlistByGuide[entry.ownerUid to entry.guide.id].orEmpty()
+        if (saved.isNotEmpty()) {
+          saved.forEach { wishlistRepository.removeFromWishlist(it.monumentKey) }
         } else {
+          val key = WishlistMonumentKey.forSharedGuide(entry.ownerUid, entry.guide.id)
           wishlistRepository.addToWishlist(
               WishlistItem(
                   monumentKey = key,
@@ -193,7 +190,9 @@ internal class SharedMonumentsViewModel(
     val guides = monumentSharingRepository.getSharedGuidesFrom(uid)
     if (guides.isEmpty()) return emptyList()
     val profile = runCatchingNonCancellation { publicProfileRepository.getProfile(uid) }.getOrNull()
-    return guides.map { SharedEntry(uid, profile?.username ?: uid, profile?.avatarBytes, it) }
+    return guides.map {
+      SharedEntry(uid, profile?.username?.takeIf(String::isNotBlank), profile?.avatarBytes, it)
+    }
   }
 
   private fun pageCount() = maxOf(1, (entries.size + pageSize - 1) / pageSize)
@@ -220,37 +219,45 @@ internal class SharedMonumentsViewModel(
   }
 
   private fun toCard(entry: SharedEntry): SharedMonumentCardState {
-    val locality = localities[entry.id]
+    val locality = entry.guide.location?.let { localities[entry.id to it] }
     return SharedMonumentCardState(
         ownerUid = entry.ownerUid,
         guideId = entry.guide.id,
         friendName = entry.friendName,
         friendAvatarBytes = entry.friendAvatarBytes,
-        sharedAtMillis = entry.guide.discoveryDate,
+        sharedAtMillis = null,
         monumentName = entry.guide.monumentName,
         city = locality?.city,
         country = locality?.country,
         photoBytes = entry.guide.photoBytes,
-        isWishlisted = entry.wishlistKey in wishlistKeys,
+        isWishlisted = wishlistByGuide[entry.ownerUid to entry.guide.id]?.isNotEmpty() == true,
     )
   }
 
   /** Resolves the places of the visible cards not resolved yet, replacing any pending lookup. */
   private fun resolveLocalities(pageEntries: List<SharedEntry>) {
-    val missing = pageEntries.filter { it.guide.location != null && it.id !in localities }
-    if (missing.isEmpty()) return
     localityJob?.cancel()
+    val missing = pageEntries.filter { entry ->
+      entry.guide.location?.let { entry.id to it !in localities } == true
+    }
+    if (missing.isEmpty()) return
     localityJob = viewModelScope.launch {
       for (entry in missing) {
+        val location = checkNotNull(entry.guide.location)
         val locality =
             try {
-              localityResolver.resolve(checkNotNull(entry.guide.location))
+              localityResolver.resolve(location)
             } catch (exception: CancellationException) {
               throw exception
             } catch (_: Exception) {
               null
             }
-        localities[entry.id] = locality
+        coroutineContext.ensureActive()
+        val city = locality?.city?.trim()?.takeIf(String::isNotEmpty)
+        val country = locality?.country?.trim()?.takeIf(String::isNotEmpty)
+        if (city != null || country != null) {
+          localities[entry.id to location] = MonumentLocality(city, country)
+        }
         render()
       }
     }
