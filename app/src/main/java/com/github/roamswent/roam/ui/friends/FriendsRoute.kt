@@ -13,10 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
-import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.FirestoreLeaderboardRepository
@@ -62,17 +61,8 @@ fun FriendsRoute(
   val resolvedAchievementEvaluator =
       remember(achievementEvaluator, resolvedFriendRepository) {
         achievementEvaluator
-            ?: run {
-              val provider =
-                  DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
-              object : AchievementEvaluator {
-                override suspend fun getProgress(): List<AchievementProgress> =
-                    provider.evaluator().getProgress()
-
-                override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
-                    provider.evaluator().evaluateAndUnlock()
-              }
-            }
+            ?: DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
+                .asLazyEvaluator()
       }
   val viewModel: FriendsViewModel = viewModel {
     FriendsViewModel(

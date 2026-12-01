@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementDefinition
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.evaluateSafely
 import com.github.roamswent.roam.model.ai.BlockedException
 import com.github.roamswent.roam.model.ai.ConfigurationException
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
@@ -432,20 +433,17 @@ class LoadingViewModel(
   }
 
   private suspend fun evaluateAchievements() {
-    val evaluator = achievementEvaluator ?: return
-    _achievementError.value = null
-    try {
-      val result = evaluator.evaluateAndUnlock()
-      if (result.newlyUnlocked.isNotEmpty()) {
-        _newlyUnlockedAchievements.value =
-            (_newlyUnlockedAchievements.value + result.newlyUnlocked).distinctBy { it.id }
-      }
-    } catch (exception: CancellationException) {
-      throw exception
-    } catch (exception: Exception) {
-      Log.w(TAG, "Achievement evaluation failed.", exception)
-      _achievementError.value = exception
-    }
+    achievementEvaluator.evaluateSafely(
+        onStart = { _achievementError.value = null },
+        onUnlocked = { unlocked ->
+          _newlyUnlockedAchievements.value =
+              (_newlyUnlockedAchievements.value + unlocked).distinctBy { it.id }
+        },
+        onError = { exception ->
+          Log.w(TAG, "Achievement evaluation failed.", exception)
+          _achievementError.value = exception
+        },
+    )
   }
 
   /**

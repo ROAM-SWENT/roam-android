@@ -7,6 +7,7 @@ import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 
 /** Resolves the set of distinct city identifiers represented across a user's saved [Guide]s. */
 fun interface CityResolver {
@@ -203,4 +204,31 @@ class DefaultAchievementEvaluator(
             unlockedAtMillis = unlockedById[def.id]?.unlockedAtMillis,
         )
       }
+}
+
+/**
+ * Evaluates achievements non-blockingly when this [AchievementEvaluator] is non-null. Rethrows
+ * [CancellationException] and delegates any other failure to [onError].
+ *
+ * @param onStart Invoked immediately before evaluation (e.g. to clear a previous error).
+ * @param onUnlocked Invoked with newly unlocked definitions when non-empty.
+ * @param onError Invoked with any non-cancellation [Exception] thrown during evaluation.
+ */
+suspend fun AchievementEvaluator?.evaluateSafely(
+    onStart: () -> Unit = {},
+    onUnlocked: (List<AchievementDefinition>) -> Unit,
+    onError: (Exception) -> Unit,
+) {
+  if (this == null) return
+  onStart()
+  try {
+    val result = evaluateAndUnlock()
+    if (result.newlyUnlocked.isNotEmpty()) {
+      onUnlocked(result.newlyUnlocked)
+    }
+  } catch (exception: CancellationException) {
+    throw exception
+  } catch (exception: Exception) {
+    onError(exception)
+  }
 }

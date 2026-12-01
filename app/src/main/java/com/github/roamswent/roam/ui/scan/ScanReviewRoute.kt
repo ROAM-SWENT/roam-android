@@ -17,10 +17,9 @@ import androidx.navigation.NavHostController
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
-import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
-import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
 import com.github.roamswent.roam.model.ai.FirebaseGeminiClient
 import com.github.roamswent.roam.model.ai.GeminiImageScreen
@@ -133,20 +132,11 @@ fun ScanReviewRoute(
   val achievementEvaluator: AchievementEvaluator =
       remember(achievementEvaluatorOverride, savedGuideRepository, resolvedFriendRepository) {
         achievementEvaluatorOverride
-            ?: run {
-              val provider =
-                  DefaultAchievementEvaluatorProvider(
-                      savedGuideRepository = savedGuideRepository,
-                      friendRepository = resolvedFriendRepository,
-                  )
-              object : AchievementEvaluator {
-                override suspend fun getProgress(): List<AchievementProgress> =
-                    provider.evaluator().getProgress()
-
-                override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
-                    provider.evaluator().evaluateAndUnlock()
-              }
-            }
+            ?: DefaultAchievementEvaluatorProvider(
+                    savedGuideRepository = savedGuideRepository,
+                    friendRepository = resolvedFriendRepository,
+                )
+                .asLazyEvaluator()
       }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {

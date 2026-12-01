@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.achievement.AchievementDefinition
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.evaluateSafely
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
@@ -234,23 +235,18 @@ class FriendsViewModel(
   }
 
   private suspend fun evaluateAchievements() {
-    val evaluator = achievementEvaluator ?: return
-    _uiState.update { it.copy(achievementError = null) }
-    try {
-      val result = evaluator.evaluateAndUnlock()
-      if (result.newlyUnlocked.isNotEmpty()) {
-        _uiState.update { state ->
-          state.copy(
-              newlyUnlockedAchievements =
-                  (state.newlyUnlockedAchievements + result.newlyUnlocked).distinctBy { it.id }
-          )
-        }
-      }
-    } catch (exception: CancellationException) {
-      throw exception
-    } catch (exception: Exception) {
-      _uiState.update { it.copy(achievementError = exception) }
-    }
+    achievementEvaluator.evaluateSafely(
+        onStart = { _uiState.update { it.copy(achievementError = null) } },
+        onUnlocked = { unlocked ->
+          _uiState.update { state ->
+            state.copy(
+                newlyUnlockedAchievements =
+                    (state.newlyUnlockedAchievements + unlocked).distinctBy { it.id }
+            )
+          }
+        },
+        onError = { exception -> _uiState.update { it.copy(achievementError = exception) } },
+    )
   }
 
   /**

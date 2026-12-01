@@ -10,10 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
-import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.DefaultMonumentSharingProvider
@@ -55,16 +54,8 @@ fun CollectionRoute(
   val resolvedAchievementEvaluator =
       remember(achievementEvaluator, repository) {
         achievementEvaluator
-            ?: run {
-              val provider = DefaultAchievementEvaluatorProvider(savedGuideRepository = repository)
-              object : AchievementEvaluator {
-                override suspend fun getProgress(): List<AchievementProgress> =
-                    provider.evaluator().getProgress()
-
-                override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
-                    provider.evaluator().evaluateAndUnlock()
-              }
-            }
+            ?: DefaultAchievementEvaluatorProvider(savedGuideRepository = repository)
+                .asLazyEvaluator()
       }
   val viewModel: SavedGuidesViewModel = viewModel {
     SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator)

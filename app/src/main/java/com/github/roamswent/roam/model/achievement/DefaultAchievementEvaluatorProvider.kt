@@ -34,3 +34,19 @@ class DefaultAchievementEvaluatorProvider(
 
   override fun evaluator(): AchievementEvaluator = instance
 }
+
+/**
+ * Wraps this [AchievementEvaluatorProvider] in a lazy [AchievementEvaluator] that defers creating
+ * the underlying evaluator until the first [getProgress] or [evaluateAndUnlock] call.
+ *
+ * @return A lazy delegating [AchievementEvaluator].
+ */
+fun AchievementEvaluatorProvider.asLazyEvaluator(): AchievementEvaluator =
+    object : AchievementEvaluator {
+      private val delegate by lazy { evaluator() }
+
+      override suspend fun getProgress(): List<AchievementProgress> = delegate.getProgress()
+
+      override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
+          delegate.evaluateAndUnlock()
+    }
