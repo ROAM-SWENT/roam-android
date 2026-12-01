@@ -171,7 +171,7 @@ class DefaultAchievementEvaluator(
       }
     }
     val finalUnlockedById =
-        if (newlyUnlocked.isNotEmpty()) {
+        if (candidates.isNotEmpty()) {
           achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
         } else {
           initialUnlockedById
@@ -213,16 +213,19 @@ class DefaultAchievementEvaluator(
  * @param onStart Invoked immediately before evaluation (e.g. to clear a previous error).
  * @param onUnlocked Invoked with newly unlocked definitions when non-empty.
  * @param onError Invoked with any non-cancellation [Exception] thrown during evaluation.
+ * @param onSuccess Invoked right after evaluation succeeds, even when no new achievements unlocked.
  */
 suspend fun AchievementEvaluator?.evaluateSafely(
     onStart: () -> Unit = {},
     onUnlocked: (List<AchievementDefinition>) -> Unit,
     onError: (Exception) -> Unit,
+    onSuccess: () -> Unit = {},
 ) {
   if (this == null) return
-  onStart()
   try {
+    onStart()
     val result = evaluateAndUnlock()
+    onSuccess()
     if (result.newlyUnlocked.isNotEmpty()) {
       onUnlocked(result.newlyUnlocked)
     }

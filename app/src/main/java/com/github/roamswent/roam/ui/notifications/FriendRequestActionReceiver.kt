@@ -11,6 +11,8 @@ import android.content.Intent
 import android.util.Log
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.google.firebase.auth.FirebaseAuth
@@ -29,6 +31,10 @@ internal constructor(
     private val achievementEvaluatorFactory: () -> AchievementEvaluator = {
       DefaultAchievementEvaluatorProvider().evaluator()
     },
+    private val pendingEvaluationStoreFactory: (Context) -> PendingAchievementEvaluationStore = {
+      SharedPreferencesPendingAchievementEvaluationStore(it)
+    },
+    private val achievementEvaluationTimeoutMillis: Long = ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS,
 ) : BroadcastReceiver() {
   /**
    * Default constructor required by the Android framework for [BroadcastReceiver] instantiation.
@@ -37,6 +43,10 @@ internal constructor(
       this(
           friendRepositoryFactory = { FirestoreFriendRepository() },
           achievementEvaluatorFactory = { DefaultAchievementEvaluatorProvider().evaluator() },
+          pendingEvaluationStoreFactory = {
+            SharedPreferencesPendingAchievementEvaluationStore(it)
+          },
+          achievementEvaluationTimeoutMillis = ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS,
       )
 
   /**
@@ -73,11 +83,14 @@ internal constructor(
         when (action) {
           FriendRequestAction.ACCEPT -> {
             repository.acceptFriendRequest(requestId)
+            val pendingStore = pendingEvaluationStoreFactory(context)
             try {
-              withTimeout(ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS) {
+              withTimeout(achievementEvaluationTimeoutMillis) {
                 achievementEvaluatorFactory().evaluateAndUnlock()
               }
+              pendingStore.clearPending()
             } catch (exception: TimeoutCancellationException) {
+              pendingStore.markPending()
               Log.w(
                   TAG,
                   "Achievement evaluation timed out after accepting friend request.",
@@ -86,6 +99,7 @@ internal constructor(
             } catch (exception: CancellationException) {
               throw exception
             } catch (exception: Exception) {
+              pendingStore.markPending()
               Log.w(TAG, "Achievement evaluation failed after accepting friend request.", exception)
             }
           }
@@ -105,6 +119,6 @@ internal constructor(
 
   private companion object {
     const val TAG = "FriendRequestAction"
-    const val ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS = 1_000L
+    const val ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS = 5_000L
   }
 }

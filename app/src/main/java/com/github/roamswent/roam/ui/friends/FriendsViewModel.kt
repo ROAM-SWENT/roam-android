@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.achievement.AchievementDefinition
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.evaluateSafely
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
@@ -105,6 +106,7 @@ class FriendsViewModel(
     private val publicProfileRepository: PublicProfileRepository,
     private val leaderboardRepository: LeaderboardRepository,
     private val achievementEvaluator: AchievementEvaluator? = null,
+    private val pendingAchievementEvaluationStore: PendingAchievementEvaluationStore? = null,
     private val cacheClockMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(FriendsUiState())
@@ -122,6 +124,9 @@ class FriendsViewModel(
 
   fun loadFriends() {
     startLoading(forceRefresh = false)
+    if (pendingAchievementEvaluationStore?.isPending() == true) {
+      launchAchievementEvaluation()
+    }
   }
 
   /** Reloads what is shown: the leaderboard alone while it is visible, otherwise the friends. */
@@ -202,7 +207,7 @@ class FriendsViewModel(
   fun acceptRequest(request: FriendRequest) {
     mutate("Friend request accepted.", changesFriends = true) {
       friendRepository.acceptFriendRequest(request.id)
-      evaluateAchievements()
+      launchAchievementEvaluation()
     }
   }
 
@@ -234,6 +239,10 @@ class FriendsViewModel(
     _uiState.update { it.copy(newlyUnlockedAchievements = emptyList(), achievementError = null) }
   }
 
+  private fun launchAchievementEvaluation() {
+    viewModelScope.launch { evaluateAchievements() }
+  }
+
   private suspend fun evaluateAchievements() {
     achievementEvaluator.evaluateSafely(
         onStart = { _uiState.update { it.copy(achievementError = null) } },
@@ -246,6 +255,7 @@ class FriendsViewModel(
           }
         },
         onError = { exception -> _uiState.update { it.copy(achievementError = exception) } },
+        onSuccess = { pendingAchievementEvaluationStore?.clearPending() },
     )
   }
 

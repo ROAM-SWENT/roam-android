@@ -206,7 +206,7 @@ class SavedGuidesViewModel(
               _uiState.update {
                 it.copy(guides = it.guides.upsert(savedGuide), savedGuideId = savedGuide.id)
               }
-              evaluateAchievements()
+              launchAchievementEvaluation()
             }
           } catch (exception: CancellationException) {
             rollbackFailedSave(guideToSave.id, previousGuide)
@@ -410,7 +410,7 @@ class SavedGuidesViewModel(
           pendingSharing[guideId] = pending.copy(rollbackTo = requested)
         }
         if (audience != ShareAudience.NONE) {
-          evaluateAchievements()
+          launchAchievementEvaluation()
         }
       } catch (exception: CancellationException) {
         throw exception
@@ -528,6 +528,10 @@ class SavedGuidesViewModel(
   }
 
   private fun sharingGuideIds(): Set<String> = pendingSharing.keys.toSet()
+
+  private fun launchAchievementEvaluation() {
+    viewModelScope.launch { evaluateAchievements() }
+  }
 
   private suspend fun evaluateAchievements() {
     achievementEvaluator.evaluateSafely(

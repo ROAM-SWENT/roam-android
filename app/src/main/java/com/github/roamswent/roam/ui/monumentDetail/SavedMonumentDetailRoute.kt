@@ -72,8 +72,12 @@ fun SavedMonumentDetailRoute(
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
   val resolvedAchievementEvaluator =
-      remember(repository) {
-        DefaultAchievementEvaluatorProvider(savedGuideRepository = repository).asLazyEvaluator()
+      remember(repository, resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(
+                savedGuideRepository = repository,
+                friendRepository = resolvedFriendRepository,
+            )
+            .asLazyEvaluator()
       }
   val viewModel: SavedGuidesViewModel = viewModel {
     SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator).also {

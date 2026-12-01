@@ -224,7 +224,7 @@ class LoadingViewModel(
       try {
         sharing.setShareAudience(guideId, audience, friendUids)
         if (audience != ShareAudience.NONE) {
-          evaluateAchievements()
+          launchAchievementEvaluation()
         }
       } catch (exception: CancellationException) {
         throw exception
@@ -412,7 +412,7 @@ class LoadingViewModel(
           }
       if (saved) {
         if (verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
-        evaluateAchievements()
+        launchAchievementEvaluation()
       }
     }
   }
@@ -430,6 +430,10 @@ class LoadingViewModel(
       Log.w(TAG, "The verified monument could not be recorded on the leaderboard.", exception)
       _verifiedMonumentError.value = exception
     }
+  }
+
+  private fun launchAchievementEvaluation() {
+    viewModelScope.launch { evaluateAchievements() }
   }
 
   private suspend fun evaluateAchievements() {

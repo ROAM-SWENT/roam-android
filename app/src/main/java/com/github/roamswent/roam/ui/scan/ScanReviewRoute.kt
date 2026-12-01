@@ -121,9 +121,14 @@ fun ScanReviewRoute(
               }
             }
       }
+  val resolvedFriendRepository =
+      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
   val achievementEvaluator =
-      remember(savedGuideRepository) {
-        DefaultAchievementEvaluatorProvider(savedGuideRepository = savedGuideRepository)
+      remember(savedGuideRepository, resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = resolvedFriendRepository,
+            )
             .asLazyEvaluator()
       }
   val loadingViewModel: LoadingViewModel =
@@ -141,8 +146,6 @@ fun ScanReviewRoute(
             achievementEvaluator = achievementEvaluator,
         )
       }
-  val resolvedFriendRepository =
-      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
   val resolvedProfileRepository =
       remember(publicProfileRepository) {
         publicProfileRepository ?: FirestorePublicProfileRepository()
