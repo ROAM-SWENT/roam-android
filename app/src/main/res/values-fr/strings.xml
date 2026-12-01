@@ -322,4 +322,7 @@
     <string name="monument_detail_shared_with_others">Partagé avec %1$s, %2$s et %3$d autres</string>
     <string name="monument_detail_share_unavailable_title">Impossible d’ajouter à Explorer ou de partager</string>
     <string name="monument_detail_share_unavailable_message">Cette photo a été prise trop loin de %1$s. Le guide reste dans votre collection, pour vous uniquement.</string>
+    <string name="profile_title">Profil</string>
+    <string name="profile_tab_overview">Vue d\'ensemble</string>
+    <string name="profile_tab_settings">Paramètres</string>
 </resources>

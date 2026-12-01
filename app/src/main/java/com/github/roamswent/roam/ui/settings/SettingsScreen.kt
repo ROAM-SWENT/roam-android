@@ -2,6 +2,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +94,10 @@ import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
+import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
+import com.github.roamswent.roam.ui.profile.ProfileTab
+import com.github.roamswent.roam.ui.profile.ProfileTabSelector
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
 import com.github.roamswent.roam.ui.theme.GoogleBrandBlue
 import com.github.roamswent.roam.ui.theme.ScanTeal
@@ -132,6 +138,7 @@ fun SettingsScreen(
     onSignedOut: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.AUTO,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
+    initialTab: ProfileTab = ProfileTab.Overview,
 ) {
 
   val context = LocalContext.current
@@ -260,6 +267,7 @@ fun SettingsScreen(
         interests = uiState.interests,
         onAddInterest = resolvedSettingsViewModel::addInterest,
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
+        initialTab = initialTab,
     )
   }
 }
@@ -281,8 +289,10 @@ private fun SettingsContent(
     onAddInterest: (String) -> Unit,
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
+    initialTab: ProfileTab = ProfileTab.Overview,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
+  var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
 
   Box(
       modifier =
@@ -302,34 +312,55 @@ private fun SettingsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(
-          text = stringResource(R.string.settings_title),
+          text = stringResource(R.string.profile_title),
           style = MaterialTheme.typography.headlineMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.testTag(C.Tag.profile_title),
       )
-      ProfileCard(
-          profile = profile,
-          onSignOutClick = onSignOutClick,
-          onRenameUsername = onRenameUsername,
-          onAvatarSelected = onAvatarSelected,
-          onRemoveAvatar = onRemoveAvatar,
-      )
-      PermissionsCard(
-          cameraPermissionGranted = cameraPermissionGranted,
-          locationPermissionGranted = locationPermissionGranted,
-          notificationPermissionGranted = notificationPermissionGranted,
-          onManagePermissionsClick = onManagePermissionsClick,
-      )
-      InterestsCard(
-          interests = interests,
-          onRemoveInterest = onRemoveInterest,
-          onAddInterestClick = { showAddInterestDialog = true },
-      )
-      ThemeCard(
-          themeMode = themeMode,
-          onThemeSelected = onThemeModeSelected,
-      )
-      LanguageCard()
+      ProfileTabSelector(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+      when (selectedTab) {
+        ProfileTab.Overview ->
+            ProfileOverviewContent(
+                header =
+                    ProfileOverviewHeader(
+                        initial = profile.initial,
+                        displayName = profile.username.ifBlank { profile.email },
+                        email = profile.email,
+                        provider = profile.provider,
+                        avatarBytes = profile.avatarBytes,
+                    )
+            )
+        ProfileTab.Settings ->
+            Column(
+                modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_settings_container),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              ProfileCard(
+                  profile = profile,
+                  onSignOutClick = onSignOutClick,
+                  onRenameUsername = onRenameUsername,
+                  onAvatarSelected = onAvatarSelected,
+                  onRemoveAvatar = onRemoveAvatar,
+              )
+              PermissionsCard(
+                  cameraPermissionGranted = cameraPermissionGranted,
+                  locationPermissionGranted = locationPermissionGranted,
+                  notificationPermissionGranted = notificationPermissionGranted,
+                  onManagePermissionsClick = onManagePermissionsClick,
+              )
+              InterestsCard(
+                  interests = interests,
+                  onRemoveInterest = onRemoveInterest,
+                  onAddInterestClick = { showAddInterestDialog = true },
+              )
+              ThemeCard(
+                  themeMode = themeMode,
+                  onThemeSelected = onThemeModeSelected,
+              )
+              LanguageCard()
+            }
+      }
     }
   }
 
