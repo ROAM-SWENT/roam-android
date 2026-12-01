@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.home
@@ -9,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,8 +42,19 @@ class RecentScansViewModel(private val repository: SavedGuideRepository) : ViewM
   private val _uiState = MutableStateFlow(RecentScansUiState())
   val uiState: StateFlow<RecentScansUiState> = _uiState.asStateFlow()
 
+  private var observationJob: Job? = null
+
   init {
-    viewModelScope.launch {
+    observeRecentScans()
+  }
+
+  /**
+   * Observes the collection unless it is already observed. An error ends the observation, so
+   * calling this again retries it; the last received list stays shown until the collection arrives.
+   */
+  fun observeRecentScans() {
+    if (observationJob?.isActive == true) return
+    observationJob = viewModelScope.launch {
       try {
         repository.observeSavedGuides().collect { guides ->
           _uiState.value = RecentScansUiState(isLoading = false, guides = recentScans(guides))

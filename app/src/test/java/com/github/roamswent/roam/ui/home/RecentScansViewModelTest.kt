@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.home
@@ -7,8 +8,10 @@ package com.github.roamswent.roam.ui.home
 import androidx.lifecycle.ViewModelStore
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -101,8 +104,7 @@ class RecentScansViewModelTest {
   fun streamErrorKeepsTheLastListAndReportsIt() =
       runTest(dispatcher) {
         val repository =
-            object :
-                com.github.roamswent.roam.model.guide.SavedGuideRepository by FakeSavedGuideRepository() {
+            object : SavedGuideRepository by FakeSavedGuideRepository() {
               override fun observeSavedGuides(): Flow<List<Guide>> = flow {
                 emit(listOf(guide("kept", 1_000)))
                 throw IllegalStateException("listener failed")
@@ -126,6 +128,46 @@ class RecentScansViewModelTest {
 
         assertTrue(viewModel.uiState.value.hasError)
         assertTrue(viewModel.uiState.value.guides.isEmpty())
+      }
+
+  @Test
+  fun observingAgainAfterAnErrorRecovers() =
+      runTest(dispatcher) {
+        val repository =
+            FakeSavedGuideRepository(listOf(guide("old", 1_000))).apply {
+              loadError = IllegalStateException()
+            }
+        val viewModel = viewModel(repository)
+        runCurrent()
+
+        repository.loadError = null
+        viewModel.observeRecentScans()
+        runCurrent()
+        repository.addGuide(guide("new", 2_000))
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.hasError)
+        assertEquals(listOf("new", "old"), viewModel.uiState.value.guides.map { it.id })
+      }
+
+  @Test
+  fun observingAgainWhileActiveKeepsTheSameSubscription() =
+      runTest(dispatcher) {
+        var subscriptions = 0
+        val repository =
+            object : SavedGuideRepository by FakeSavedGuideRepository() {
+              override fun observeSavedGuides(): Flow<List<Guide>> = flow {
+                subscriptions++
+                awaitCancellation()
+              }
+            }
+        val viewModel = RecentScansViewModel(repository).also { store.put("active", it) }
+        runCurrent()
+
+        viewModel.observeRecentScans()
+        runCurrent()
+
+        assertEquals(1, subscriptions)
       }
 
   private fun guide(id: String, discoveryDate: Long?) =

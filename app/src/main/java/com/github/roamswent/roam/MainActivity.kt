@@ -4,6 +4,7 @@
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  * Co-authored-by: Codex <codex@openai.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam
@@ -564,6 +565,8 @@ internal fun RoamApp(
           RecentScansViewModel(savedGuideRepository.value)
         }
         val recentScans by recentScansViewModel.uiState.collectAsStateWithLifecycle()
+        // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
+        LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
         RefreshProfileOnResume(homeViewModel)
         // HomeScreen and the dock apply their own status/nav bar insets, so the
         // scaffold only contributes the ScreenBackground behind the status bar.

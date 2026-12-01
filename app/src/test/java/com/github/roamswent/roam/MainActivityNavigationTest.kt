@@ -5,6 +5,7 @@
  * Co-authored-by: Codex <codex@openai.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam
@@ -851,6 +852,32 @@ class MainActivityNavigationTest {
         listOf(Routes.Home, Routes.MonumentDetailPattern),
         backStackRoutes(navController),
     )
+  }
+
+  /** Home keeps its ViewModel across tabs, so returning to it retries a failed observation. */
+  @Test
+  fun returningToHomeRetriesFailedRecentScans() {
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A symbol of Paris.",
+        )
+    val repository =
+        FakeSavedGuideRepository(listOf(guide)).apply { loadError = IllegalStateException() }
+    showAuthenticatedHome(savedGuideRepository = repository)
+    waitAndAssertDisplayed(C.Tag.home_recent_scans_error)
+
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_collection).performClick()
+    waitAndAssertDisplayed(C.Tag.collection_screen)
+    repository.loadError = null
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
+
+    waitAndAssertDisplayed(C.Tag.home_recent_scan_card)
   }
 
   @Test

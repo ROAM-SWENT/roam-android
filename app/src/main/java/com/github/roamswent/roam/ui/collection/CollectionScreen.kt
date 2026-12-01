@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Google Antigravity <noreply@google.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.collection
 
 import androidx.compose.foundation.BorderStroke
@@ -1325,7 +1326,6 @@ private fun ShareFriendRow(
  * Shows the guide's stored photo, with a spinner while it decodes. A guide without a photo, or
  * whose photo cannot be decoded, shows a placeholder instead.
  */
-/** Square photo of a saved guide, with loading and error placeholders. */
 @Composable
 internal fun GuidePhoto(guide: Guide) {
   val photoModifier = Modifier.fillMaxWidth().aspectRatio(1f)
