@@ -17,7 +17,9 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Transaction
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
@@ -44,13 +46,17 @@ class FirestoreAchievementRepositoryTest {
   private val users = mockk<CollectionReference>()
   private val userDocs = mutableMapOf<String, DocumentReference>()
   private val achievementCollections = mutableMapOf<String, CollectionReference>()
+  private val authListeners = mutableListOf<FirebaseAuth.AuthStateListener>()
 
   private val repository = FirestoreAchievementRepository(firestore, auth)
 
   @Before
   fun setUp() {
+    authListeners.clear()
     every { auth.currentUser } returns user
     every { user.uid } returns CURRENT_UID
+    every { auth.addAuthStateListener(capture(authListeners)) } just Runs
+    every { auth.removeAuthStateListener(any()) } just Runs
     every { firestore.collection("users") } returns users
   }
 
@@ -60,7 +66,7 @@ class FirestoreAchievementRepositoryTest {
         listOf(
             "unlockAchievement" to { repository.unlockAchievement(VALID_ID) },
             "getUnlockedAchievements" to { repository.getUnlockedAchievements() },
-            "observeUnlockedAchievements" to { repository.observeUnlockedAchievements() },
+            "observeUnlockedAchievements" to { repository.observeUnlockedAchievements().first() },
             "getUnlockedAchievementsForUser" to
                 {
                   repository.getUnlockedAchievementsForUser(OTHER_UID)
@@ -262,6 +268,7 @@ class FirestoreAchievementRepositoryTest {
         )
         verify(exactly = 1) { collection.addSnapshotListener(MetadataChanges.INCLUDE, any()) }
         verify(exactly = 1) { registration.remove() }
+        verify(exactly = 1) { auth.removeAuthStateListener(authListeners.first()) }
 
         val errorListenerSlot = slot<EventListener<QuerySnapshot>>()
         val errorRegistration = mockk<ListenerRegistration>(relaxed = true)
@@ -287,7 +294,139 @@ class FirestoreAchievementRepositoryTest {
         assertTrue(caught is AchievementRepositoryException.FirestoreFailure)
         assertEquals("Denied", generateSequence(caught) { it.cause }.last().message)
         verify(exactly = 1) { errorRegistration.remove() }
+        verify(exactly = 1) { auth.removeAuthStateListener(authListeners.last()) }
       }
+
+  @Test
+  fun observeUnlockedAchievements_switchesFirestoreListenerOnAccountSwitch() = runTest {
+    val colA = stubAchievementCollection(CURRENT_UID)
+    val listenerA = slot<EventListener<QuerySnapshot>>()
+    val regA = mockk<ListenerRegistration>(relaxed = true)
+    every { colA.addSnapshotListener(MetadataChanges.INCLUDE, capture(listenerA)) } returns regA
+
+    val colB = stubAchievementCollection(OTHER_UID)
+    val listenerB = slot<EventListener<QuerySnapshot>>()
+    val regB = mockk<ListenerRegistration>(relaxed = true)
+    every { colB.addSnapshotListener(MetadataChanges.INCLUDE, capture(listenerB)) } returns regB
+
+    val emissions = mutableListOf<List<UnlockedAchievement>>()
+    val job = launch { repository.observeUnlockedAchievements().take(2).toList(emissions) }
+    advanceUntilIdle()
+
+    listenerA.captured.onEvent(
+        querySnapshot(listOf(validDoc(AchievementCatalog.ID_FIRST_DISCOVERY, 100_000L))),
+        null,
+    )
+    advanceUntilIdle()
+
+    every { user.uid } returns OTHER_UID
+    notifyAuthChanged()
+    advanceUntilIdle()
+
+    verify(exactly = 1) { regA.remove() }
+
+    listenerB.captured.onEvent(
+        querySnapshot(listOf(validDoc(AchievementCatalog.ID_FRIENDS_5, 200_000L))),
+        null,
+    )
+    advanceUntilIdle()
+    job.join()
+
+    assertEquals(
+        listOf(
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100_000L)),
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FRIENDS_5, 200_000L)),
+        ),
+        emissions,
+    )
+    verify(exactly = 1) { regB.remove() }
+    verify(exactly = 1) { auth.removeAuthStateListener(authListeners.single()) }
+  }
+
+  @Test
+  fun observeUnlockedAchievements_detachesListenerAndFailsWithUnauthenticatedUserOnSignOut() =
+      runTest {
+        val col = stubAchievementCollection(CURRENT_UID)
+        val listener = slot<EventListener<QuerySnapshot>>()
+        val reg = mockk<ListenerRegistration>(relaxed = true)
+        every { col.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns reg
+
+        val emissions = mutableListOf<List<UnlockedAchievement>>()
+        var caught: Throwable? = null
+        val job = launch {
+          try {
+            repository.observeUnlockedAchievements().collect { emissions += it }
+          } catch (exception: Throwable) {
+            caught = exception
+          }
+        }
+        advanceUntilIdle()
+
+        listener.captured.onEvent(
+            querySnapshot(listOf(validDoc(AchievementCatalog.ID_FIRST_DISCOVERY, 100_000L))),
+            null,
+        )
+        advanceUntilIdle()
+
+        every { auth.currentUser } returns null
+        notifyAuthChanged()
+        advanceUntilIdle()
+        job.join()
+
+        assertEquals(
+            listOf(listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100_000L))),
+            emissions,
+        )
+        assertTrue(caught is AchievementRepositoryException.UnauthenticatedUser)
+        verify(exactly = 1) { reg.remove() }
+        verify(exactly = 1) { auth.removeAuthStateListener(authListeners.single()) }
+      }
+
+  @Test
+  fun observeUnlockedAchievements_ignoresRedundantAuthRefreshForSameUid() = runTest {
+    val col = stubAchievementCollection(CURRENT_UID)
+    val listener = slot<EventListener<QuerySnapshot>>()
+    val reg = mockk<ListenerRegistration>(relaxed = true)
+    every { col.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns reg
+
+    val emissions = mutableListOf<List<UnlockedAchievement>>()
+    val job = launch { repository.observeUnlockedAchievements().take(2).toList(emissions) }
+    advanceUntilIdle()
+
+    listener.captured.onEvent(
+        querySnapshot(listOf(validDoc(AchievementCatalog.ID_FIRST_DISCOVERY, 100_000L))),
+        null,
+    )
+    advanceUntilIdle()
+
+    notifyAuthChanged()
+    notifyAuthChanged()
+    advanceUntilIdle()
+
+    verify(exactly = 1) { col.addSnapshotListener(MetadataChanges.INCLUDE, any()) }
+    verify(exactly = 0) { reg.remove() }
+
+    listener.captured.onEvent(
+        querySnapshot(listOf(validDoc(AchievementCatalog.ID_MONUMENTS_5, 200_000L))),
+        null,
+    )
+    advanceUntilIdle()
+    job.join()
+
+    assertEquals(
+        listOf(
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100_000L)),
+            listOf(UnlockedAchievement(AchievementCatalog.ID_MONUMENTS_5, 200_000L)),
+        ),
+        emissions,
+    )
+    verify(exactly = 1) { reg.remove() }
+    verify(exactly = 1) { auth.removeAuthStateListener(authListeners.single()) }
+  }
+
+  private fun notifyAuthChanged() {
+    authListeners.last().onAuthStateChanged(auth)
+  }
 
   @Test
   fun errorMapping_distinguishesForeignPermissionDeniedOwnFailuresAndGenericExceptions() = runTest {
