@@ -145,6 +145,92 @@ class WishlistMembershipViewModelTest {
       }
 
   @Test
+  fun changesAreBlockedBeforeFirstSnapshot() =
+      runTest(dispatcher) {
+        repository.items.value = listOf(item)
+        val viewModel = createViewModel(repository)
+        assertTrue(viewModel.uiState.value.isLoading)
+        viewModel.toggleGuide("friend", guide)
+        viewModel.setWishlisted(key, false)
+        advanceUntilIdle()
+        assertEquals(listOf(item), repository.items.value)
+
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        assertEquals(setOf(key), viewModel.uiState.value.wishlistedKeys)
+        viewModel.toggleGuide("friend", guide)
+        advanceUntilIdle()
+        assertTrue(repository.items.value.isEmpty())
+      }
+
+  @Test
+  fun togglingRemovesAllEntriesForTheSameGuide() =
+      runTest(dispatcher) {
+        val referenceKey = WishlistMonumentKey.forSharedGuide("friend", guide.id)
+        val duplicate = item.copy(monumentKey = referenceKey)
+        repository.items.value = listOf(item, duplicate)
+        val gate = CompletableDeferred<Unit>()
+        val delayed =
+            object : WishlistRepository by repository {
+              override suspend fun removeFromWishlist(monumentKey: String) {
+                gate.await()
+                repository.removeFromWishlist(monumentKey)
+              }
+            }
+        val viewModel = createViewModel(delayed)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+        assertFalse(("friend" to guide.id) in viewModel.uiState.value.guideKeys)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(repository.items.value.isEmpty())
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+      }
+
+  @Test
+  fun failedDuplicateRemovalsRestoreAllEntries() =
+      runTest(dispatcher) {
+        val duplicate =
+            item.copy(monumentKey = WishlistMonumentKey.forSharedGuide("friend", guide.id))
+        repository.items.value = listOf(item, duplicate)
+        repository.writeError = IllegalStateException("write failed")
+        val viewModel = createViewModel(repository)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+        advanceUntilIdle()
+        assertEquals(setOf(key, duplicate.monumentKey), viewModel.uiState.value.wishlistedKeys)
+        assertTrue(("friend" to guide.id) in viewModel.uiState.value.guideKeys)
+        assertNotNull(viewModel.uiState.value.mutationError)
+      }
+
+  @Test
+  fun partialDuplicateRemovalRestoresOnlyFailedEntry() =
+      runTest(dispatcher) {
+        val duplicate =
+            item.copy(monumentKey = WishlistMonumentKey.forSharedGuide("friend", guide.id))
+        repository.items.value = listOf(item, duplicate)
+        val partial =
+            object : WishlistRepository by repository {
+              override suspend fun removeFromWishlist(monumentKey: String) {
+                if (monumentKey == key) throw IllegalStateException("write failed")
+                repository.removeFromWishlist(monumentKey)
+              }
+            }
+        val viewModel = createViewModel(partial)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        advanceUntilIdle()
+        assertEquals(listOf(item), repository.items.value)
+        assertEquals(setOf(key), viewModel.uiState.value.wishlistedKeys)
+        assertEquals(key, viewModel.uiState.value.guideKeys["friend" to guide.id])
+      }
+
+  @Test
   fun successFeedbackIsShownAtOnceAndCanBeConsumed() =
       runTest(dispatcher) {
         val viewModel = createViewModel(repository)
@@ -225,6 +311,139 @@ class WishlistMembershipViewModelTest {
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.mutationError)
         assertTrue(repository.items.value.isEmpty())
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+        assertFalse(("friend" to guide.id) in viewModel.uiState.value.guideKeys)
+        repository.items.value = listOf(item)
+        advanceUntilIdle()
+        repository.items.value = emptyList()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+      }
+
+  @Test
+  fun twoFailedWritesRestoreLastConfirmedState() =
+      runTest(dispatcher) {
+        val addGate = CompletableDeferred<Unit>()
+        val removeGate = CompletableDeferred<Unit>()
+        val delayed =
+            object : WishlistRepository by repository {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                addGate.await()
+                throw IllegalStateException("add failed")
+              }
+
+              override suspend fun removeFromWishlist(monumentKey: String) {
+                removeGate.await()
+                throw IllegalStateException("remove failed")
+              }
+            }
+        val viewModel = createViewModel(delayed)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        viewModel.toggleGuide("friend", guide)
+        advanceUntilIdle()
+        addGate.complete(Unit)
+        advanceUntilIdle()
+        removeGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+        assertFalse(("friend" to guide.id) in viewModel.uiState.value.guideKeys)
+        assertNotNull(viewModel.uiState.value.mutationError)
+      }
+
+  @Test
+  fun olderSuccessfulWriteBecomesRollbackStateForNewerFailure() =
+      runTest(dispatcher) {
+        val addGate = CompletableDeferred<Unit>()
+        val removeGate = CompletableDeferred<Unit>()
+        val delayed =
+            object : WishlistRepository by repository {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                addGate.await()
+                return item
+              }
+
+              @Test
+              fun olderSuccessAfterNewerFailureReplacesRollbackOverlay() =
+                  runTest(dispatcher) {
+                    val addGate = CompletableDeferred<Unit>()
+                    val removeGate = CompletableDeferred<Unit>()
+                    val delayed =
+                        object : WishlistRepository by repository {
+                          override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                            addGate.await()
+                            return item
+                          }
+
+                          override suspend fun removeFromWishlist(monumentKey: String) {
+                            removeGate.await()
+                            throw IllegalStateException("remove failed")
+                          }
+                        }
+                    val viewModel = createViewModel(delayed)
+                    viewModel.loadWishlistEntries()
+                    advanceUntilIdle()
+                    viewModel.toggleGuide("friend", guide)
+                    val addedKey = viewModel.uiState.value.wishlistedKeys.single()
+                    viewModel.toggleGuide("friend", guide)
+                    advanceUntilIdle()
+                    repository.items.value = listOf(item.copy(monumentKey = addedKey))
+                    advanceUntilIdle()
+                    removeGate.complete(Unit)
+                    advanceUntilIdle()
+                    assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+                    addGate.complete(Unit)
+                    advanceUntilIdle()
+                    assertEquals(setOf(addedKey), viewModel.uiState.value.wishlistedKeys)
+                  }
+
+              override suspend fun removeFromWishlist(monumentKey: String) {
+                removeGate.await()
+                throw IllegalStateException("remove failed")
+              }
+            }
+        val viewModel = createViewModel(delayed)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        val addedKey = viewModel.uiState.value.wishlistedKeys.single()
+        viewModel.toggleGuide("friend", guide)
+        advanceUntilIdle()
+        addGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.wishlistedKeys.isEmpty())
+        removeGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(setOf(addedKey), viewModel.uiState.value.wishlistedKeys)
+        assertEquals(addedKey, viewModel.uiState.value.guideKeys["friend" to guide.id])
+      }
+
+  @Test
+  fun failedWriteDoesNotClearAnotherGuidesSuccess() =
+      runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val delayed =
+            object : WishlistRepository by repository {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                if (item.sourceGuideId == guide.id) {
+                  gate.await()
+                  throw IllegalStateException("write failed")
+                }
+                return repository.addToWishlist(item)
+              }
+            }
+        val viewModel = createViewModel(delayed)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        viewModel.toggleGuide("friend", guide.copy(id = "other"))
+        val success = viewModel.uiState.value.mutationSuccess
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(success, viewModel.uiState.value.mutationSuccess)
+        assertNotNull(viewModel.uiState.value.mutationError)
       }
 
   @Test

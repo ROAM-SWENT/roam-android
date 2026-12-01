@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class WishlistMembershipState(
-    val isLoading: Boolean = false,
+    val isLoading: Boolean = true,
     val error: Exception? = null,
     val mutationError: Exception? = null,
     val wishlistedKeys: Set<String> = emptySet(),
@@ -35,7 +35,8 @@ class WishlistMembershipViewModel(private val repository: WishlistRepository) : 
   private class Mutation(
       val item: WishlistItem,
       val isWishlisted: Boolean,
-      val previouslyWishlisted: Boolean,
+      val id: Long,
+      val rollback: Boolean = false,
   ) {
     var written = false
   }
@@ -43,8 +44,12 @@ class WishlistMembershipViewModel(private val repository: WishlistRepository) : 
   private val _uiState = MutableStateFlow(WishlistMembershipState())
   val uiState: StateFlow<WishlistMembershipState> = _uiState.asStateFlow()
   private val items = mutableMapOf<String, WishlistItem>()
+  private val confirmed = mutableMapOf<String, WishlistItem>()
   private val mutations = mutableMapOf<String, Mutation>()
-  private var latestSnapshotKeys = emptySet<String>()
+  private val inFlight = mutableSetOf<Mutation>()
+  private val confirmedVersions = mutableMapOf<String, Long>()
+  private var latestSnapshot = emptyMap<String, WishlistItem>()
+  private var hasSnapshot = false
   private var mutationId = 0L
   private var loadJob: Job? = null
 
@@ -54,21 +59,25 @@ class WishlistMembershipViewModel(private val repository: WishlistRepository) : 
     loadJob = viewModelScope.launch {
       try {
         repository.observeWishlist().distinctUntilChanged().collect { current ->
-          latestSnapshotKeys = current.mapTo(mutableSetOf()) { it.monumentKey }
+          latestSnapshot = current.associateBy { it.monumentKey }
+          hasSnapshot = true
           current.forEach { items[it.monumentKey] = it }
-          mutations.entries.removeAll { (key, mutation) ->
-            mutation.written && (key in latestSnapshotKeys) == mutation.isWishlisted
+          val keys = confirmed.keys + latestSnapshot.keys + mutations.keys
+          keys.forEach { key ->
+            val mutation = mutations[key]
+            if (inFlight.none { it.item.monumentKey == key }) {
+              if (
+                  mutation == null ||
+                      (mutation.written && (key in latestSnapshot) == mutation.isWishlisted)
+              ) {
+                mutations.remove(key)
+                setConfirmed(key, latestSnapshot[key])
+              }
+            }
           }
-          val effective =
-              current.filterNot { it.monumentKey in mutations } +
-                  mutations.values.filter { it.isWishlisted }.map { it.item }
+          publishMembership()
           _uiState.update { state ->
             state.copy(
-                wishlistedKeys = effective.mapTo(mutableSetOf()) { it.monumentKey },
-                guideKeys =
-                    effective.associate {
-                      (it.sourceOwnerUid to it.sourceGuideId) to it.monumentKey
-                    },
                 isLoading = false,
                 error = null,
             )
@@ -85,6 +94,7 @@ class WishlistMembershipViewModel(private val repository: WishlistRepository) : 
   fun retryLoadingWishlist() = loadWishlistEntries()
 
   fun setWishlisted(monumentId: String, isWishlisted: Boolean) {
+    if (!canMutate()) return
     val item = items[monumentId]
     if (item == null) {
       _uiState.update { it.copy(mutationError = IllegalStateException("Wishlist item is missing")) }
@@ -94,22 +104,28 @@ class WishlistMembershipViewModel(private val repository: WishlistRepository) : 
   }
 
   fun toggleGuide(ownerUid: String, guide: Guide) {
+    if (!canMutate()) return
     try {
       val guideKey = ownerUid to guide.id
-      val existingKey = _uiState.value.guideKeys[guideKey]
-      val key = existingKey ?: WishlistMonumentKey.forSharedGuide(ownerUid, guide.id)
-      val isWishlisted = existingKey != null
-      val item =
-          items[key]?.takeIf { isWishlisted }
-              ?: WishlistItem(
-                  monumentKey = key,
-                  sourceOwnerUid = ownerUid,
-                  sourceGuideId = guide.id,
-                  monumentName = guide.monumentName,
-                  addedAt = System.currentTimeMillis(),
-                  location = guide.location,
-              )
-      updateWishlist(item, !isWishlisted)
+      val existing =
+          _uiState.value.wishlistedKeys
+              .mapNotNull { items[it] }
+              .filter { (it.sourceOwnerUid to it.sourceGuideId) == guideKey }
+      if (existing.isNotEmpty()) {
+        updateWishlist(existing, false)
+      } else {
+        val key = WishlistMonumentKey.forSharedGuide(ownerUid, guide.id)
+        val item =
+            WishlistItem(
+                monumentKey = key,
+                sourceOwnerUid = ownerUid,
+                sourceGuideId = guide.id,
+                monumentName = guide.monumentName,
+                addedAt = System.currentTimeMillis(),
+                location = guide.location,
+            )
+        updateWishlist(listOf(item), true)
+      }
     } catch (exception: IllegalArgumentException) {
       _uiState.update { it.copy(mutationError = exception) }
     }
@@ -123,54 +139,126 @@ class WishlistMembershipViewModel(private val repository: WishlistRepository) : 
     _uiState.update { if (it.mutationSuccess?.id == id) it.copy(mutationSuccess = null) else it }
   }
 
-  private fun applyMembership(item: WishlistItem, isWishlisted: Boolean) {
-    val key = item.monumentKey
-    val guideKey = item.sourceOwnerUid to item.sourceGuideId
+  private fun canMutate() = hasSnapshot && !_uiState.value.isLoading && _uiState.value.error == null
+
+  private fun setConfirmed(key: String, item: WishlistItem?) {
+    if (item == null) confirmed.remove(key) else confirmed[key] = item
+  }
+
+  private fun publishMembership() {
+    val effective = confirmed.toMutableMap()
+    mutations.forEach { (key, mutation) ->
+      if (mutation.isWishlisted) effective[key] = mutation.item else effective.remove(key)
+    }
     _uiState.update { state ->
       state.copy(
-          wishlistedKeys =
-              if (isWishlisted) state.wishlistedKeys + key else state.wishlistedKeys - key,
+          wishlistedKeys = effective.keys.toSet(),
           guideKeys =
-              if (isWishlisted) state.guideKeys + (guideKey to key) else state.guideKeys - guideKey,
+              effective.values.associate {
+                (it.sourceOwnerUid to it.sourceGuideId) to it.monumentKey
+              },
       )
     }
   }
 
+  private fun updateWishlist(item: WishlistItem, isWishlisted: Boolean) =
+      updateWishlist(listOf(item), isWishlisted)
+
   /**
    * Shows the change at once and writes it in the background. The button is never locked while the
    * write is pending, as offline it only completes once the server answers. A failure restores the
-   * previous state, unless a newer change of the same monument has replaced this one.
+   * last confirmed state, unless a newer change of the same monument has replaced this one.
    */
-  private fun updateWishlist(item: WishlistItem, isWishlisted: Boolean) {
-    val key = item.monumentKey
-    if (_uiState.value.isLoading || _uiState.value.error != null) return
-    val mutation =
-        Mutation(item, isWishlisted, previouslyWishlisted = key in _uiState.value.wishlistedKeys)
-    mutations[key] = mutation
-    items[key] = item
-    applyMembership(item, isWishlisted)
+  private fun updateWishlist(changedItems: List<WishlistItem>, isWishlisted: Boolean) {
+    val id = ++mutationId
+    val changes = changedItems.map { item ->
+      Mutation(item, isWishlisted, id).also {
+        mutations[item.monumentKey] = it
+        items[item.monumentKey] = item
+        inFlight.add(it)
+      }
+    }
+    publishMembership()
     _uiState.update {
       it.copy(
           mutationError = null,
-          mutationSuccess = WishlistMutationSuccess(++mutationId, isWishlisted),
+          mutationSuccess = WishlistMutationSuccess(id, isWishlisted),
       )
     }
-    viewModelScope.launch {
-      try {
-        if (isWishlisted) repository.addToWishlist(item) else repository.removeFromWishlist(key)
-        if (mutations[key] === mutation) {
-          if ((key in latestSnapshotKeys) == isWishlisted) mutations.remove(key)
-          else mutation.written = true
-        }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        if (mutations[key] === mutation) {
-          mutations.remove(key)
-          applyMembership(item, mutation.previouslyWishlisted)
-          _uiState.update { it.copy(mutationError = exception, mutationSuccess = null) }
+    changes.forEach { mutation -> viewModelScope.launch { writeMutation(mutation) } }
+  }
+
+  private suspend fun writeMutation(mutation: Mutation) {
+    val item = mutation.item
+    val key = item.monumentKey
+    try {
+      if (mutation.isWishlisted) repository.addToWishlist(item)
+      else repository.removeFromWishlist(key)
+      inFlight.remove(mutation)
+      if (mutation.id > (confirmedVersions[key] ?: 0L)) {
+        confirmedVersions[key] = mutation.id
+        setConfirmed(key, item.takeIf { mutation.isWishlisted })
+        if (mutations[key] == null || mutations[key]?.rollback == true) mutations[key] = mutation
+      }
+      mutation.written = true
+      settleMutation(key)
+      publishMembership()
+    } catch (exception: CancellationException) {
+      if (rollbackMutation(mutation)) {
+        _uiState.update {
+          it.copy(
+              mutationSuccess =
+                  it.mutationSuccess?.takeUnless { success -> success.id == mutation.id }
+          )
         }
       }
+      throw exception
+    } catch (exception: Exception) {
+      if (rollbackMutation(mutation)) {
+        _uiState.update {
+          it.copy(
+              mutationError = exception,
+              mutationSuccess =
+                  it.mutationSuccess?.takeUnless { success -> success.id == mutation.id },
+          )
+        }
+      }
+    }
+  }
+
+  private fun rollbackMutation(mutation: Mutation): Boolean {
+    inFlight.remove(mutation)
+    val key = mutation.item.monumentKey
+    if (mutations[key] === mutation) {
+      mutations.remove(key)
+      if ((key in latestSnapshot) != (key in confirmed)) {
+        mutations[key] =
+            Mutation(
+                    confirmed[key] ?: mutation.item,
+                    key in confirmed,
+                    mutation.id,
+                    rollback = true,
+                )
+                .also { it.written = true }
+      }
+      publishMembership()
+      return true
+    }
+    settleMutation(key)
+    publishMembership()
+    return false
+  }
+
+  private fun settleMutation(key: String) {
+    val current = mutations[key]
+    if (
+        current != null &&
+            current.written &&
+            inFlight.none { it.item.monumentKey == key } &&
+            (key in latestSnapshot) == current.isWishlisted
+    ) {
+      mutations.remove(key)
+      setConfirmed(key, latestSnapshot[key])
     }
   }
 }
