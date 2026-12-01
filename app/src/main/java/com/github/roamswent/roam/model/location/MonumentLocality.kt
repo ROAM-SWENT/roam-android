@@ -9,6 +9,16 @@ import kotlinx.coroutines.withContext
 
 internal data class MonumentLocality(val city: String?, val country: String?)
 
+/** Finds the city and country of a monument, or null when they cannot be determined. */
+internal fun interface MonumentLocalityResolver {
+  suspend fun resolve(coordinates: Coordinates): MonumentLocality?
+}
+
+/** A [MonumentLocalityResolver] backed by the device geocoder. */
+internal fun geocoderLocalityResolver(context: Context) = MonumentLocalityResolver {
+  resolveMonumentLocality(context, it)
+}
+
 @Suppress("DEPRECATION") // The blocking API also supports Android versions below 33.
 internal suspend fun resolveMonumentLocality(
     context: Context,
