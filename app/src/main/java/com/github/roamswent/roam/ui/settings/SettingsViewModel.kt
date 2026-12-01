@@ -16,6 +16,9 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
+import com.github.roamswent.roam.model.authentication.PasswordChangeException
+import com.github.roamswent.roam.model.authentication.PasswordChangeFailureReason
+import com.github.roamswent.roam.model.authentication.PasswordPolicy
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
@@ -46,6 +49,10 @@ data class SettingsUIState(
     @param:StringRes val avatarErrorMsg: Int? = null,
     @param:StringRes val usernameErrorMsg: Int? = null,
     val interests: List<String> = emptyList(),
+    val hasEmailPasswordProvider: Boolean = false,
+    val isPasswordChanging: Boolean = false,
+    @param:StringRes val passwordChangeErrorMsg: Int? = null,
+    val passwordChangeSucceeded: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -59,13 +66,77 @@ class SettingsViewModel(
 
   private val _uiState =
       MutableStateFlow(
-          SettingsUIState(interests = userInterestsRepository.getUserInterests().interests)
+          SettingsUIState(
+              interests = userInterestsRepository.getUserInterests().interests,
+              hasEmailPasswordProvider = authRepository.hasPasswordProvider(),
+          )
       )
   val uiState: StateFlow<SettingsUIState> = _uiState.asStateFlow()
 
   /** Clears the error message in the UI state. */
   fun clearErrorMsg() {
     _uiState.update { it.copy(errorMsg = null) }
+  }
+
+  fun clearPasswordChangeFeedback() {
+    _uiState.update { it.copy(passwordChangeErrorMsg = null, passwordChangeSucceeded = false) }
+  }
+
+  fun changePassword(currentPassword: String, newPassword: String, confirmation: String) {
+    if (_uiState.value.isPasswordChanging) return
+    val validationError =
+        when {
+          currentPassword.isEmpty() -> R.string.settings_password_current_required
+          !PasswordPolicy.isValid(newPassword) -> R.string.auth_validation_password
+          newPassword != confirmation -> R.string.auth_validation_password_confirmation
+          else -> null
+        }
+    if (validationError != null) {
+      _uiState.update {
+        it.copy(passwordChangeErrorMsg = validationError, passwordChangeSucceeded = false)
+      }
+      return
+    }
+
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+            isPasswordChanging = true,
+            passwordChangeErrorMsg = null,
+            passwordChangeSucceeded = false,
+        )
+      }
+      authRepository
+          .changePassword(currentPassword, newPassword)
+          .fold(
+              onSuccess = {
+                _uiState.update {
+                  it.copy(isPasswordChanging = false, passwordChangeSucceeded = true)
+                }
+              },
+              onFailure = { failure ->
+                _uiState.update {
+                  it.copy(
+                      isPasswordChanging = false,
+                      passwordChangeErrorMsg =
+                          when ((failure as? PasswordChangeException)?.reason) {
+                            PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD ->
+                                R.string.settings_password_change_incorrect
+                            PasswordChangeFailureReason.WEAK_PASSWORD ->
+                                R.string.settings_password_change_weak
+                            PasswordChangeFailureReason.TOO_MANY_REQUESTS ->
+                                R.string.settings_password_change_rate_limited
+                            PasswordChangeFailureReason.NETWORK ->
+                                R.string.settings_password_change_network
+                            PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED ->
+                                R.string.settings_password_change_recent_login
+                            null -> R.string.settings_password_change_error
+                          },
+                  )
+                }
+              },
+          )
+    }
   }
 
   fun setAvatarError(exception: Throwable? = null) {
