@@ -1,0 +1,425 @@
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
+
+package com.github.roamswent.roam.model.achievement
+
+import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.friend.Friendship
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.MonumentShareSettings
+import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.guide.ShareAudience
+import com.github.roamswent.roam.model.location.Coordinates
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AchievementEvaluatorTest {
+
+  @Test
+  fun activitySnapshot_rejectsNegativeCounts() {
+    val invalidBuilders: List<Pair<String, () -> AchievementActivitySnapshot>> =
+        listOf(
+            "savedScans" to { AchievementActivitySnapshot(savedScans = -1) },
+            "uniqueMonuments" to { AchievementActivitySnapshot(uniqueMonuments = -1) },
+            "distinctCities" to { AchievementActivitySnapshot(distinctCities = -1) },
+            "sharedMonuments" to { AchievementActivitySnapshot(sharedMonuments = -1) },
+            "acceptedFriends" to { AchievementActivitySnapshot(acceptedFriends = -1) },
+            "from negative friends" to { AchievementActivitySnapshot.from(emptyList(), -1) },
+        )
+    for ((label, builder) in invalidBuilders) {
+      val error =
+          try {
+            builder()
+            null
+          } catch (e: IllegalArgumentException) {
+            e
+          }
+      assertNotNull("Expected IllegalArgumentException for $label", error)
+    }
+  }
+
+  @Test
+  fun activitySnapshot_countForReturnsMatchingMetricValue() {
+    val snapshot =
+        AchievementActivitySnapshot(
+            savedScans = 7,
+            uniqueMonuments = 4,
+            distinctCities = 2,
+            sharedMonuments = 3,
+            acceptedFriends = 5,
+        )
+    assertEquals(7, snapshot.countFor(AchievementMetric.SAVED_SCANS))
+    assertEquals(4, snapshot.countFor(AchievementMetric.UNIQUE_MONUMENTS))
+    assertEquals(2, snapshot.countFor(AchievementMetric.DISTINCT_CITIES))
+    assertEquals(3, snapshot.countFor(AchievementMetric.SHARED_MONUMENTS))
+    assertEquals(5, snapshot.countFor(AchievementMetric.ACCEPTED_FRIENDS))
+  }
+
+  @Test
+  fun activitySnapshotFrom_normalizesNamesExcludesBlanksAndCountsNonNoneAudiences() {
+    val empty = AchievementActivitySnapshot.from(emptyList(), 0)
+    assertEquals(AchievementActivitySnapshot(), empty)
+
+    val guides =
+        listOf(
+            guide(id = "g1", name = "Eiffel Tower", audience = ShareAudience.NONE),
+            guide(id = "g2", name = "  eiffel tower  ", audience = ShareAudience.ALL_FRIENDS),
+            guide(id = "g3", name = "   ", audience = ShareAudience.SELECTED_FRIENDS),
+            guide(id = "g4", name = "", audience = ShareAudience.ALL_FOLLOWERS),
+            guide(id = "g5", name = "Colosseum", audience = ShareAudience.NONE),
+        )
+    val snapshot =
+        AchievementActivitySnapshot.from(
+            guides = guides,
+            acceptedFriendCount = 3,
+            distinctCities = setOf("paris", "rome"),
+        )
+
+    assertEquals(5, snapshot.savedScans)
+    assertEquals(2, snapshot.uniqueMonuments)
+    assertEquals(2, snapshot.distinctCities)
+    assertEquals(3, snapshot.sharedMonuments)
+    assertEquals(3, snapshot.acceptedFriends)
+  }
+
+  @Test
+  fun noOpCityResolver_returnsEmptySetKeepingCitiesLockedEvenWithCoordinates() = runTest {
+    val guides =
+        listOf(
+            guide("g1", "Eiffel Tower", location = Coordinates(48.8584, 2.2945)),
+            guide("g2", "Colosseum", location = Coordinates(41.8902, 12.4922)),
+            guide("g3", "Big Ben", location = Coordinates(51.5007, -0.1246)),
+        )
+    assertEquals(emptySet<String>(), NoOpCityResolver.resolveDistinctCities(guides))
+
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns guides
+    coEvery { friendRepo.getFriends() } returns emptyList()
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L))
+
+    val evaluator = DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo)
+    val result = evaluator.evaluateAndUnlock()
+    val citiesProgress =
+        result.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+
+    assertEquals(0, citiesProgress.currentCount)
+    assertEquals(3, citiesProgress.targetCount)
+    assertFalse(citiesProgress.isUnlocked)
+    assertNull(citiesProgress.unlockedAtMillis)
+    assertTrue(result.newlyUnlocked.isEmpty())
+    coVerify(exactly = 0) { achievementRepo.unlockAchievement(any()) }
+  }
+
+  @Test
+  fun getProgress_returnsAllEightCatalogEntriesInOrderWithAccurateCountsAndTimestamps() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns
+        listOf(
+            guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS),
+            guide("g2", "Louvre", audience = ShareAudience.NONE),
+        )
+    coEvery { friendRepo.getFriends() } returns listOf(Friendship("f1", "friend-1"))
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        listOf(
+            UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 1_000L),
+            UnlockedAchievement(AchievementCatalog.ID_FIRST_FRIEND, 2_000L),
+        )
+
+    val evaluator =
+        DefaultAchievementEvaluator(
+            achievementRepo,
+            savedGuideRepo,
+            friendRepo,
+            cityResolver = CityResolver { setOf("paris") },
+        )
+    val progress = evaluator.getProgress()
+
+    assertEquals(AchievementCatalog.all, progress.map { it.definition })
+    assertEquals(
+        mapOf(
+            AchievementCatalog.ID_FIRST_DISCOVERY to (2 to 1_000L),
+            AchievementCatalog.ID_MONUMENTS_5 to (2 to null),
+            AchievementCatalog.ID_MONUMENTS_10 to (2 to null),
+            AchievementCatalog.ID_CITIES_3 to (1 to null),
+            AchievementCatalog.ID_FIRST_SHARE to (1 to null),
+            AchievementCatalog.ID_SHARES_5 to (1 to null),
+            AchievementCatalog.ID_FIRST_FRIEND to (1 to 2_000L),
+            AchievementCatalog.ID_FRIENDS_5 to (1 to null),
+        ),
+        progress.associate { it.definition.id to (it.currentCount to it.unlockedAtMillis) },
+    )
+    coVerify(exactly = 0) { achievementRepo.unlockAchievement(any()) }
+  }
+
+  @Test
+  fun evaluateAndUnlock_retroactivelyUnlocksAllSevenNonCityAchievementsAndRefreshesProgress() =
+      runTest {
+        val guides =
+            (1..10).map { i ->
+              guide(
+                  id = "g$i",
+                  name = "Monument $i",
+                  audience = if (i <= 5) ShareAudience.ALL_FRIENDS else ShareAudience.NONE,
+              )
+            }
+        val friends = (1..5).map { i -> Friendship("pair-$i", "friend-$i") }
+        val expectedIds =
+            listOf(
+                AchievementCatalog.ID_FIRST_DISCOVERY,
+                AchievementCatalog.ID_MONUMENTS_5,
+                AchievementCatalog.ID_MONUMENTS_10,
+                AchievementCatalog.ID_FIRST_SHARE,
+                AchievementCatalog.ID_SHARES_5,
+                AchievementCatalog.ID_FIRST_FRIEND,
+                AchievementCatalog.ID_FRIENDS_5,
+            )
+        val unlockedRecords = expectedIds.mapIndexed { index, id ->
+          UnlockedAchievement(id, (index + 1) * 1_000L)
+        }
+
+        val achievementRepo = mockk<AchievementRepository>()
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } returns guides
+        coEvery { friendRepo.getFriends() } returns friends
+        coEvery { achievementRepo.getUnlockedAchievements() } returnsMany
+            listOf(emptyList(), unlockedRecords)
+        coEvery { achievementRepo.unlockAchievement(any()) } returns
+            UnlockAchievementResult.UNLOCKED
+
+        val evaluator = DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo)
+        val result = evaluator.evaluateAndUnlock()
+
+        assertEquals(expectedIds, result.newlyUnlocked.map { it.id })
+        for ((index, id) in expectedIds.withIndex()) {
+          val item = result.progress.single { it.definition.id == id }
+          assertEquals((index + 1) * 1_000L, item.unlockedAtMillis)
+          assertTrue(item.isUnlocked)
+        }
+        assertFalse(
+            result.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }.isUnlocked
+        )
+        coVerify(exactly = 2) { achievementRepo.getUnlockedAchievements() }
+      }
+
+  @Test
+  fun evaluateAndUnlock_respectsExactThresholdBoundariesAcrossAllMetrics() = runTest {
+    suspend fun evaluateIds(
+        monuments: Int,
+        shares: Int,
+        friends: Int,
+        cities: Int,
+    ): List<String> {
+      val guides =
+          (1..monuments).map { i ->
+            guide(
+                id = "g$i",
+                name = "Monument $i",
+                audience = if (i <= shares) ShareAudience.ALL_FRIENDS else ShareAudience.NONE,
+            )
+          }
+      val achievementRepo = mockk<AchievementRepository>()
+      val savedGuideRepo = mockk<SavedGuideRepository>()
+      val friendRepo = mockk<FriendRepository>()
+      coEvery { savedGuideRepo.getSavedGuides() } returns guides
+      coEvery { friendRepo.getFriends() } returns (1..friends).map { Friendship("p$it", "f$it") }
+      coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+      coEvery { achievementRepo.unlockAchievement(any()) } returns UnlockAchievementResult.UNLOCKED
+
+      val evaluator =
+          DefaultAchievementEvaluator(
+              achievementRepo,
+              savedGuideRepo,
+              friendRepo,
+              cityResolver = CityResolver { (1..cities).map { "city-$it" }.toSet() },
+          )
+      return evaluator.evaluateAndUnlock().newlyUnlocked.map { it.id }
+    }
+
+    assertEquals(emptyList<String>(), evaluateIds(0, 0, 0, 0))
+    assertEquals(
+        listOf(
+            AchievementCatalog.ID_FIRST_DISCOVERY,
+            AchievementCatalog.ID_FIRST_SHARE,
+            AchievementCatalog.ID_FIRST_FRIEND,
+        ),
+        evaluateIds(monuments = 1, shares = 1, friends = 1, cities = 0),
+    )
+    assertEquals(
+        listOf(
+            AchievementCatalog.ID_FIRST_DISCOVERY,
+            AchievementCatalog.ID_FIRST_SHARE,
+            AchievementCatalog.ID_FIRST_FRIEND,
+        ),
+        evaluateIds(monuments = 4, shares = 4, friends = 4, cities = 2),
+    )
+    assertEquals(
+        listOf(
+            AchievementCatalog.ID_FIRST_DISCOVERY,
+            AchievementCatalog.ID_MONUMENTS_5,
+            AchievementCatalog.ID_CITIES_3,
+            AchievementCatalog.ID_FIRST_SHARE,
+            AchievementCatalog.ID_SHARES_5,
+            AchievementCatalog.ID_FIRST_FRIEND,
+            AchievementCatalog.ID_FRIENDS_5,
+        ),
+        evaluateIds(monuments = 5, shares = 5, friends = 5, cities = 3),
+    )
+    assertFalse(
+        AchievementCatalog.ID_MONUMENTS_10 in
+            evaluateIds(monuments = 9, shares = 0, friends = 0, cities = 0)
+    )
+    assertTrue(
+        AchievementCatalog.ID_MONUMENTS_10 in
+            evaluateIds(monuments = 10, shares = 0, friends = 0, cities = 0)
+    )
+  }
+
+  @Test
+  fun evaluateAndUnlock_skipsAlreadyUnlockedIdsAndAvoidsSecondReadWhenNothingUnlocks() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns listOf(guide("g1", "Eiffel Tower"))
+    coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        listOf(
+            UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L),
+            UnlockedAchievement(AchievementCatalog.ID_FIRST_FRIEND, 200L),
+        )
+
+    val evaluator = DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo)
+    val result = evaluator.evaluateAndUnlock()
+
+    assertTrue(result.newlyUnlocked.isEmpty())
+    coVerify(exactly = 0) { achievementRepo.unlockAchievement(any()) }
+    coVerify(exactly = 1) { achievementRepo.getUnlockedAchievements() }
+  }
+
+  @Test
+  fun evaluateAndUnlock_excludesAlreadyUnlockedResultOnConcurrentRace() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns listOf(guide("g1", "Eiffel Tower"))
+    coEvery { friendRepo.getFriends() } returns emptyList()
+    coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } returns
+        UnlockAchievementResult.ALREADY_UNLOCKED
+
+    val evaluator = DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo)
+    val result = evaluator.evaluateAndUnlock()
+
+    assertTrue(result.newlyUnlocked.isEmpty())
+    coVerify(exactly = 1) {
+      achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY)
+    }
+    coVerify(exactly = 1) { achievementRepo.getUnlockedAchievements() }
+  }
+
+  @Test
+  fun evaluateAndUnlock_propagatesDependencyErrorsAndCancellationUntouched() = runTest {
+    val boom = IllegalStateException("boom")
+    val cancel = CancellationException("cancelled")
+
+    suspend fun runWith(
+        savedGuideBlock: suspend () -> List<Guide> = { listOf(guide("g1", "Eiffel Tower")) },
+        friendBlock: suspend () -> List<Friendship> = { emptyList() },
+        cityBlock: suspend (List<Guide>) -> Set<String> = { emptySet() },
+        unlockedBlock: suspend () -> List<UnlockedAchievement> = { emptyList() },
+        unlockBlock: suspend (String) -> UnlockAchievementResult = {
+          UnlockAchievementResult.UNLOCKED
+        },
+    ): Throwable {
+      val achievementRepo = mockk<AchievementRepository>()
+      val savedGuideRepo = mockk<SavedGuideRepository>()
+      val friendRepo = mockk<FriendRepository>()
+      coEvery { savedGuideRepo.getSavedGuides() } coAnswers { savedGuideBlock() }
+      coEvery { friendRepo.getFriends() } coAnswers { friendBlock() }
+      coEvery { achievementRepo.getUnlockedAchievements() } coAnswers { unlockedBlock() }
+      coEvery { achievementRepo.unlockAchievement(any()) } coAnswers { unlockBlock(firstArg()) }
+      val evaluator =
+          DefaultAchievementEvaluator(
+              achievementRepo,
+              savedGuideRepo,
+              friendRepo,
+              cityResolver = CityResolver { cityBlock(it) },
+          )
+      return try {
+        evaluator.evaluateAndUnlock()
+        throw AssertionError("Expected failure")
+      } catch (t: Throwable) {
+        t
+      }
+    }
+
+    assertSame(boom, runWith(savedGuideBlock = { throw boom }))
+    assertSame(boom, runWith(friendBlock = { throw boom }))
+    assertSame(boom, runWith(cityBlock = { throw boom }))
+    assertSame(boom, runWith(unlockedBlock = { throw boom }))
+    assertSame(boom, runWith(unlockBlock = { throw boom }))
+    assertSame(cancel, runWith(unlockBlock = { throw cancel }))
+  }
+
+  @Test
+  fun defaultAchievementEvaluatorProvider_reusesInjectedDependenciesLazilyWithoutFirebase() =
+      runTest {
+        val achievementRepo = mockk<AchievementRepository>()
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } returns listOf(guide("g1", "Eiffel Tower"))
+        coEvery { friendRepo.getFriends() } returns emptyList()
+        coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } returns
+            UnlockAchievementResult.UNLOCKED
+
+        val provider =
+            DefaultAchievementEvaluatorProvider(
+                savedGuideRepository = savedGuideRepo,
+                friendRepository = friendRepo,
+                achievementRepository = achievementRepo,
+                cityResolver = CityResolver { setOf("paris") },
+            )
+        val first = provider.evaluator()
+        val second = provider.evaluator()
+        assertSame(first, second)
+
+        val result = first.evaluateAndUnlock()
+        assertEquals(
+            listOf(AchievementCatalog.ID_FIRST_DISCOVERY),
+            result.newlyUnlocked.map { it.id },
+        )
+      }
+
+  private fun guide(
+      id: String,
+      name: String,
+      audience: ShareAudience = ShareAudience.NONE,
+      location: Coordinates? = null,
+  ) =
+      Guide(
+          id = id,
+          photoBytes = byteArrayOf(1),
+          monumentName = name,
+          confidence = 0.95,
+          history = "History",
+          facts = listOf("Fact"),
+          culture = "Culture",
+          location = location,
+          shareSettings = MonumentShareSettings(audience = audience),
+      )
+}

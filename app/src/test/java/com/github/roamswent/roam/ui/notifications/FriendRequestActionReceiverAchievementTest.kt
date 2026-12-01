@@ -1,0 +1,162 @@
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
+
+package com.github.roamswent.roam.ui.notifications
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.friend.FriendRepository
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.spyk
+import io.mockk.unmockkAll
+import io.mockk.verify
+import kotlinx.coroutines.delay
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class FriendRequestActionReceiverAchievementTest {
+  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val auth = mockk<FirebaseAuth>()
+  private val user = mockk<FirebaseUser>()
+  private val friendRepository = mockk<FriendRepository>()
+  private val achievementEvaluator = mockk<AchievementEvaluator>()
+
+  @Before
+  fun setUp() {
+    mockkStatic(FirebaseAuth::class)
+    every { FirebaseAuth.getInstance() } returns auth
+    every { auth.currentUser } returns user
+    every { user.uid } returns RECIPIENT_UID
+
+    mockkObject(FriendRequestNotifications)
+    every { FriendRequestNotifications.cancel(any(), any()) } just Runs
+    every { FriendRequestNotifications.showActionFailure(any(), any()) } just Runs
+
+    coEvery { friendRepository.acceptFriendRequest(REQUEST_ID) } returns Unit
+    coEvery { friendRepository.rejectFriendRequest(REQUEST_ID) } returns Unit
+    coEvery { achievementEvaluator.evaluateAndUnlock() } returns
+        AchievementEvaluationResult(emptyList(), emptyList())
+  }
+
+  @After
+  fun tearDown() {
+    unmockkAll()
+  }
+
+  @Test
+  fun onReceive_acceptCallsEvaluateAndUnlockAndCancelsNotification() {
+    val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
+    val receiver = createReceiver(pendingResult)
+
+    receiver.onReceive(context, validIntent("accept"))
+
+    verify(timeout = 2_000) { pendingResult.finish() }
+    coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
+    coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
+    verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
+  }
+
+  @Test
+  fun onReceive_declineDoesNotCallEvaluateAndUnlock() {
+    val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
+    val receiver = createReceiver(pendingResult)
+
+    receiver.onReceive(context, validIntent("decline"))
+
+    verify(timeout = 2_000) { pendingResult.finish() }
+    coVerify(exactly = 1) { friendRepository.rejectFriendRequest(REQUEST_ID) }
+    coVerify(exactly = 0) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
+    verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
+  }
+
+  @Test
+  fun onReceive_acceptSwallowsEvaluatorExceptionCancelsNotificationWithoutFailureAlert() {
+    coEvery { achievementEvaluator.evaluateAndUnlock() } throws
+        IllegalStateException("evaluator failed")
+    val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
+    val receiver = createReceiver(pendingResult)
+
+    receiver.onReceive(context, validIntent("accept"))
+
+    verify(timeout = 2_000) { pendingResult.finish() }
+    coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
+    coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
+    verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
+  }
+
+  @Test
+  fun onReceive_acceptSwallowsEvaluatorTimeoutCancelsNotificationWithoutFailureAlert() {
+    coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers
+        {
+          delay(5_000L)
+          AchievementEvaluationResult(emptyList(), emptyList())
+        }
+    val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
+    val receiver = createReceiver(pendingResult)
+
+    receiver.onReceive(context, validIntent("accept"))
+
+    verify(timeout = 3_000) { pendingResult.finish() }
+    coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
+    coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 1) { FriendRequestNotifications.cancel(context, REQUEST_ID) }
+    verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
+  }
+
+  @Test
+  fun onReceive_acceptRethrowsExternalCancellationAndFinishesPendingResult() {
+    coEvery { achievementEvaluator.evaluateAndUnlock() } throws
+        kotlinx.coroutines.CancellationException("external cancel")
+    val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
+    val receiver = createReceiver(pendingResult)
+
+    receiver.onReceive(context, validIntent("accept"))
+
+    verify(timeout = 2_000) { pendingResult.finish() }
+    coVerify(exactly = 1) { friendRepository.acceptFriendRequest(REQUEST_ID) }
+    coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+    verify(exactly = 0) { FriendRequestNotifications.showActionFailure(any(), any()) }
+  }
+
+  private fun createReceiver(
+      pendingResult: BroadcastReceiver.PendingResult,
+  ): FriendRequestActionReceiver =
+      spyk(
+              FriendRequestActionReceiver(
+                  friendRepositoryFactory = { friendRepository },
+                  achievementEvaluatorFactory = { achievementEvaluator },
+              )
+          )
+          .also { every { it.goAsync() } returns pendingResult }
+
+  private fun validIntent(action: String) =
+      Intent().apply {
+        putExtra(FriendRequestNotifications.EXTRA_REQUEST_ID, REQUEST_ID)
+        putExtra(FriendRequestNotifications.EXTRA_RECIPIENT_UID, RECIPIENT_UID)
+        putExtra(FriendRequestNotifications.EXTRA_ACTION, action)
+      }
+
+  private companion object {
+    const val REQUEST_ID = "req-123"
+    const val RECIPIENT_UID = "user-b"
+  }
+}
