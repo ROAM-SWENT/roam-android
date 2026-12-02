@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
 import com.github.roamswent.roam.model.basemap.FakeOfflineBaseMapRepository
@@ -30,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -200,6 +202,7 @@ class ExploreViewModelNearbyTest {
       runTest(dispatcher) {
         landmarks.result = listOf(cathedral)
         val viewModel = loadedViewModel()
+        assertEquals(lausanne, viewModel.nearbyLocation.value)
 
         location.emit(null)
         runCurrent()
@@ -209,6 +212,35 @@ class ExploreViewModelNearbyTest {
             viewModel.nearbyLandmarks.value,
         )
         assertEquals(1, landmarks.requests.size)
+        assertNull(viewModel.nearbyLocation.value)
+      }
+
+  @Test
+  fun previewPositionUpdatesDuringRefreshWithoutChangingTheOneShotLocation() =
+      runTest(dispatcher) {
+        landmarks.result = listOf(cathedral)
+        val viewModel = loadedViewModel()
+        val gate = CompletableDeferred<Unit>()
+        landmarks.gate = gate
+        location.emit(ouchy)
+        runCurrent()
+        val nextPosition = Coordinates(46.50, 6.62)
+        landmarks.resultsByPosition[nextPosition] = listOf(castle)
+        location.emit(nextPosition)
+        runCurrent()
+
+        assertEquals(nextPosition, viewModel.nearbyLocation.value)
+        assertEquals(ExploreUiState.LocationAvailable(lausanne), viewModel.uiState.value)
+        assertEquals(listOf(lausanne, ouchy), landmarks.requests)
+        assertEquals(
+            NearbyLandmarksState.Loaded(listOf(cathedral)),
+            viewModel.nearbyLandmarks.value,
+        )
+        assertEquals(1, location.collections)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(lausanne, ouchy, nextPosition), landmarks.requests)
+        assertEquals(NearbyLandmarksState.Loaded(listOf(castle)), viewModel.nearbyLandmarks.value)
       }
 
   @Test
@@ -305,8 +337,10 @@ class ExploreViewModelNearbyTest {
         landmarks.result = listOf(cathedral)
         val viewModel = loadedViewModel()
         assertEquals(1, location.active)
+        assertEquals(lausanne, viewModel.nearbyLocation.value)
 
         viewModel.onPermissionStateChanged(false, LocationPermissionDecision.DENIED)
+        assertNull(viewModel.nearbyLocation.value)
         runCurrent()
 
         assertEquals(NearbyLandmarksState.Idle, viewModel.nearbyLandmarks.value)
@@ -536,6 +570,7 @@ class ExploreViewModelNearbyTest {
   /** Landmark source that records requests and answers with [result] or [failure]. */
   private class FakeNearbyLandmarks : NearbyLandmarkRepository {
     val requests = mutableListOf<Coordinates>()
+    val resultsByPosition = mutableMapOf<Coordinates, List<NearbyLandmark>>()
     var result: List<NearbyLandmark> = emptyList()
     var failure: Exception? = null
     var gate: CompletableDeferred<Unit>? = null
@@ -544,7 +579,7 @@ class ExploreViewModelNearbyTest {
       requests += center
       gate?.await()
       failure?.let { throw it }
-      return result
+      return resultsByPosition[center] ?: result
     }
   }
 }
