@@ -401,6 +401,27 @@ class ExploreMapIntegrationTest {
   }
 
   @Test
+  fun offlineNearbyNoticeYieldsToLoadedResults() {
+    grantAndroidLocation()
+    val nearby = MutableStateFlow<NearbyLandmarksState>(NearbyLandmarksState.Idle)
+    showExplore(monument, nearby = nearby, isOnline = { false })
+    val offlineNotice = composeTestRule.onNodeWithText("Nearby monuments can’t refresh offline")
+    val emptyNotice = composeTestRule.onNodeWithText("No nearby monuments found")
+
+    offlineNotice.assertDoesNotExist()
+    composeTestRule.runOnIdle { nearby.value = NearbyLandmarksState.Loading }
+    offlineNotice.assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_retry).assertDoesNotExist()
+    composeTestRule.runOnIdle { nearby.value = NearbyLandmarksState.Loaded(emptyList()) }
+    offlineNotice.assertDoesNotExist()
+    emptyNotice.assertIsDisplayed()
+    composeTestRule.runOnIdle { nearby.value = NearbyLandmarksState.Loaded(listOf(nearbyTower)) }
+    offlineNotice.assertDoesNotExist()
+    emptyNotice.assertDoesNotExist()
+    composeTestRule.runOnIdle { assertNotNull(marker(nearbyTower.name).icon) }
+  }
+
+  @Test
   fun nearbyRefreshUpdatesTheMarkerInPlaceAndDismissesSelectionWhenItsIdDisappears() {
     grantAndroidLocation()
     val nearby =

@@ -126,17 +126,19 @@ internal fun ExploreNearbyStatus(
     modifier: Modifier = Modifier,
 ) {
   val message =
-      when {
-        state is NearbyLandmarksState.Idle -> return
-        !isOnline -> R.string.explore_nearby_offline
-        state is NearbyLandmarksState.Loading -> R.string.explore_nearby_loading
-        state is NearbyLandmarksState.Loaded && state.landmarks.isEmpty() ->
-            R.string.explore_nearby_empty
-        state is NearbyLandmarksState.Failed ->
-            if (state.reason == NearbyLandmarksFailure.NETWORK)
-                R.string.explore_nearby_network_error
-            else R.string.explore_nearby_service_error
-        else -> return
+      when (state) {
+        NearbyLandmarksState.Idle -> return
+        NearbyLandmarksState.Loading ->
+            if (isOnline) R.string.explore_nearby_loading else R.string.explore_nearby_offline
+        is NearbyLandmarksState.Loaded ->
+            if (state.landmarks.isEmpty()) R.string.explore_nearby_empty else return
+        is NearbyLandmarksState.Failed ->
+            when {
+              !isOnline -> R.string.explore_nearby_offline
+              state.reason == NearbyLandmarksFailure.NETWORK ->
+                  R.string.explore_nearby_network_error
+              else -> R.string.explore_nearby_service_error
+            }
       }
   Surface(
       modifier = modifier.padding(horizontal = EXPLORE_PREVIEW_PADDING, vertical = 8.dp),
