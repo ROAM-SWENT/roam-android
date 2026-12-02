@@ -138,7 +138,7 @@ class ProfileOverviewViewModel(
       try {
         val guides = savedGuideRepository.getSavedGuides()
         val friends = friendRepository.getFriends()
-        val progress = achievementEvaluator.getProgress()
+        val progress = loadAchievementProgress(isOnline = isOnline)
 
         val wishlist = loadOptionalOrDefault(emptyList()) { wishlistRepository.getWishlist() }
         val publicProfile =
@@ -202,6 +202,19 @@ class ProfileOverviewViewModel(
    */
   fun refresh(isOnline: Boolean = true) {
     load(isOnline = isOnline)
+  }
+
+  private suspend fun loadAchievementProgress(isOnline: Boolean): List<AchievementProgress> {
+    if (!isOnline) {
+      return achievementEvaluator.getProgress()
+    }
+    return try {
+      achievementEvaluator.evaluateAndUnlock().progress
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (_: Exception) {
+      achievementEvaluator.getProgress()
+    }
   }
 
   private suspend inline fun <T> loadOptionalOrDefault(default: T, block: () -> T): T =

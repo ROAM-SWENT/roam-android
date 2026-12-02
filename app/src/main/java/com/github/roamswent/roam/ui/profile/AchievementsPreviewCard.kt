@@ -2,7 +2,6 @@
 
 package com.github.roamswent.roam.ui.profile
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,11 +60,8 @@ fun AchievementsPreviewCard(
 ) {
   val visibleItems = recentUnlocked.take(MAX_PREVIEW_ITEMS)
   Card(
-      modifier =
-          modifier
-              .fillMaxWidth()
-              .clickable(onClick = onSeeAllClick)
-              .testTag(C.Tag.profile_achievements_card),
+      onClick = onSeeAllClick,
+      modifier = modifier.fillMaxWidth().testTag(C.Tag.profile_achievements_card),
       shape = RoundedCornerShape(20.dp),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
   ) {

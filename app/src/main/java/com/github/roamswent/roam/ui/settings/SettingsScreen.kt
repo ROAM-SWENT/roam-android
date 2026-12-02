@@ -313,8 +313,7 @@ fun SettingsScreen(
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
         initialTab = initialTab,
         overviewUiState = overviewUiState,
-        onLoadOverview = { resolvedOverviewViewModel?.load() },
-        onRetryOverview = { resolvedOverviewViewModel?.refresh() },
+        onRefreshOverview = { resolvedOverviewViewModel?.refresh() },
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
     )
   }
@@ -339,16 +338,15 @@ private fun SettingsContent(
     modifier: Modifier = Modifier,
     initialTab: ProfileTab,
     overviewUiState: ProfileOverviewUiState?,
-    onLoadOverview: () -> Unit,
-    onRetryOverview: () -> Unit,
+    onRefreshOverview: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
 
   LaunchedEffect(selectedTab) {
-    if (selectedTab == ProfileTab.Overview && overviewUiState?.hasLoaded == false) {
-      onLoadOverview()
+    if (selectedTab == ProfileTab.Overview) {
+      onRefreshOverview()
     }
   }
 
@@ -392,7 +390,7 @@ private fun SettingsContent(
                   overviewUiState?.let { state ->
                     ProfileOverviewStatsSection(
                         uiState = state,
-                        onRetry = onRetryOverview,
+                        onRetry = onRefreshOverview,
                     )
                   }
                 },
