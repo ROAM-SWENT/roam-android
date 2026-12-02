@@ -411,6 +411,137 @@ class ProfileOverviewViewModelTest {
         assertEquals(2, viewModel.uiState.value.stats.monumentsScanned)
       }
 
+  @Test
+  fun load_sameNameDifferentCoordinates_doesNotFalseMatchWishlistItems() =
+      runTest(dispatcher) {
+        val parisNotreDame = Coordinates(48.8530, 2.3499)
+        val montrealNotreDame = Coordinates(45.5045, -73.5567)
+        val guides =
+            listOf(
+                guide("g1", "Notre-Dame", location = parisNotreDame),
+            )
+        val wishlist =
+            listOf(
+                wishlistItem(
+                    key = WishlistMonumentKey.fromCoordinates(montrealNotreDame),
+                    name = "Notre-Dame",
+                    location = montrealNotreDame,
+                ),
+                wishlistItem(
+                    key = WishlistMonumentKey.fromCoordinates(montrealNotreDame),
+                    name = "Notre-Dame",
+                    location = null,
+                ),
+                wishlistItem(
+                    key = "ref_owner~g1",
+                    name = "Notre-Dame",
+                    location = montrealNotreDame,
+                ),
+                wishlistItem(
+                    key = "guide_g1",
+                    name = "Notre-Dame",
+                    location = montrealNotreDame,
+                ),
+                wishlistItem(
+                    key = WishlistMonumentKey.fromCoordinates(montrealNotreDame),
+                    name = "   ",
+                    location = montrealNotreDame,
+                ),
+            )
+        val viewModel = createViewModel(guides = guides, wishlist = wishlist)
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.stats.wishlistVisitedCount)
+      }
+
+  @Test
+  fun load_locatedWishlistItem_fallsBackToNameWhenGuideLacksLocation() =
+      runTest(dispatcher) {
+        val parisNotreDame = Coordinates(48.8530, 2.3499)
+        val viewModel =
+            createViewModel(
+                guides = listOf(guide("g1", "  Notre-Dame  ", location = null)),
+                wishlist =
+                    listOf(
+                        wishlistItem(
+                            key = WishlistMonumentKey.fromCoordinates(parisNotreDame),
+                            name = "notre-dame",
+                            location = parisNotreDame,
+                        )
+                    ),
+            )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.stats.wishlistVisitedCount)
+      }
+
+  @Test
+  fun load_unlocatedFallbackOrGuideKeyWishlistItem_fallsBackToNameAgainstLocatedGuide() =
+      runTest(dispatcher) {
+        val parisNotreDame = Coordinates(48.8530, 2.3499)
+        for (fallbackKey in listOf("ref_owner~g1", "guide_g1")) {
+          val viewModel =
+              createViewModel(
+                  guides = listOf(guide("g1", "Notre-Dame", location = parisNotreDame)),
+                  wishlist =
+                      listOf(
+                          wishlistItem(
+                              key = fallbackKey,
+                              name = "  notre-dame  ",
+                              location = null,
+                          )
+                      ),
+              )
+
+          viewModel.load()
+          advanceUntilIdle()
+
+          assertEquals(1, viewModel.uiState.value.stats.wishlistVisitedCount)
+        }
+      }
+
+  @Test
+  fun load_coordinateKeyMatch_countsVisitedForBothNullAndNonNullWishlistLocation() =
+      runTest(dispatcher) {
+        val parisGuideCoords = Coordinates(48.8531, 2.3491)
+        val parisSameCellCoords = Coordinates(48.8534, 2.3494)
+        assertEquals(
+            WishlistMonumentKey.fromCoordinates(parisGuideCoords),
+            WishlistMonumentKey.fromCoordinates(parisSameCellCoords),
+        )
+        val coordKey = WishlistMonumentKey.fromCoordinates(parisSameCellCoords)
+
+        for (item in
+            listOf(
+                wishlistItem(key = coordKey, name = "Different Name", location = null),
+                wishlistItem(
+                    key = coordKey,
+                    name = "Different Name",
+                    location = parisSameCellCoords,
+                ),
+                wishlistItem(
+                    key = "ref_owner~g1",
+                    name = "Different Name",
+                    location = parisSameCellCoords,
+                ),
+            )) {
+          val viewModel =
+              createViewModel(
+                  guides = listOf(guide("g1", "Notre-Dame", location = parisGuideCoords)),
+                  wishlist = listOf(item),
+              )
+
+          viewModel.load()
+          advanceUntilIdle()
+
+          assertEquals(1, viewModel.uiState.value.stats.wishlistVisitedCount)
+        }
+      }
+
   private fun createViewModel(
       evaluator: AchievementEvaluator = mockEvaluator(),
       guides: List<Guide> = emptyList(),
@@ -422,14 +553,23 @@ class ProfileOverviewViewModelTest {
       followRepository: FollowRepository? = null,
       publicProfileRepository: PublicProfileRepository? = null,
   ): ProfileOverviewViewModel =
-      ProfileOverviewViewModel(
-              achievementEvaluator = evaluator,
-              savedGuideRepository = savedGuideRepository,
-              friendRepository = friendRepository,
-              wishlistRepository = wishlistRepository,
-              followRepository = followRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
+      (if (followRepository == null && publicProfileRepository == null) {
+            ProfileOverviewViewModel(
+                achievementEvaluator = evaluator,
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = friendRepository,
+                wishlistRepository = wishlistRepository,
+            )
+          } else {
+            ProfileOverviewViewModel(
+                achievementEvaluator = evaluator,
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = friendRepository,
+                wishlistRepository = wishlistRepository,
+                followRepository = followRepository,
+                publicProfileRepository = publicProfileRepository,
+            )
+          })
           .also { store.put("overview-${System.identityHashCode(it)}", it) }
 
   private fun mockEvaluator(
@@ -492,12 +632,17 @@ class ProfileOverviewViewModelTest {
           location = location,
       )
 
-  private fun wishlistItem(key: String, name: String): WishlistItem =
+  private fun wishlistItem(
+      key: String,
+      name: String,
+      location: Coordinates? = null,
+  ): WishlistItem =
       WishlistItem(
           monumentKey = key,
           sourceOwnerUid = "owner-1",
           sourceGuideId = "guide-1",
           monumentName = name,
           addedAt = 1_000L,
+          location = location,
       )
 }

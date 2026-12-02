@@ -9,7 +9,9 @@
 
 package com.github.roamswent.roam
 
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -62,6 +64,9 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.LocationProvider
+import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
+import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
+import com.github.roamswent.roam.model.nearby.WikidataNearbyLandmarkRepository
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
@@ -113,6 +118,7 @@ import com.github.roamswent.roam.ui.permission.rememberCameraAvailability
 import com.github.roamswent.roam.ui.permission.rememberCameraPermissionController
 import com.github.roamswent.roam.ui.permission.rememberLocationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.FriendProfileScreen
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
 import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
@@ -218,6 +224,7 @@ internal data class RoamAppTestOverrides(
     val wishlistRepository: WishlistRepository? = null,
     val exploreLocationProvider: LocationProvider? = null,
     val exploreLocationPermissionController: LocationPermissionController? = null,
+    val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
     val notificationInstallationRepository: NotificationInstallationRepository? = null,
     val privateProfileRepository: ProfileRepository? = null,
 )
@@ -289,6 +296,18 @@ internal fun RoamApp(
       remember(testOverrides?.notificationInstallationRepository) {
         testOverrides?.notificationInstallationRepository
             ?: FirestoreNotificationInstallationRepository()
+      }
+  // One cache for the whole app session, so reopening Explore does not search again. Test runs
+  // never reach the network unless they provide a repository.
+  val nearbyLandmarkRepository =
+      remember(testOverrides) {
+        if (testOverrides != null) testOverrides.nearbyLandmarkRepository
+        else
+            CachingNearbyLandmarkRepository(
+                WikidataNearbyLandmarkRepository(
+                    WikidataNearbyLandmarkRepository.userAgent(appVersionName(context))
+                )
+            )
       }
   LaunchedEffect(
       profileUiState.status,
@@ -454,6 +473,7 @@ internal fun RoamApp(
       when (currentBackStackEntry?.destination?.route) {
         Routes.Friends -> DockDestination.FRIENDS
         Routes.Settings -> null
+        Routes.FriendProfilePattern -> null
         Routes.FriendCollectionPattern -> null
         Routes.Collection -> DockDestination.COLLECTION
         Routes.Explore -> DockDestination.EXPLORE
@@ -469,6 +489,9 @@ internal fun RoamApp(
     val navigate = {
       if (navController.currentDestination?.route == Routes.Settings) {
         navController.popBackStack()
+      }
+      if (navController.currentDestination?.route == Routes.FriendProfilePattern) {
+        navController.popBackStack(Routes.Friends, inclusive = false)
       }
 
       if (destination.route != navController.currentDestination?.route) {
@@ -748,11 +771,50 @@ internal fun RoamApp(
               profileName = userName,
               profileAvatarBytes = avatarBytes,
               onProfileClicked = onProfileClicked,
+              onFriendClicked = { friend ->
+                navController.currentBackStackEntry
+                    ?.savedStateHandle
+                    ?.set(
+                        Routes.FriendProfileAvatarStateKey,
+                        friend.avatarBytes,
+                    )
+                navController.navigate(Routes.friendProfile(friend.id, friend.username))
+              },
               onFriendCollectionClicked = { friend ->
                 navController.navigate(Routes.friendCollection(friend.id, friend.username))
               },
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
+          )
+        }
+      }
+
+      composable(
+          Routes.FriendProfilePattern,
+          arguments =
+              listOf(
+                  navArgument(Routes.FriendUidArg) { type = NavType.StringType },
+                  navArgument(Routes.FriendNameArg) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                  },
+              ),
+      ) { backStackEntry ->
+        val friendName = backStackEntry.arguments?.getString(Routes.FriendNameArg).orEmpty()
+        val dockClearance = dockContentClearance()
+        DockedScaffold(containerColor = dockedScreenBackground) { innerPadding ->
+          FriendProfileScreen(
+              friendName = friendName,
+              avatarBytes =
+                  navController.previousBackStackEntry
+                      ?.savedStateHandle
+                      ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey),
+              onBackClick = { navController.popBackStack() },
+              modifier =
+                  Modifier.padding(
+                      top = innerPadding.calculateTopPadding(),
+                      bottom = dockClearance,
+                  ),
           )
         }
       }
@@ -839,6 +901,7 @@ internal fun RoamApp(
                           publicProfileRepository = publicProfileRepository,
                       )
                   else testOverrides.wishlistRepository,
+              nearbyLandmarkRepository = nearbyLandmarkRepository,
           )
         }
         val explorePermissionController =
@@ -902,3 +965,12 @@ fun RefreshProfileOnResume(homeViewModel: HomeViewModel) {
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 }
+
+/** The app's version name, or null if it cannot be read. */
+@Suppress("DEPRECATION") // The flags overload also supports Android versions below 33.
+private fun appVersionName(context: Context): String? =
+    try {
+      context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    } catch (e: PackageManager.NameNotFoundException) {
+      null
+    }
