@@ -1,0 +1,100 @@
+{
+  "head": {
+    "vars": [
+      "item",
+      "coordinates",
+      "name",
+      "description",
+      "sitelinks"
+    ]
+  },
+  "results": {
+    "bindings": [
+      {
+        "item": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/entity/Q221716"
+        },
+        "coordinates": {
+          "datatype": "http://www.opengis.net/ont/geosparql#wktLiteral",
+          "type": "literal",
+          "value": "POINT(135.785003 34.994831)"
+        },
+        "name": {
+          "type": "literal",
+          "value": "清水寺",
+          "xml:lang": "ja"
+        },
+        "description": {
+          "type": "literal",
+          "value": "京都市東山区にある仏教寺院",
+          "xml:lang": "ja"
+        },
+        "sitelinks": {
+          "datatype": "http://www.w3.org/2001/XMLSchema#int",
+          "type": "literal",
+          "value": "77"
+        }
+      },
+      {
+        "item": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/entity/Q692714"
+        },
+        "coordinates": {
+          "datatype": "http://www.opengis.net/ont/geosparql#wktLiteral",
+          "type": "literal",
+          "value": "POINT(135.778529 35.003645)"
+        },
+        "name": {
+          "type": "literal",
+          "value": "八坂神社",
+          "xml:lang": "ja"
+        },
+        "description": {
+          "type": "literal",
+          "value": "京都市東山区にある神社",
+          "xml:lang": "ja"
+        },
+        "sitelinks": {
+          "datatype": "http://www.w3.org/2001/XMLSchema#int",
+          "type": "literal",
+          "value": "24"
+        }
+      },
+      {
+        "item": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/entity/Q1089767"
+        },
+        "coordinates": {
+          "datatype": "http://www.opengis.net/ont/geosparql#wktLiteral",
+          "type": "literal",
+          "value": "POINT(135.794167 35.011111)"
+        },
+        "name": {
+          "type": "literal",
+          "value": "南禅寺",
+          "xml:lang": "ja"
+        },
+        "description": {
+          "type": "literal",
+          "value": "京都の仏教寺院",
+          "xml:lang": "ja"
+        },
+        "sitelinks": {
+          "datatype": "http://www.w3.org/2001/XMLSchema#int",
+          "type": "literal",
+          "value": "22"
+        }
+      }
+    ]
+  },
+  "meta": {
+    "query-time-ms": 526,
+    "result-size-total": 40,
+    "warnings": [
+      "Spatial Join of ?_QLever_internal_variable_qp_0 and ?location using within-dist: skipped rows with invalid or unsupported geometry literals (?location: 12596)"
+    ]
+  }
+}

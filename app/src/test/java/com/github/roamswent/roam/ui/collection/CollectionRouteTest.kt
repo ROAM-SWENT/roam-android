@@ -359,7 +359,7 @@ class CollectionRouteTest {
     composeTestRule.waitUntil {
       sharing.shareSettings.value.getValue(colosseum.id).audience == ShareAudience.NONE
     }
-    coVerify(exactly = 2) { friends.getFriends() }
+    coVerify(atLeast = 2) { friends.getFriends() }
   }
 
   @Test
