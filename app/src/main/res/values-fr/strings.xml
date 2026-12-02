@@ -127,6 +127,7 @@
     <string name="home_greeting_no_name">Bonjour,</string>
     <string name="home_greeting_title">Prêt à explorer ?</string>
     <string name="home_profile_button_description">Ouvrir le profil</string>
+    <string name="home_edit_showcase">Modifier la vitrine</string>
     <string name="home_scan_card_title">Un monument devant vous ?</string>
     <string name="home_scan_card_body">Appuyez sur le bouton de scan pour découvrir ce que vous regardez.</string>
     <string name="home_scan_card_icon_description">Monument</string>
