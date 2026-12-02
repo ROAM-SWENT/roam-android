@@ -7,14 +7,21 @@ package com.github.roamswent.roam.model.guide
 import kotlinx.coroutines.flow.Flow
 
 interface MonumentSharingRepository {
+  /**
+   * Setting any non-NONE audience records a new guide-wide share time, even on a repeated call or
+   * with an empty selected audience. Setting NONE removes it. Times are server-assigned and may
+   * temporarily be null until acknowledged; old shares without a time remain null.
+   */
   suspend fun setShareAudience(
       guideId: String,
       audience: ShareAudience,
       recipientUids: Set<String> = emptySet(),
   )
 
+  /** A nonempty grant records a new guide-wide share time, including when re-granting access. */
   suspend fun grantAccess(guideId: String, recipientUids: Set<String>)
 
+  /** Revocation and recipient dismissal do not change the guide-wide share time. */
   suspend fun revokeAccess(guideId: String, recipientUids: Set<String>)
 
   /**

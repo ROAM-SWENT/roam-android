@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
@@ -31,10 +32,15 @@ enum class RelationshipKind {
 /** A guide is private until its owner picks an audience. */
 val DEFAULT_SHARE_AUDIENCE = ShareAudience.NONE
 
+/**
+ * [sharedAtMillis] is the server time of the latest explicit share for the entire guide, not a
+ * per-recipient date. It is null for legacy shares or while a server timestamp is unresolved.
+ */
 data class MonumentShareSettings(
     val audience: ShareAudience = DEFAULT_SHARE_AUDIENCE,
     val sharedWithUids: Set<String> = emptySet(),
     val dismissedByUids: Set<String> = emptySet(),
+    val sharedAtMillis: Long? = null,
 ) {
   fun effectiveRecipientUids(
       friendUids: Set<String>,

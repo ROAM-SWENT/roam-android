@@ -24,6 +24,7 @@ class FakeMonumentSharingRepository(
     initialGuidesByOwner: Map<String, List<Guide>> = emptyMap(),
     initialSettingsByGuideId: Map<String, MonumentShareSettings> = emptyMap(),
     var currentUserId: String = "test-user-id",
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : MonumentSharingRepository {
   val guidesByOwner = MutableStateFlow(initialGuidesByOwner)
   val shareSettings = MutableStateFlow(initialSettingsByGuideId)
@@ -65,6 +66,7 @@ class FakeMonumentSharingRepository(
         ShareAudience.SELECTED_FRIENDS ->
             current.copy(
                 audience = audience,
+                sharedAtMillis = clock(),
                 sharedWithUids = recipientUids,
                 dismissedByUids = current.dismissedByUids - recipientUids,
             )
@@ -72,12 +74,14 @@ class FakeMonumentSharingRepository(
         ShareAudience.ALL_FOLLOWERS ->
             current.copy(
                 audience = audience,
+                sharedAtMillis = clock(),
                 sharedWithUids = emptySet(),
                 dismissedByUids = emptySet(),
             )
         ShareAudience.NONE ->
             current.copy(
                 audience = audience,
+                sharedAtMillis = null,
                 sharedWithUids = emptySet(),
             )
       }
@@ -90,6 +94,7 @@ class FakeMonumentSharingRepository(
     if (recipientUids.isEmpty()) return
     updateSettings(guideId) { current ->
       current.copy(
+          sharedAtMillis = clock(),
           audience =
               if (current.audience == ShareAudience.NONE) ShareAudience.SELECTED_FRIENDS
               else current.audience,

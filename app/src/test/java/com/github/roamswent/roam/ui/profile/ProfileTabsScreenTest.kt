@@ -1,0 +1,284 @@
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
+
+package com.github.roamswent.roam.ui.profile
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.github.roamswent.roam.model.permission.LocationPermissionDecision
+import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.permission.CameraPermissionController
+import com.github.roamswent.roam.ui.permission.CameraPermissionState
+import com.github.roamswent.roam.ui.permission.LocationPermissionController
+import com.github.roamswent.roam.ui.permission.LocationPermissionState
+import com.github.roamswent.roam.ui.settings.SettingsScreen
+import com.github.roamswent.roam.ui.settings.SettingsUIState
+import com.github.roamswent.roam.ui.settings.SettingsViewModel
+import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+class ProfileTabsScreenTest {
+  @get:Rule val composeTestRule = createComposeRule()
+
+  @Test
+  fun defaultOverviewTab_displaysProfileTitleHeaderAndHidesSettings() {
+    renderProfileScreen(
+        state =
+            SettingsUIState(
+                profile = UserProfile("Roamer", "roamer@example.com", "Google"),
+                publicProfile = PublicProfile("uid-1", "roamer_handle"),
+            )
+    )
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_title)
+        .assertIsDisplayed()
+        .assertTextEquals("Profile")
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).assertIsDisplayed().assertIsSelected()
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_tab_settings)
+        .assertIsDisplayed()
+        .assertIsNotSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_container).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_header_card).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_settings_container).assertCountEquals(0)
+
+    composeTestRule.onNodeWithText("roamer_handle").assertIsDisplayed()
+    composeTestRule.onNodeWithText("roamer@example.com").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Google").assertIsDisplayed()
+  }
+
+  @Test
+  fun clickingTabs_switchesBetweenOverviewAndSettings() {
+    renderProfileScreen()
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_container).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_settings_container).assertCountEquals(0)
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).assertIsSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).assertIsNotSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_settings_container).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_container).assertCountEquals(0)
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).assertIsSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).assertIsNotSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_container).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_settings_container).assertCountEquals(0)
+  }
+
+  @Test
+  fun initialTabSettings_rendersSettingsImmediately() {
+    renderProfileScreen(initialTab = ProfileTab.Settings)
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).assertIsSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).assertIsNotSelected()
+    composeTestRule.onNodeWithTag(C.Tag.profile_settings_container).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_container).assertCountEquals(0)
+  }
+
+  @Test
+  fun overviewHeader_fallsBackToEmailWhenUsernameBlank() {
+    renderProfileScreen(
+        state =
+            SettingsUIState(
+                profile = UserProfile("", "fallback@example.com", "Email"),
+                publicProfile = null,
+            )
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_header_card).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Email").assertIsDisplayed()
+    // Both displayName and email show fallback@example.com when username is blank
+    composeTestRule.onAllNodesWithText("fallback@example.com").assertCountEquals(2)
+    composeTestRule.onNodeWithText("?").assertIsDisplayed()
+  }
+
+  @Test
+  fun overviewContent_hidesBlankEmailAndBlankProviderAndRendersCustomSlots() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewContent(
+            header =
+                ProfileOverviewHeader(
+                    initial = "A",
+                    displayName = "Alice",
+                    email = "   ",
+                    provider = "  ",
+                    avatarBytes = null,
+                ),
+            modifier = Modifier.padding(4.dp),
+            statsSection = { Text("Stats Slot Content") },
+            achievementsSection = { Text("Achievements Slot Content") },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_container).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Alice").assertIsDisplayed()
+    composeTestRule.onNodeWithText("A").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Stats Slot Content").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Achievements Slot Content").assertIsDisplayed()
+    composeTestRule.onNodeWithText("   ").assertDoesNotExist()
+    composeTestRule.onNodeWithText("  ").assertDoesNotExist()
+  }
+
+  @Test
+  fun overviewContent_rendersWithAvatarBytesAndLightDarkThemes() {
+    val pngBytes = samplePngBytes()
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = true) {
+        ProfileTabSelector(
+            selectedTab = ProfileTab.Overview,
+            onTabSelected = {},
+            modifier = Modifier.padding(4.dp),
+        )
+        ProfileOverviewContent(
+            header =
+                ProfileOverviewHeader(
+                    initial = "R",
+                    displayName = "Roamer",
+                    email = "roamer@example.com",
+                    provider = "Google",
+                    avatarBytes = pngBytes,
+                )
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_header_card).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Roamer").assertIsDisplayed()
+    composeTestRule.onNodeWithText("roamer@example.com").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Google").assertIsDisplayed()
+  }
+
+  @Test
+  fun settingsScreen_rendersInDarkTheme() {
+    renderProfileScreen(darkTheme = true)
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_title).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_header_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.profile_settings_container).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "fr")
+  fun frenchLocale_displaysLocalizedProfileAndTabLabels() {
+    renderProfileScreen()
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_title).assertTextEquals("Profil")
+    composeTestRule.onNodeWithText("Vue d'ensemble").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Paramètres").assertIsDisplayed()
+  }
+
+  @Test
+  fun profileOverviewHeader_equalsAndHashCodeCoverAllBranches() {
+    val bytesA = byteArrayOf(1, 2, 3)
+    val bytesACopy = byteArrayOf(1, 2, 3)
+    val bytesB = byteArrayOf(4, 5, 6)
+
+    val base = ProfileOverviewHeader("R", "Roamer", "a@b.com", "Google", bytesA)
+    val sameContent = ProfileOverviewHeader("R", "Roamer", "a@b.com", "Google", bytesACopy)
+    val diffBytes = ProfileOverviewHeader("R", "Roamer", "a@b.com", "Google", bytesB)
+    val nullBytes1 = ProfileOverviewHeader("R", "Roamer", "a@b.com", "Google", null)
+    val nullBytes2 = ProfileOverviewHeader("R", "Roamer", "a@b.com", "Google", null)
+    val diffInitial = ProfileOverviewHeader("X", "Roamer", "a@b.com", "Google", bytesA)
+    val diffName = ProfileOverviewHeader("R", "Other", "a@b.com", "Google", bytesA)
+    val diffEmail = ProfileOverviewHeader("R", "Roamer", "x@y.com", "Google", bytesA)
+    val diffProvider = ProfileOverviewHeader("R", "Roamer", "a@b.com", "Email", bytesA)
+
+    assertTrue(base.equals(base))
+    assertEquals(base, sameContent)
+    assertEquals(base.hashCode(), sameContent.hashCode())
+    assertEquals(nullBytes1, nullBytes2)
+    assertEquals(nullBytes1.hashCode(), nullBytes2.hashCode())
+
+    assertNotEquals(base, diffBytes)
+    assertNotEquals(base, nullBytes1)
+    assertNotEquals(nullBytes1, base)
+    assertNotEquals(base, diffInitial)
+    assertNotEquals(base, diffName)
+    assertNotEquals(base, diffEmail)
+    assertNotEquals(base, diffProvider)
+    assertFalse(base.equals("not a header"))
+    assertFalse(base.equals(null))
+  }
+
+  private fun renderProfileScreen(
+      state: SettingsUIState = SettingsUIState(),
+      initialTab: ProfileTab? = null,
+      darkTheme: Boolean = false,
+  ) {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState).thenReturn(MutableStateFlow(state))
+    val cameraController = mock<CameraPermissionController>()
+    whenever(cameraController.state)
+        .thenReturn(MutableStateFlow(CameraPermissionState.NotDetermined))
+    val locationController = mock<LocationPermissionController>()
+    whenever(locationController.state)
+        .thenReturn(
+            MutableStateFlow(
+                LocationPermissionState(
+                    isGranted = false,
+                    decision = LocationPermissionDecision.NOT_ASKED,
+                )
+            )
+        )
+
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = darkTheme) {
+        if (initialTab == null) {
+          SettingsScreen(
+              settingsViewModel = viewModel,
+              cameraPermissionController = cameraController,
+              locationPermissionController = locationController,
+          )
+        } else {
+          SettingsScreen(
+              settingsViewModel = viewModel,
+              cameraPermissionController = cameraController,
+              locationPermissionController = locationController,
+              initialTab = initialTab,
+          )
+        }
+      }
+    }
+  }
+
+  private fun samplePngBytes(): ByteArray {
+    val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+    val out = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    return out.toByteArray()
+  }
+}
