@@ -1,0 +1,550 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+package com.github.roamswent.roam.ui.profile
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import coil.compose.rememberAsyncImagePainter
+import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
+import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import com.github.roamswent.roam.ui.theme.accentContainer
+import com.github.roamswent.roam.ui.theme.accentIcon
+import com.github.roamswent.roam.ui.theme.cardContainer
+import com.github.roamswent.roam.ui.theme.guideCalloutContainer
+import com.github.roamswent.roam.ui.theme.onAccentContainer
+import com.github.roamswent.roam.ui.theme.photoButtonContainer
+import com.github.roamswent.roam.ui.theme.screenBackground
+
+/** Screen used to choose the monuments displayed on the user's profile. */
+@Composable
+fun EditShowcaseScreen(
+    viewModel: EditShowcaseViewModel,
+    onBackClick: () -> Unit,
+    @DrawableRes previewImageRes: Int? = null,
+) {
+  val state by viewModel.uiState.collectAsState()
+  var searchQuery by remember { mutableStateOf("") }
+  val filteredMonuments =
+      remember(state.monuments, searchQuery) {
+        state.monuments.filter { monument ->
+          monument.name.contains(searchQuery, ignoreCase = true) ||
+              monument.location.contains(searchQuery, ignoreCase = true)
+        }
+      }
+
+  LaunchedEffect(state.saveCompleted) {
+    if (state.saveCompleted) {
+      viewModel.clearSaveCompleted()
+      onBackClick()
+    }
+  }
+
+  Scaffold(
+      modifier = Modifier.fillMaxSize().testTag(C.Tag.edit_showcase_screen),
+      containerColor = MaterialTheme.screenBackground,
+  ) { contentPadding ->
+    Column(
+        modifier = Modifier.fillMaxSize().padding(contentPadding),
+    ) {
+      Row(
+          modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(
+            onClick = onBackClick,
+            modifier = Modifier.testTag(C.Tag.edit_showcase_back_button),
+        ) {
+          Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.edit_showcase_back),
+          )
+        }
+        Text(
+            text = stringResource(R.string.edit_showcase_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag(C.Tag.edit_showcase_title),
+        )
+      }
+
+      Column(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+            text = stringResource(R.string.edit_showcase_section_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = stringResource(R.string.edit_showcase_subtitle),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
+      when {
+        state.isLoading -> ShowcaseLoading(modifier = Modifier.weight(1f))
+        state.error != null ->
+            ShowcaseError(modifier = Modifier.weight(1f), onRetry = viewModel::load)
+        state.monuments.isEmpty() -> ShowcaseEmpty(modifier = Modifier.weight(1f))
+        else -> {
+          Column(modifier = Modifier.weight(1f)) {
+            SelectedShowcase(
+                monuments = state.monuments,
+                selectedIds = state.selectedMonumentIds,
+                onRemove = viewModel::toggleSelection,
+                previewImageRes = previewImageRes,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                  text = stringResource(R.string.edit_showcase_choose_collection),
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+              )
+              Surface(
+                  color = MaterialTheme.guideCalloutContainer,
+                  shape = RoundedCornerShape(8.dp),
+              ) {
+                Text(
+                    text =
+                        stringResource(
+                            R.string.edit_showcase_selected_count,
+                            state.selectedMonumentIds.size,
+                        ),
+                    color = MaterialTheme.accentIcon,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+              }
+            }
+            TextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                placeholder = { Text(stringResource(R.string.edit_showcase_search_collection)) },
+                leadingIcon = {
+                  Icon(
+                      imageVector = Icons.Default.Search,
+                      contentDescription = null,
+                  )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors =
+                    TextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.cardContainer,
+                        focusedContainerColor = MaterialTheme.cardContainer,
+                        unfocusedIndicatorColor = MaterialTheme.cardContainer,
+                        focusedIndicatorColor = MaterialTheme.cardContainer,
+                    ),
+            )
+            Spacer(Modifier.height(16.dp))
+            ShowcaseMonumentList(
+                monuments = filteredMonuments,
+                selectedIds = state.selectedMonumentIds.toSet(),
+                onToggle = viewModel::toggleSelection,
+                previewImageRes = previewImageRes,
+                modifier = Modifier.weight(1f),
+            )
+          }
+        }
+      }
+
+      Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Button(
+            onClick = viewModel::save,
+            enabled = !state.isLoading && !state.isSaving && state.error == null,
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.accentContainer,
+                    contentColor = MaterialTheme.onAccentContainer,
+                ),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .testTag(C.Tag.edit_showcase_save_button),
+        ) {
+          if (state.isSaving) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+            )
+          } else {
+            Text(
+                text = stringResource(R.string.edit_showcase_save),
+                style = MaterialTheme.typography.titleMedium,
+            )
+          }
+        }
+        Text(
+            text =
+                stringResource(
+                    R.string.edit_showcase_selection_footer,
+                    state.selectedMonumentIds.size,
+                ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SelectedShowcase(
+    monuments: List<ShowcaseMonument>,
+    selectedIds: List<String>,
+    onRemove: (String) -> Unit,
+    @DrawableRes previewImageRes: Int?,
+) {
+  val selectedMonuments = selectedIds.mapNotNull { selectedId ->
+    monuments.find { it.id == selectedId }
+  }
+  Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    selectedMonuments.forEachIndexed { index, monument ->
+      SelectedShowcaseCard(
+          monument = monument,
+          position = index + 1,
+          onRemove = { onRemove(monument.id) },
+          previewImageRes = previewImageRes,
+          modifier = Modifier.weight(1f),
+      )
+    }
+  }
+}
+
+@Composable
+private fun SelectedShowcaseCard(
+    monument: ShowcaseMonument,
+    position: Int,
+    onRemove: () -> Unit,
+    @DrawableRes previewImageRes: Int?,
+    modifier: Modifier = Modifier,
+) {
+  Card(
+      modifier = modifier,
+      shape = RoundedCornerShape(12.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+      elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Column(modifier = Modifier.padding(8.dp)) {
+      Box {
+        MonumentPhoto(
+            monument = monument,
+            previewImageRes = previewImageRes,
+            modifier = Modifier.fillMaxWidth().height(92.dp),
+        )
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.align(Alignment.TopEnd).size(32.dp),
+        ) {
+          Surface(
+              color = MaterialTheme.photoButtonContainer,
+              shape = RoundedCornerShape(50),
+          ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(R.string.edit_showcase_remove),
+                tint = MaterialTheme.accentIcon,
+                modifier = Modifier.padding(6.dp),
+            )
+          }
+        }
+        Surface(
+            color = MaterialTheme.accentContainer,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+        ) {
+          Text(
+              text = position.toString(),
+              color = MaterialTheme.onAccentContainer,
+              style = MaterialTheme.typography.labelLarge,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+          )
+        }
+      }
+      Text(
+          text = monument.name,
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          maxLines = 2,
+          modifier = Modifier.padding(top = 6.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun ShowcaseMonumentList(
+    monuments: List<ShowcaseMonument>,
+    selectedIds: Set<String>,
+    onToggle: (String) -> Unit,
+    @DrawableRes previewImageRes: Int?,
+    modifier: Modifier = Modifier,
+) {
+  LazyColumn(
+      modifier = modifier.fillMaxWidth().testTag(C.Tag.edit_showcase_monument_list),
+      contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    items(monuments, key = ShowcaseMonument::id) { monument ->
+      ShowcaseMonumentRow(
+          monument = monument,
+          selected = monument.id in selectedIds,
+          onClick = { onToggle(monument.id) },
+          previewImageRes = previewImageRes,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ShowcaseMonumentRow(
+    monument: ShowcaseMonument,
+    selected: Boolean,
+    onClick: () -> Unit,
+    @DrawableRes previewImageRes: Int?,
+) {
+  Card(
+      modifier =
+          Modifier.fillMaxWidth()
+              .clickable(onClick = onClick)
+              .semantics { role = Role.Checkbox }
+              .testTag("${C.Tag.edit_showcase_monument_prefix}${monument.id}"),
+      shape = RoundedCornerShape(16.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+  ) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      MonumentPhoto(
+          monument = monument,
+          previewImageRes = previewImageRes,
+          modifier = Modifier.size(56.dp),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = monument.name,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        if (monument.location.isNotBlank()) {
+          Text(
+              text = monument.location,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        if (selected) {
+          Surface(
+              color = MaterialTheme.accentContainer,
+              shape = RoundedCornerShape(50),
+          ) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = stringResource(R.string.edit_showcase_selected),
+                tint = MaterialTheme.onAccentContainer,
+                modifier = Modifier.padding(5.dp),
+            )
+          }
+        } else {
+          Surface(
+              color = MaterialTheme.colorScheme.surface,
+              shape = RoundedCornerShape(50),
+              tonalElevation = 2.dp,
+          ) {
+            Box(modifier = Modifier.size(22.dp))
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MonumentPhoto(
+    monument: ShowcaseMonument,
+    @DrawableRes previewImageRes: Int?,
+    modifier: Modifier = Modifier,
+) {
+  if (previewImageRes != null) {
+    Image(
+        painter = painterResource(previewImageRes),
+        contentDescription = monument.name,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+    )
+  } else if (monument.photoBytes.isNotEmpty()) {
+    Image(
+        painter = rememberAsyncImagePainter(monument.photoBytes),
+        contentDescription = monument.name,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+    )
+  } else {
+    Box(
+        modifier =
+            modifier.clip(RoundedCornerShape(12.dp)).testTag(C.Tag.edit_showcase_missing_image),
+        contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+          imageVector = Icons.Default.Image,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ShowcaseLoading(modifier: Modifier = Modifier) {
+  Box(
+      modifier = modifier.fillMaxWidth(),
+      contentAlignment = Alignment.Center,
+  ) {
+    CircularProgressIndicator()
+  }
+}
+
+@Composable
+private fun ShowcaseEmpty(modifier: Modifier = Modifier) {
+  Box(
+      modifier = modifier.fillMaxWidth().testTag(C.Tag.edit_showcase_empty),
+      contentAlignment = Alignment.Center,
+  ) {
+    Text(
+        text = stringResource(R.string.edit_showcase_empty),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun ShowcaseError(
+    modifier: Modifier = Modifier,
+    onRetry: () -> Unit,
+) {
+  Column(
+      modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+  ) {
+    Text(
+        text = stringResource(R.string.edit_showcase_error),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.error,
+    )
+    Spacer(Modifier.height(12.dp))
+    Button(
+        onClick = onRetry,
+        modifier = Modifier.testTag(C.Tag.edit_showcase_retry_button),
+    ) {
+      Text(stringResource(R.string.edit_showcase_retry))
+    }
+  }
+}
+
+@Preview(name = "Edit showcase", showBackground = true, widthDp = 400, heightDp = 900)
+@Composable
+private fun EditShowcaseScreenPreview() {
+  SampleAppTheme(darkTheme = false, dynamicColor = false) {
+    val viewModel = remember {
+      EditShowcaseViewModel(
+          repository =
+              object : ShowcaseRepository {
+                private val monuments =
+                    listOf(
+                        ShowcaseMonument("1", "Eiffel Tower", "Paris"),
+                        ShowcaseMonument("2", "Colosseum", "Rome"),
+                        ShowcaseMonument("3", "Big Ben", "London"),
+                        ShowcaseMonument("4", "Sagrada Família", "Barcelona"),
+                        ShowcaseMonument("5", "Atomium", "Brussels"),
+                    )
+
+                override suspend fun getAvailableMonuments(): List<ShowcaseMonument> = monuments
+
+                override suspend fun getSelectedMonumentIds(): Set<String> =
+                    linkedSetOf("1", "2", "3")
+
+                override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
+              },
+      )
+    }
+    EditShowcaseScreen(
+        viewModel = viewModel,
+        onBackClick = {},
+        previewImageRes = R.drawable.roam_logo,
+    )
+  }
+}
