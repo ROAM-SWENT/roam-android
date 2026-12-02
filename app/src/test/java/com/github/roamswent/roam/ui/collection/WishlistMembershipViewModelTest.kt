@@ -11,6 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -85,6 +88,10 @@ class WishlistMembershipViewModelTest {
         advanceUntilIdle()
         viewModel.setWishlisted("missing", true)
         assertNotNull(viewModel.uiState.value.mutationError)
+
+        viewModel.clearMutationError()
+
+        assertNull(viewModel.uiState.value.mutationError)
       }
 
   @Test
@@ -142,6 +149,49 @@ class WishlistMembershipViewModelTest {
         advanceUntilIdle()
         assertNotNull(viewModel.uiState.value.error)
         assertTrue(repository.items.value.isEmpty())
+      }
+
+  @Test
+  fun mutationsAreBlockedWhenReloadFailsAfterAnInitialSnapshot() =
+      runTest(dispatcher) {
+        repository.items.value = listOf(item)
+        val viewModel = createViewModel(repository)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+
+        repository.loadError = IllegalStateException("offline")
+        viewModel.retryLoadingWishlist()
+        advanceUntilIdle()
+        viewModel.setWishlisted(key, false)
+        advanceUntilIdle()
+
+        assertNotNull(viewModel.uiState.value.error)
+        assertEquals(listOf(item), repository.items.value)
+      }
+
+  @Test
+  fun reloadingCancelsThePreviousWishlistObservation() =
+      runTest(dispatcher) {
+        var observations = 0
+        val observingRepository =
+            object : WishlistRepository by repository {
+              override fun observeWishlist(): Flow<List<WishlistItem>> = flow {
+                observations++
+                emit(repository.items.value)
+                suspendCancellableCoroutine<Unit> {}
+              }
+            }
+        val viewModel = createViewModel(observingRepository)
+
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        assertEquals(1, observations)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+
+        assertEquals(2, observations)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertNull(viewModel.uiState.value.error)
       }
 
   @Test
@@ -513,6 +563,8 @@ class WishlistMembershipViewModelTest {
 
         viewModel.clearMutationSuccess(id + 1)
         assertNotNull(viewModel.uiState.value.mutationSuccess)
+        viewModel.clearMutationSuccess(id)
+        assertNull(viewModel.uiState.value.mutationSuccess)
         viewModel.clearMutationSuccess(id)
         assertNull(viewModel.uiState.value.mutationSuccess)
       }
