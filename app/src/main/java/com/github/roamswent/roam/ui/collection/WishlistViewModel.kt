@@ -2,6 +2,8 @@
 package com.github.roamswent.roam.ui.collection
 
 import androidx.lifecycle.ViewModel
+import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,21 +16,34 @@ data class WishlistMonument(
     val country: String = "",
     val photoUrl: String? = null,
     val scannedBy: List<WishlistFriend> = emptyList(),
+    val wishlistedBy: List<WishlistFriend> = emptyList(),
     val isWishlisted: Boolean = true,
+    val photoBytes: ByteArray? = null,
+    val unavailable: Boolean = false,
+    val unavailableReason: WishlistUnavailableReason? = null,
+    val location: Coordinates? = null,
+    val sourceOwnerUid: String? = null,
+    val sourceGuideId: String? = null,
 )
 
-data class WishlistFriend(val name: String, val avatarUrl: String? = null)
+data class WishlistFriend(
+    val name: String,
+    val avatarUrl: String? = null,
+    val avatarBytes: ByteArray? = null,
+)
 
-/**
- * [monuments] is a display snapshot: removed items stay in it (with [WishlistMonument.isWishlisted]
- * false) until an explicit refresh, and [refreshVersion] is incremented when the snapshot is
- * replaced.
- */
+/** Removed items remain visible until the next explicit load. */
 data class WishlistUiState(
     val monuments: List<WishlistMonument> = emptyList(),
     val refreshVersion: Long = 0,
     val isLoading: Boolean = false,
     val error: Exception? = null,
+    val mutationError: Exception? = null,
+    val wishlistedKeys: Set<String> = emptySet(),
+    val guideKeys: Map<Pair<String, String>, String> = emptyMap(),
+    val scannedByError: Exception? = null,
+    val wishlistedByError: Exception? = null,
+    val mutationSuccess: WishlistMutationSuccess? = null,
 )
 
 /** Integration points for the future wishlist backend. */

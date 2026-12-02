@@ -470,6 +470,86 @@ class WishlistMembershipViewModelTest {
       }
 
   @Test
+  fun changesAreBlockedAfterTheObservedWishlistFails() =
+      runTest(dispatcher) {
+        val failing =
+            object : WishlistRepository by repository {
+              override fun observeWishlist() = flow {
+                emit(emptyList<WishlistItem>())
+                throw IllegalStateException("stream closed")
+              }
+            }
+        val viewModel = createViewModel(failing)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.error)
+        viewModel.toggleGuide("friend", guide)
+        advanceUntilIdle()
+        assertTrue(repository.items.value.isEmpty())
+        assertNull(viewModel.uiState.value.mutationSuccess)
+      }
+
+  @Test
+  fun clearingAnUnknownSuccessKeepsTheCurrentOne() =
+      runTest(dispatcher) {
+        val viewModel = createViewModel(repository)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.clearMutationSuccess(42)
+        assertNull(viewModel.uiState.value.mutationSuccess)
+        viewModel.toggleGuide("friend", guide)
+        val success = viewModel.uiState.value.mutationSuccess
+        viewModel.clearMutationSuccess(checkNotNull(success).id + 1)
+        assertEquals(success, viewModel.uiState.value.mutationSuccess)
+      }
+
+  @Test
+  fun cancelledOlderWriteKeepsTheNewerChangeAndItsFeedback() =
+      runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val delayed =
+            object : WishlistRepository by repository {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                if (item.sourceGuideId == guide.id) {
+                  gate.await()
+                  throw CancellationException("cancelled")
+                }
+                return repository.addToWishlist(item)
+              }
+            }
+        val viewModel = createViewModel(delayed)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        viewModel.toggleGuide("friend", guide.copy(id = "other"))
+        val success = viewModel.uiState.value.mutationSuccess
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(success, viewModel.uiState.value.mutationSuccess)
+        assertEquals(
+            setOf(WishlistMonumentKey.forSharedGuide("friend", "other")),
+            viewModel.uiState.value.wishlistedKeys,
+        )
+      }
+
+  @Test
+  fun cancelledWriteClearsItsOwnSuccessFeedback() =
+      runTest(dispatcher) {
+        val cancelled =
+            object : WishlistRepository by repository {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem =
+                  throw CancellationException("cancelled")
+            }
+        val viewModel = createViewModel(cancelled)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        viewModel.toggleGuide("friend", guide)
+        assertNotNull(viewModel.uiState.value.mutationSuccess)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.mutationSuccess)
+      }
+
+  @Test
   fun failedWriteDoesNotClearAnotherGuidesSuccess() =
       runTest(dispatcher) {
         val gate = CompletableDeferred<Unit>()
