@@ -255,5 +255,16 @@ object C {
     const val profile_overview_error = "profile_overview_error"
     const val profile_overview_retry = "profile_overview_retry"
     const val profile_overview_offline_notice = "profile_overview_offline_notice"
+    const val profile_achievements_overlay_scrim = "profile_achievements_overlay_scrim"
+    const val profile_achievements_overlay_card = "profile_achievements_overlay_card"
+    const val profile_achievements_overlay_title = "profile_achievements_overlay_title"
+    const val profile_achievements_overlay_close = "profile_achievements_overlay_close"
+    const val profile_achievements_overlay_list = "profile_achievements_overlay_list"
+    const val profile_achievements_obtained_header = "profile_achievements_obtained_header"
+    const val profile_achievements_obtained_empty = "profile_achievements_obtained_empty"
+    const val profile_achievements_in_progress_header = "profile_achievements_in_progress_header"
+    const val profile_achievements_all_unlocked = "profile_achievements_all_unlocked"
+    const val profile_achievement_obtained_item_prefix = "profile_achievement_obtained_item_"
+    const val profile_achievement_in_progress_item_prefix = "profile_achievement_in_progress_item_"
   }
 }

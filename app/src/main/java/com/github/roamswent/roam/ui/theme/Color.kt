@@ -202,3 +202,11 @@ val MaterialTheme.profileTabInactiveContent: Color
   @Composable get() = if (isDark) colorScheme.onSurfaceVariant else HomeAccentGreen
 
 private const val PHOTO_BUTTON_ALPHA = 0.85f
+
+/** Fill color of an achievement progress bar indicator. */
+val MaterialTheme.achievementProgressIndicator: Color
+  @Composable get() = LoadingProgressAccent
+
+/** Track color behind an achievement progress bar indicator. */
+val MaterialTheme.achievementProgressTrack: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else LoadingProgressTrack
