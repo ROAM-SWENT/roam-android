@@ -106,6 +106,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
@@ -1226,6 +1227,10 @@ internal fun consumeFriendListPostScroll(
     available: Offset,
 ): Offset = Offset(x = 0f, y = available.y)
 
+internal fun consumeFriendListPostFling(
+    available: Velocity,
+): Velocity = Velocity(x = 0f, y = available.y)
+
 internal fun friendListNestedScrollConnection(): NestedScrollConnection =
     object : NestedScrollConnection {
       override fun onPostScroll(
@@ -1233,6 +1238,9 @@ internal fun friendListNestedScrollConnection(): NestedScrollConnection =
           available: Offset,
           source: NestedScrollSource,
       ): Offset = consumeFriendListPostScroll(available)
+
+      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+          consumeFriendListPostFling(available)
     }
 
 @Composable

@@ -5,10 +5,14 @@
 package com.github.roamswent.roam.ui.collection
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -36,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
@@ -54,6 +59,7 @@ import com.github.roamswent.roam.ui.theme.ScreenBackground
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -832,6 +838,16 @@ class CollectionScreenTest {
   }
 
   @Test
+  fun friendListPostFlingConsumesRemainingVelocity() {
+    val available = Velocity(x = 3f, y = 12f)
+
+    assertEquals(
+        Velocity(x = 0f, y = 12f),
+        consumeFriendListPostFling(available),
+    )
+  }
+
+  @Test
   fun friendListNestedScrollConnectionConsumesPostScrollAvailable() {
     val available = Offset(x = 3f, y = 12f)
 
@@ -844,6 +860,56 @@ class CollectionScreenTest {
                 source = NestedScrollSource.UserInput,
             ),
     )
+  }
+
+  @Test
+  fun friendListNestedScrollConnectionConsumesPostFlingAvailable() = runTest {
+    val available = Velocity(x = 3f, y = 12f)
+
+    assertEquals(
+        Velocity(x = 0f, y = 12f),
+        friendListNestedScrollConnection()
+            .onPostFling(
+                consumed = Velocity.Zero,
+                available = available,
+            ),
+    )
+  }
+
+  @Test
+  fun sharingPickerKeepsActionButtonsFullHeightInAConstrainedDialog() {
+    val friends = List(20) { index -> CollectionFriend("friend-$index", "Friend $index") }
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(480.dp),
+        ) {
+          GuideSharingDialog(
+              guideId = "guide",
+              monumentName = "Colosseum",
+              shareSettings = MonumentShareSettings(),
+              friends = friends,
+              isLoadingFriends = false,
+              friendsError = null,
+              isSaving = false,
+              onRetryLoadingFriends = {},
+              onDismiss = {},
+              onConfirm = { _, _ -> },
+          )
+        }
+      }
+    }
+
+    val cancelHeight =
+        composeTestRule.onNodeWithTag(C.Tag.collection_share_cancel).getBoundsInRoot().bottom -
+            composeTestRule.onNodeWithTag(C.Tag.collection_share_cancel).getBoundsInRoot().top
+    val confirmHeight =
+        composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).getBoundsInRoot().bottom -
+            composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).getBoundsInRoot().top
+
+    assertTrue(cancelHeight >= 40.dp)
+    assertEquals(cancelHeight, confirmHeight)
   }
 
   @Test
