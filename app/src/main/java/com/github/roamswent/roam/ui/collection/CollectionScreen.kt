@@ -1131,18 +1131,14 @@ internal fun GuideSharingDialog(
         else -> {
           val friendListState = rememberLazyListState()
           val friendListNestedScrollConnection =
-              remember(friendListState) {
+              remember {
                 object : NestedScrollConnection {
-                  override fun onPreScroll(
+                  override fun onPostScroll(
+                      consumed: Offset,
                       available: Offset,
                       source: NestedScrollSource,
                   ): Offset {
-                    return consumeFriendListPreScroll(
-                        available = available,
-                        source = source,
-                        canScrollBackward = friendListState.canScrollBackward,
-                        canScrollForward = friendListState.canScrollForward,
-                    )
+                    return consumeFriendListPostScroll(available)
                   }
                 }
               }
@@ -1237,21 +1233,9 @@ internal fun GuideSharingDialog(
   }
 }
 
-internal fun consumeFriendListPreScroll(
+internal fun consumeFriendListPostScroll(
     available: Offset,
-    source: NestedScrollSource,
-    canScrollBackward: Boolean,
-    canScrollForward: Boolean,
-): Offset =
-    if (source != NestedScrollSource.UserInput) {
-      Offset.Zero
-    } else if (available.y > 0f && !canScrollBackward) {
-      Offset(x = 0f, y = available.y)
-    } else if (available.y < 0f && !canScrollForward) {
-      Offset(x = 0f, y = available.y)
-    } else {
-      Offset.Zero
-    }
+): Offset = Offset(x = 0f, y = available.y)
 
 @Composable
 private fun ShareAudienceOption(

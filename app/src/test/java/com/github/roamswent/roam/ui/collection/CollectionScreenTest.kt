@@ -13,7 +13,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
@@ -808,85 +807,25 @@ class CollectionScreenTest {
   }
 
   @Test
-  fun friendListPreScrollConsumesDownwardUserInputOnlyAtTheTop() {
+  fun friendListPostScrollConsumesRemainingDownwardUserInput() {
     val downward = Offset(x = 3f, y = 12f)
 
     assertEquals(
         Offset(x = 0f, y = 12f),
-        consumeFriendListPreScroll(
+        consumeFriendListPostScroll(
             available = downward,
-            source = NestedScrollSource.UserInput,
-            canScrollBackward = false,
-            canScrollForward = true,
-        ),
-    )
-    assertEquals(
-        Offset.Zero,
-        consumeFriendListPreScroll(
-            available = downward,
-            source = NestedScrollSource.UserInput,
-            canScrollBackward = true,
-            canScrollForward = true,
-        ),
-    )
-    assertEquals(
-        Offset.Zero,
-        consumeFriendListPreScroll(
-            available = Offset(x = 0f, y = -12f),
-            source = NestedScrollSource.UserInput,
-            canScrollBackward = false,
-            canScrollForward = true,
-        ),
-    )
-    assertEquals(
-        Offset.Zero,
-        consumeFriendListPreScroll(
-            available = downward,
-            source = NestedScrollSource.SideEffect,
-            canScrollBackward = false,
-            canScrollForward = true,
         ),
     )
   }
 
   @Test
-  fun friendListPreScrollConsumesUpwardUserInputOnlyAtTheBottom() {
+  fun friendListPostScrollConsumesRemainingUpwardUserInput() {
     val upward = Offset(x = 3f, y = -12f)
 
     assertEquals(
         Offset(x = 0f, y = -12f),
-        consumeFriendListPreScroll(
+        consumeFriendListPostScroll(
             available = upward,
-            source = NestedScrollSource.UserInput,
-            canScrollBackward = true,
-            canScrollForward = false,
-        ),
-    )
-    assertEquals(
-        Offset.Zero,
-        consumeFriendListPreScroll(
-            available = upward,
-            source = NestedScrollSource.UserInput,
-            canScrollBackward = true,
-            canScrollForward = true,
-        ),
-    )
-    assertEquals(
-        Offset.Zero,
-        consumeFriendListPreScroll(
-            available = Offset(x = 0f, y = 12f),
-            source = NestedScrollSource.UserInput,
-            canScrollBackward = true,
-            canScrollForward = false,
-        ),
-    )
-    assertEquals(
-        Offset.Zero,
-        consumeFriendListPreScroll(
-            available = upward,
-            source = NestedScrollSource.SideEffect,
-            canScrollBackward = true,
-            canScrollForward = false,
         ),
     )
   }
