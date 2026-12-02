@@ -118,7 +118,6 @@ import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.destructiveContainer
 import com.github.roamswent.roam.ui.theme.destructiveContent
 import com.github.roamswent.roam.ui.theme.isDark
-import com.google.firebase.FirebaseApp
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -175,34 +174,30 @@ fun SettingsScreen(
           }
   val resolvedOverviewViewModel =
       profileOverviewViewModel
-          ?: if (FirebaseApp.getApps(context).isNotEmpty()) {
-            viewModel {
-              val savedGuideRepository = FirestoreSavedGuideRepository()
-              val friendRepository = FirestoreFriendRepository()
-              ProfileOverviewViewModel(
-                  achievementEvaluator =
-                      DefaultAchievementEvaluatorProvider(
-                              savedGuideRepository = savedGuideRepository,
-                              friendRepository = friendRepository,
-                              cityResolver =
-                                  LocationNameCityResolver(
-                                      AndroidLocationNameResolver(context.applicationContext)
-                                  ),
-                          )
-                          .asLazyEvaluator(),
-                  savedGuideRepository = savedGuideRepository,
-                  friendRepository = friendRepository,
-                  wishlistRepository = FirestoreWishlistRepository(),
-                  followRepository = FirestoreFollowRepository(),
-                  publicProfileRepository =
-                      publicProfileRepository ?: FirestorePublicProfileRepository(),
-              )
-            }
-          } else {
-            null
+          ?: viewModel {
+            val savedGuideRepository = FirestoreSavedGuideRepository()
+            val friendRepository = FirestoreFriendRepository()
+            ProfileOverviewViewModel(
+                achievementEvaluator =
+                    DefaultAchievementEvaluatorProvider(
+                            savedGuideRepository = savedGuideRepository,
+                            friendRepository = friendRepository,
+                            cityResolver =
+                                LocationNameCityResolver(
+                                    AndroidLocationNameResolver(context.applicationContext)
+                                ),
+                        )
+                        .asLazyEvaluator(),
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = friendRepository,
+                wishlistRepository = FirestoreWishlistRepository(),
+                followRepository = FirestoreFollowRepository(),
+                publicProfileRepository =
+                    publicProfileRepository ?: FirestorePublicProfileRepository(),
+            )
           }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
-  val overviewUiState = resolvedOverviewViewModel?.uiState?.collectAsState()?.value
+  val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
@@ -313,7 +308,7 @@ fun SettingsScreen(
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
         initialTab = initialTab,
         overviewUiState = overviewUiState,
-        onRefreshOverview = { resolvedOverviewViewModel?.refresh() },
+        onRefreshOverview = resolvedOverviewViewModel::refresh,
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
     )
   }
@@ -337,7 +332,7 @@ private fun SettingsContent(
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialTab: ProfileTab,
-    overviewUiState: ProfileOverviewUiState?,
+    overviewUiState: ProfileOverviewUiState,
     onRefreshOverview: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
 ) {
@@ -387,20 +382,16 @@ private fun SettingsContent(
                         avatarBytes = profile.avatarBytes,
                     ),
                 statsSection = {
-                  overviewUiState?.let { state ->
-                    ProfileOverviewStatsSection(
-                        uiState = state,
-                        onRetry = onRefreshOverview,
-                    )
-                  }
+                  ProfileOverviewStatsSection(
+                      uiState = overviewUiState,
+                      onRetry = onRefreshOverview,
+                  )
                 },
                 achievementsSection = {
-                  overviewUiState?.let { state ->
-                    ProfileOverviewAchievementsSection(
-                        uiState = state,
-                        onSeeAllClick = onSeeAllAchievementsClick,
-                    )
-                  }
+                  ProfileOverviewAchievementsSection(
+                      uiState = overviewUiState,
+                      onSeeAllClick = onSeeAllAchievementsClick,
+                  )
                 },
             )
         ProfileTab.Settings ->

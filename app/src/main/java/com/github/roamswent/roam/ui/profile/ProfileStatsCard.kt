@@ -145,7 +145,7 @@ private fun StatTile(
     value: Int,
     label: String,
     tag: String,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
   Surface(
       modifier = modifier.heightIn(min = 96.dp).testTag(tag),

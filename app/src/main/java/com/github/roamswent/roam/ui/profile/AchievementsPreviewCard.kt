@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,7 +37,6 @@ import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.secondaryText
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 private const val MAX_PREVIEW_ITEMS = 3
 
@@ -165,8 +165,9 @@ private fun AchievementPreviewRow(item: AchievementProgress) {
           color = MaterialTheme.secondaryText,
       )
       item.unlockedAtMillis?.let { millis ->
+        val locale = LocalLocale.current.platformLocale
         val formattedDate =
-            DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(Date(millis))
+            DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
         Text(
             text = formattedDate,
             style = MaterialTheme.typography.labelSmall,
