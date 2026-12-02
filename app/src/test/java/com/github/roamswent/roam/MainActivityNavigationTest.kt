@@ -167,6 +167,93 @@ class MainActivityNavigationTest {
         .commit()
   }
 
+  /** A new account sees onboarding after registering its username; skipping it opens Home. */
+  @Test
+  fun newAccountSeesOnboardingAfterRegistrationThenHome() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
+    )
+    registerUsername()
+
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+    assertEquals(listOf(Routes.Onboarding), backStackRoutes(checkNotNull(navController[0])))
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
+
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+  }
+
+  /** Onboarding runs before the location permission prompt, which follows Get started. */
+  @Test
+  fun onboardingGetStartedRequestsLocationPermission() {
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
+    )
+    registerUsername()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+    assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
+
+    repeat(5) { composeTestRule.onNodeWithTag(C.Tag.onboarding_next).performClick() }
+
+    waitForLocationPermissionRequest()
+  }
+
+  /** Signing in to an existing account, on any device, goes straight to Home. */
+  @Test
+  fun signInWithExistingProfileSkipsOnboarding() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val authState = MutableStateFlow(AuthUIState())
+    renderApp(authState)
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+
+    authState.value = AuthUIState(user = mock())
+
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_screen).assertDoesNotExist()
+  }
+
+  /** A notification tap received during onboarding waits until Home, then opens Friends. */
+  @Test
+  fun notificationLaunchWaitsForOnboarding() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        notificationNavigationOnLaunch =
+            NotificationNavigationRequest(
+                NotificationNavigation.Friends,
+                preserveBackStack = false,
+            ),
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
+    )
+    registerUsername()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+    composeTestRule.waitForIdle()
+    assertEquals(Routes.Onboarding, navController[0]?.currentDestination?.route)
+
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      navController[0]?.currentDestination?.route == Routes.Friends
+    }
+    assertEquals(
+        listOf(Routes.Home, Routes.Friends),
+        backStackRoutes(checkNotNull(navController[0])),
+    )
+  }
+
+  private fun registerUsername() {
+    waitAndAssertDisplayed(C.Tag.register_profile_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.register_profile_username).performTextInput("traveler_1")
+    composeTestRule.onNodeWithTag(C.Tag.register_profile_submit).performClick()
+  }
+
   @Test
   fun startsAtSignInWithoutAccessToHomeOrScan() {
     renderApp(MutableStateFlow(AuthUIState()))
@@ -595,8 +682,11 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.register_profile_username).performTextInput("traveler_1")
     composeTestRule.onNodeWithTag(C.Tag.register_profile_submit).performClick()
 
-    val request = waitForLocationPermissionRequest()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
     assertEquals("traveler_1", repository.registeredUsername)
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
+
+    val request = waitForLocationPermissionRequest()
     waitForGone(C.Tag.home_screen_container)
     dispatchLocationPermissionResult(request, granted = true)
 
