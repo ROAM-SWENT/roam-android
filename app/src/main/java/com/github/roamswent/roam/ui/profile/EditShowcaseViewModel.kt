@@ -50,6 +50,7 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
         val selectedIds =
             repository
                 .getSelectedMonumentIds()
+                .distinct()
                 .filter(availableIds::contains)
                 .take(MAX_SHOWCASE_SIZE)
         _uiState.value =
@@ -66,7 +67,11 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     }
   }
 
-  /** Toggles [monumentId], preserving selection order and the three-monument limit. */
+  /**
+   * Toggles [monumentId], preserving selection order and the three-monument limit.
+   *
+   * @param monumentId the monument to add or remove.
+   */
   fun toggleSelection(monumentId: String) {
     _uiState.update { state ->
       when {
@@ -87,7 +92,12 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     }
   }
 
-  /** Moves a selected monument to a new showcase position. */
+  /**
+   * Moves a selected monument to a new showcase position.
+   *
+   * @param fromIndex the current zero-based position.
+   * @param toIndex the target zero-based position.
+   */
   fun reorderSelectedMonument(fromIndex: Int, toIndex: Int) {
     _uiState.update { state ->
       if (
@@ -106,12 +116,13 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     }
   }
 
-  /** Persists the current selection. */
+  /** Persists the current selection when loading has completed and no save is active. */
   fun save() {
-    val selectedIds = _uiState.value.selectedMonumentIds
-    if (_uiState.value.isSaving) return
+    val state = _uiState.value
+    if (state.isLoading || state.isSaving || state.loadingError != null) return
+    val selectedIds = state.selectedMonumentIds
+    _uiState.update { it.copy(isSaving = true, saveError = null, saveCompleted = false) }
     viewModelScope.launch {
-      _uiState.update { it.copy(isSaving = true, saveError = null, saveCompleted = false) }
       try {
         repository.saveSelectedMonumentIds(selectedIds)
         _uiState.update { it.copy(isSaving = false, saveCompleted = true) }

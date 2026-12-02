@@ -40,14 +40,14 @@ class EditShowcaseViewModelTest {
     val repository =
         FakeShowcaseRepository(
             monuments = monuments,
-            selectedIds = setOf("m1", "m2", "m3", "unknown"),
+            selectedIds = listOf("m3", "m1", "m2", "m4", "m2", "unknown"),
         )
     val viewModel = EditShowcaseViewModel(repository)
 
     advanceUntilIdle()
 
     assertEquals(monuments, viewModel.uiState.value.monuments)
-    assertEquals(listOf("m1", "m2", "m3"), viewModel.uiState.value.selectedMonumentIds)
+    assertEquals(listOf("m3", "m1", "m2"), viewModel.uiState.value.selectedMonumentIds)
     assertFalse(viewModel.uiState.value.isLoading)
   }
 
@@ -84,7 +84,7 @@ class EditShowcaseViewModelTest {
         EditShowcaseViewModel(
             FakeShowcaseRepository(
                 monuments = monuments(3),
-                selectedIds = setOf("m1", "m2", "m3"),
+                selectedIds = listOf("m1", "m2", "m3"),
             )
         )
     advanceUntilIdle()
@@ -101,7 +101,7 @@ class EditShowcaseViewModelTest {
     val repository =
         FakeShowcaseRepository(
             monuments = monuments(3),
-            selectedIds = setOf("m1", "m2", "m3"),
+            selectedIds = listOf("m1", "m2", "m3"),
         )
     val viewModel = EditShowcaseViewModel(repository)
     advanceUntilIdle()
@@ -174,24 +174,50 @@ class EditShowcaseViewModelTest {
     val saveGate = CompletableDeferred<Unit>()
     val repository =
         FakeShowcaseRepository(
-            monuments = monuments(1),
+            monuments = monuments(2),
+            selectedIds = listOf("m1", "m2"),
             saveGate = saveGate,
         )
     val viewModel = EditShowcaseViewModel(repository)
     advanceUntilIdle()
 
     viewModel.save()
-    runCurrent()
     viewModel.save()
-    viewModel.toggleSelection("m1")
-    viewModel.reorderSelectedMonument(fromIndex = 0, toIndex = 0)
+    viewModel.reorderSelectedMonument(fromIndex = 0, toIndex = 1)
+    runCurrent()
 
     assertTrue(viewModel.uiState.value.isSaving)
     assertEquals(1, repository.saveCalls)
-    assertEquals(emptyList<String>(), viewModel.uiState.value.selectedMonumentIds)
+    assertEquals(listOf("m1", "m2"), viewModel.uiState.value.selectedMonumentIds)
 
     saveGate.complete(Unit)
     advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertTrue(viewModel.uiState.value.saveCompleted)
+  }
+
+  @Test
+  fun save_ignoresRequestsWhileLoadingOrAfterLoadingError() = runTest {
+    val loadingRepository = FakeShowcaseRepository(monuments = monuments(1), blockLoading = true)
+    val loadingViewModel = EditShowcaseViewModel(loadingRepository)
+
+    loadingViewModel.save()
+    runCurrent()
+
+    assertEquals(0, loadingRepository.saveCalls)
+
+    val errorRepository =
+        FakeShowcaseRepository(
+            monuments = emptyList(),
+            loadException = IllegalStateException("load failed"),
+        )
+    val errorViewModel = EditShowcaseViewModel(errorRepository)
+    advanceUntilIdle()
+
+    errorViewModel.save()
+
+    assertEquals(0, errorRepository.saveCalls)
   }
 
   private fun monuments(count: Int): List<ShowcaseMonument> =
@@ -199,7 +225,8 @@ class EditShowcaseViewModelTest {
 
   private class FakeShowcaseRepository(
       private val monuments: List<ShowcaseMonument>,
-      private val selectedIds: Set<String> = emptySet(),
+      private val selectedIds: List<String> = emptyList(),
+      private val blockLoading: Boolean = false,
       private val loadException: Exception? = null,
       private val saveException: Exception? = null,
       private val saveGate: CompletableDeferred<Unit>? = null,
@@ -209,10 +236,11 @@ class EditShowcaseViewModelTest {
 
     override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
       loadException?.let { throw it }
+      if (blockLoading) kotlinx.coroutines.awaitCancellation()
       return monuments
     }
 
-    override suspend fun getSelectedMonumentIds(): Set<String> = selectedIds
+    override suspend fun getSelectedMonumentIds(): List<String> = selectedIds
 
     override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
       saveCalls++

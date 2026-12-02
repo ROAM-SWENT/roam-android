@@ -7,8 +7,8 @@ interface ShowcaseRepository {
   /** Loads the saved monuments that can be selected for the showcase. */
   suspend fun getAvailableMonuments(): List<ShowcaseMonument>
 
-  /** Loads the IDs currently selected for the showcase. */
-  suspend fun getSelectedMonumentIds(): Set<String>
+  /** Loads the IDs currently selected for the showcase in display order. */
+  suspend fun getSelectedMonumentIds(): List<String>
 
   /** Persists the selected monument IDs in display order. */
   suspend fun saveSelectedMonumentIds(monumentIds: List<String>)

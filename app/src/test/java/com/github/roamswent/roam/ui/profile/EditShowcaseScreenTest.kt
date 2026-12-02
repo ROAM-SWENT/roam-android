@@ -48,7 +48,7 @@ class EditShowcaseScreenTest {
 
                   override suspend fun getAvailableMonuments(): List<ShowcaseMonument> = monuments
 
-                  override suspend fun getSelectedMonumentIds(): Set<String> = emptySet()
+                  override suspend fun getSelectedMonumentIds(): List<String> = emptyList()
 
                   override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
                 },
@@ -101,8 +101,8 @@ class EditShowcaseScreenTest {
 
                   override suspend fun getAvailableMonuments(): List<ShowcaseMonument> = monuments
 
-                  override suspend fun getSelectedMonumentIds(): Set<String> =
-                      linkedSetOf("m1", "m2", "m3")
+                  override suspend fun getSelectedMonumentIds(): List<String> =
+                      listOf("m1", "m2", "m3")
 
                   override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
                 },
@@ -252,7 +252,7 @@ class EditShowcaseScreenTest {
         EditShowcaseViewModel(
             TestRepository(
                 monuments = listOf(ShowcaseMonument("m1", "Monument 1")),
-                selectedIds = setOf("m1"),
+                selectedIds = listOf("m1"),
             )
         )
     setContent(viewModel)
@@ -312,6 +312,8 @@ class EditShowcaseScreenTest {
 
     saveGate.complete(Unit)
     composeTestRule.waitForIdle()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_saving).assertCountEquals(0)
   }
 
   @Test
@@ -320,7 +322,7 @@ class EditShowcaseScreenTest {
     val repository =
         TestRepository(
             monuments = listOf(ShowcaseMonument("m1", "Monument 1")),
-            selectedIds = setOf("m1"),
+            selectedIds = listOf("m1"),
             saveGate = saveGate,
         )
     val viewModel = EditShowcaseViewModel(repository)
@@ -334,14 +336,22 @@ class EditShowcaseScreenTest {
 
     saveGate.complete(Unit)
     composeTestRule.waitForIdle()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_saving).assertCountEquals(0)
   }
 
   @Test
   fun saveError_keepsEditorOpenAndAllowsRetry() {
     val repository = TestRepository(monuments = listOf(ShowcaseMonument("m1", "Monument 1")))
+    var backClicked = false
     repository.failSaving = true
     val viewModel = EditShowcaseViewModel(repository)
-    setContent(viewModel)
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(viewModel = viewModel, onBackClick = { backClicked = true })
+      }
+    }
+    composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_monument_prefix + "m1").performClick()
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
@@ -354,6 +364,10 @@ class EditShowcaseScreenTest {
     repository.failSaving = false
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
     composeTestRule.waitForIdle()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_save_error).assertCountEquals(0)
+    assertEquals(listOf("m1"), repository.savedIds)
+    assertTrue(backClicked)
   }
 
   @Test
@@ -396,13 +410,14 @@ class EditShowcaseScreenTest {
 
   private class TestRepository(
       private val monuments: List<ShowcaseMonument>,
-      private val selectedIds: Set<String> = emptySet(),
+      private val selectedIds: List<String> = emptyList(),
       private val blockLoading: Boolean = false,
       private val saveGate: CompletableDeferred<Unit>? = null,
   ) : ShowcaseRepository {
     var failLoading = false
     var failSaving = false
     var saveStarted = false
+    var savedIds: List<String> = emptyList()
 
     override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
       if (blockLoading) kotlinx.coroutines.awaitCancellation()
@@ -410,12 +425,13 @@ class EditShowcaseScreenTest {
       return monuments
     }
 
-    override suspend fun getSelectedMonumentIds(): Set<String> = selectedIds
+    override suspend fun getSelectedMonumentIds(): List<String> = selectedIds
 
     override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
       saveStarted = true
       if (failSaving) error("save failed")
       saveGate?.await()
+      savedIds = monumentIds
     }
   }
 }
