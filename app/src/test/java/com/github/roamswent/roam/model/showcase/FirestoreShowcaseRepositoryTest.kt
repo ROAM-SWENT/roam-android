@@ -9,10 +9,23 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationName
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.mock
 
@@ -56,6 +69,99 @@ class FirestoreShowcaseRepositoryTest {
     )
   }
 
+  @Test
+  fun mapsMissingAndPartialLocationsWithoutAddingSeparators() = runTest {
+    val repository =
+        repositoryFor(
+            guides =
+                listOf(
+                    guide("city", Coordinates(1.0, 2.0)),
+                    guide("country", Coordinates(3.0, 4.0)),
+                    guide("missing", null),
+                ),
+            resolver =
+                LocationNameResolver { coordinates ->
+                  when (coordinates.latitude) {
+                    1.0 -> LocationName("Paris", "")
+                    3.0 -> LocationName("", "France")
+                    else -> null
+                  }
+                },
+        )
+
+    assertEquals(
+        listOf("Paris", "France", ""),
+        repository.getAvailableMonuments().map { it.location },
+    )
+  }
+
+  @Test
+  fun getSelectedMonumentIdsReadsOnlyStringValues() = runTest {
+    val document = configuredDocument()
+    val snapshot = mockk<DocumentSnapshot>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("first", 42, null, "second")
+
+    assertEquals(
+        listOf("first", "second"),
+        repositoryFor(document = document).getSelectedMonumentIds(),
+    )
+  }
+
+  @Test
+  fun getSelectedMonumentIdsReturnsEmptyWhenFieldIsMissing() = runTest {
+    val document = configuredDocument()
+    val snapshot = mockk<DocumentSnapshot>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns null
+
+    assertEquals(emptyList<String>(), repositoryFor(document = document).getSelectedMonumentIds())
+  }
+
+  @Test
+  fun saveSelectedMonumentIdsWritesOnlyTheShowcaseFieldWithMerge() = runTest {
+    val document = configuredDocument()
+    every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
+    val repository = repositoryFor(document = document)
+    val payload = slot<Map<String, Any>>()
+
+    repository.saveSelectedMonumentIds(listOf("first", "second"))
+
+    verify {
+      document.set(
+          capture(payload),
+          any<SetOptions>(),
+      )
+    }
+    assertEquals(mapOf("showcase" to listOf("first", "second")), payload.captured)
+  }
+
+  @Test
+  fun firestoreOperationsRequireAnAuthenticatedUser() = runTest {
+    val auth = mockk<FirebaseAuth>()
+    every { auth.currentUser } returns null
+    val repository =
+        repositoryFor(
+            document = mockk(),
+            auth = auth,
+        )
+
+    var readFailed = false
+    try {
+      repository.getSelectedMonumentIds()
+    } catch (_: IllegalStateException) {
+      readFailed = true
+    }
+    var writeFailed = false
+    try {
+      repository.saveSelectedMonumentIds(listOf("first"))
+    } catch (_: IllegalStateException) {
+      writeFailed = true
+    }
+    assertTrue(readFailed)
+    assertTrue(writeFailed)
+  }
+
   private class FakeSavedGuideRepository(private val guides: List<Guide>) : SavedGuideRepository {
     override suspend fun addGuide(guide: Guide): Guide = guide
 
@@ -70,5 +176,45 @@ class FirestoreShowcaseRepositoryTest {
     override fun observeSavedGuides(): Flow<List<Guide>> = emptyFlow()
 
     override suspend fun getGuide(guideId: String): Guide? = guides.find { it.id == guideId }
+  }
+
+  private fun guide(id: String, location: Coordinates?): Guide =
+      Guide(
+          id = id,
+          photoBytes = byteArrayOf(),
+          monumentName = id,
+          confidence = 1.0,
+          history = "",
+          facts = emptyList(),
+          culture = "",
+          location = location,
+      )
+
+  private fun repositoryFor(
+      guides: List<Guide> = emptyList(),
+      resolver: LocationNameResolver = LocationNameResolver { null },
+      document: DocumentReference = configuredDocument(),
+      auth: FirebaseAuth = configuredAuth(),
+  ): FirestoreShowcaseRepository {
+    val firestore = mockk<FirebaseFirestore>()
+    val collection = mockk<CollectionReference>()
+    every { firestore.collection("publicProfiles") } returns collection
+    every { collection.document("user-1") } returns document
+    return FirestoreShowcaseRepository(
+        savedGuideRepository = FakeSavedGuideRepository(guides),
+        locationNameResolver = resolver,
+        firestore = firestore,
+        auth = auth,
+    )
+  }
+
+  private fun configuredDocument(): DocumentReference = mockk()
+
+  private fun configuredAuth(): FirebaseAuth {
+    val auth = mockk<FirebaseAuth>()
+    val user = mockk<FirebaseUser>()
+    every { auth.currentUser } returns user
+    every { user.uid } returns "user-1"
+    return auth
   }
 }
