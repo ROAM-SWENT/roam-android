@@ -1130,18 +1130,17 @@ internal fun GuideSharingDialog(
         }
         else -> {
           val friendListState = rememberLazyListState()
-          val friendListNestedScrollConnection =
-              remember {
-                object : NestedScrollConnection {
-                  override fun onPostScroll(
-                      consumed: Offset,
-                      available: Offset,
-                      source: NestedScrollSource,
-                  ): Offset {
-                    return consumeFriendListPostScroll(available)
-                  }
-                }
+          val friendListNestedScrollConnection = remember {
+            object : NestedScrollConnection {
+              override fun onPostScroll(
+                  consumed: Offset,
+                  available: Offset,
+                  source: NestedScrollSource,
+              ): Offset {
+                return consumeFriendListPostScroll(available)
               }
+            }
+          }
           LazyColumn(
               modifier =
                   Modifier.weight(1f, fill = false)
