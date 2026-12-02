@@ -5,8 +5,10 @@ package com.github.roamswent.roam.ui.profile
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,9 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -36,8 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,7 +50,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,10 +72,12 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
-import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.photoButtonContainer
 import com.github.roamswent.roam.ui.theme.screenBackground
+import com.github.roamswent.roam.ui.theme.secondaryText
+import com.github.roamswent.roam.ui.theme.showcaseCountContainer
+import kotlin.math.roundToInt
 
 /** Screen used to choose the monuments displayed on the user's profile. */
 @Composable
@@ -116,6 +123,7 @@ fun EditShowcaseScreen(
               contentDescription = stringResource(R.string.edit_showcase_back),
           )
         }
+        Spacer(Modifier.width(8.dp))
         Text(
             text = stringResource(R.string.edit_showcase_title),
             style = MaterialTheme.typography.headlineSmall,
@@ -135,7 +143,7 @@ fun EditShowcaseScreen(
         )
         Text(
             text = stringResource(R.string.edit_showcase_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
@@ -151,21 +159,24 @@ fun EditShowcaseScreen(
                 monuments = state.monuments,
                 selectedIds = state.selectedMonumentIds,
                 onRemove = viewModel::toggleSelection,
+                onReorder = viewModel::reorderSelectedMonument,
                 previewImageRes = previewImageRes,
             )
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text(
                   text = stringResource(R.string.edit_showcase_choose_collection),
-                  style = MaterialTheme.typography.titleMedium,
+                  style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.Bold,
               )
               Surface(
-                  color = MaterialTheme.guideCalloutContainer,
-                  shape = RoundedCornerShape(8.dp),
+                  color = MaterialTheme.showcaseCountContainer,
+                  shape = RoundedCornerShape(50),
               ) {
                 Text(
                     text =
@@ -175,31 +186,49 @@ fun EditShowcaseScreen(
                         ),
                     color = MaterialTheme.accentIcon,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
               }
             }
-            TextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                placeholder = { Text(stringResource(R.string.edit_showcase_search_collection)) },
-                leadingIcon = {
-                  Icon(
-                      imageVector = Icons.Default.Search,
-                      contentDescription = null,
-                  )
-                },
-                singleLine = true,
+            Surface(
+                modifier =
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp),
+                color = MaterialTheme.cardContainer,
                 shape = RoundedCornerShape(12.dp),
-                colors =
-                    TextFieldDefaults.colors(
-                        unfocusedContainerColor = MaterialTheme.cardContainer,
-                        focusedContainerColor = MaterialTheme.cardContainer,
-                        unfocusedIndicatorColor = MaterialTheme.cardContainer,
-                        focusedIndicatorColor = MaterialTheme.cardContainer,
-                    ),
-            )
+            ) {
+              BasicTextField(
+                  value = searchQuery,
+                  onValueChange = { searchQuery = it },
+                  singleLine = true,
+                  textStyle =
+                      MaterialTheme.typography.bodyMedium.copy(
+                          color = MaterialTheme.colorScheme.onSurface
+                      ),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                  decorationBox = { innerTextField ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Icon(
+                          imageVector = Icons.Default.Search,
+                          contentDescription = null,
+                      )
+                      Box(modifier = Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                          Text(
+                              text = stringResource(R.string.edit_showcase_search_collection),
+                              style = MaterialTheme.typography.bodyMedium,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        innerTextField()
+                      }
+                    }
+                  },
+              )
+            }
             Spacer(Modifier.height(16.dp))
             ShowcaseMonumentList(
                 monuments = filteredMonuments,
@@ -223,7 +252,7 @@ fun EditShowcaseScreen(
                 ),
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 44.dp)
                     .testTag(C.Tag.edit_showcase_save_button),
         ) {
           if (state.isSaving) {
@@ -234,7 +263,7 @@ fun EditShowcaseScreen(
           } else {
             Text(
                 text = stringResource(R.string.edit_showcase_save),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
             )
           }
         }
@@ -258,24 +287,60 @@ private fun SelectedShowcase(
     monuments: List<ShowcaseMonument>,
     selectedIds: List<String>,
     onRemove: (String) -> Unit,
+    onReorder: (Int, Int) -> Unit,
     @DrawableRes previewImageRes: Int?,
 ) {
   val selectedMonuments = selectedIds.mapNotNull { selectedId ->
     monuments.find { it.id == selectedId }
   }
-  Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    selectedMonuments.forEachIndexed { index, monument ->
-      SelectedShowcaseCard(
-          monument = monument,
-          position = index + 1,
-          onRemove = { onRemove(monument.id) },
-          previewImageRes = previewImageRes,
-          modifier = Modifier.weight(1f),
-      )
+  if (selectedMonuments.isEmpty()) return
+
+  Column(modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+      val spacing = 12.dp
+      val cardWidth = (maxWidth - spacing * (selectedMonuments.size - 1)) / selectedMonuments.size
+      val cardStepPx = with(LocalDensity.current) { (cardWidth + spacing).toPx() }
+
+      Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+        selectedMonuments.forEachIndexed { index, monument ->
+          var dragOffset by remember(monument.id) { mutableStateOf(0f) }
+          val dragModifier =
+              Modifier.width(cardWidth)
+                  .graphicsLayer { translationX = dragOffset }
+                  .pointerInput(index, cardStepPx) {
+                    detectDragGestures(
+                        onDrag = { change, dragAmount ->
+                          change.consume()
+                          dragOffset += dragAmount.x
+                        },
+                        onDragEnd = {
+                          val targetIndex =
+                              (index + (dragOffset / cardStepPx).roundToInt()).coerceIn(
+                                  0,
+                                  selectedMonuments.lastIndex,
+                              )
+                          onReorder(index, targetIndex)
+                          dragOffset = 0f
+                        },
+                        onDragCancel = { dragOffset = 0f },
+                    )
+                  }
+          SelectedShowcaseCard(
+              monument = monument,
+              position = index + 1,
+              onRemove = { onRemove(monument.id) },
+              previewImageRes = previewImageRes,
+              modifier = dragModifier,
+          )
+        }
+      }
     }
+    Text(
+        text = stringResource(R.string.edit_showcase_drag_to_reorder),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.secondaryText,
+        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+    )
   }
 }
 
@@ -288,7 +353,7 @@ private fun SelectedShowcaseCard(
     modifier: Modifier = Modifier,
 ) {
   Card(
-      modifier = modifier,
+      modifier = modifier.testTag("${C.Tag.edit_showcase_selected_monument_prefix}${monument.id}"),
       shape = RoundedCornerShape(12.dp),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
       elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -325,7 +390,9 @@ private fun SelectedShowcaseCard(
               text = position.toString(),
               color = MaterialTheme.onAccentContainer,
               style = MaterialTheme.typography.labelLarge,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+              modifier =
+                  Modifier.testTag("${C.Tag.edit_showcase_position_prefix}${monument.id}")
+                      .padding(horizontal = 8.dp, vertical = 5.dp),
           )
         }
       }
@@ -334,7 +401,7 @@ private fun SelectedShowcaseCard(
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Bold,
           maxLines = 2,
-          modifier = Modifier.padding(top = 6.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(top = 6.dp),
       )
     }
   }
@@ -381,19 +448,22 @@ private fun ShowcaseMonumentRow(
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
   ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       MonumentPhoto(
           monument = monument,
           previewImageRes = previewImageRes,
-          modifier = Modifier.size(56.dp),
+          modifier = Modifier.size(48.dp),
       )
-      Column(modifier = Modifier.weight(1f)) {
+      Column(
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          verticalArrangement = Arrangement.SpaceBetween,
+      ) {
         Text(
             text = monument.name,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
         )
         if (monument.location.isNotBlank()) {
@@ -525,11 +595,11 @@ private fun EditShowcaseScreenPreview() {
               object : ShowcaseRepository {
                 private val monuments =
                     listOf(
-                        ShowcaseMonument("1", "Eiffel Tower", "Paris"),
-                        ShowcaseMonument("2", "Colosseum", "Rome"),
-                        ShowcaseMonument("3", "Big Ben", "London"),
-                        ShowcaseMonument("4", "Sagrada Família", "Barcelona"),
-                        ShowcaseMonument("5", "Atomium", "Brussels"),
+                        ShowcaseMonument("1", "Eiffel Tower", "Paris, France"),
+                        ShowcaseMonument("2", "Colosseum", "Rome, Italy"),
+                        ShowcaseMonument("3", "Big Ben", "London, United Kingdom"),
+                        ShowcaseMonument("4", "Sagrada Família", "Barcelona, Spain"),
+                        ShowcaseMonument("5", "Atomium", "Brussels, Belgium"),
                     )
 
                 override suspend fun getAvailableMonuments(): List<ShowcaseMonument> = monuments

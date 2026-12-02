@@ -85,6 +85,24 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     }
   }
 
+  /** Moves a selected monument to a new showcase position. */
+  fun reorderSelectedMonument(fromIndex: Int, toIndex: Int) {
+    _uiState.update { state ->
+      if (
+          fromIndex !in state.selectedMonumentIds.indices ||
+              toIndex !in state.selectedMonumentIds.indices ||
+              fromIndex == toIndex
+      ) {
+        state
+      } else {
+        val reorderedIds = state.selectedMonumentIds.toMutableList()
+        val movedId = reorderedIds.removeAt(fromIndex)
+        reorderedIds.add(toIndex, movedId)
+        state.copy(selectedMonumentIds = reorderedIds, saveCompleted = false)
+      }
+    }
+  }
+
   /** Persists the current selection. */
   fun save() {
     val selectedIds = _uiState.value.selectedMonumentIds

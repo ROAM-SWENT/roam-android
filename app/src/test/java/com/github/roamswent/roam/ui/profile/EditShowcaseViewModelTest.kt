@@ -67,6 +67,26 @@ class EditShowcaseViewModelTest {
   }
 
   @Test
+  fun reorderSelectedMonument_updatesSelectionOrder() = runTest {
+    val repository =
+        FakeShowcaseRepository(
+            monuments = monuments(3),
+            selectedIds = setOf("m1", "m2", "m3"),
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    advanceUntilIdle()
+
+    viewModel.reorderSelectedMonument(fromIndex = 2, toIndex = 0)
+
+    assertEquals(listOf("m3", "m1", "m2"), viewModel.uiState.value.selectedMonumentIds)
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(listOf("m3", "m1", "m2"), repository.savedIds)
+  }
+
+  @Test
   fun save_persistsSelectionAndSignalsCompletion() = runTest {
     val repository = FakeShowcaseRepository(monuments = monuments(1))
     val viewModel = EditShowcaseViewModel(repository)
