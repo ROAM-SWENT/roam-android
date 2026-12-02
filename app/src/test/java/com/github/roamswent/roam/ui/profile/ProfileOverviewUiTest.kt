@@ -4,6 +4,9 @@ package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -254,12 +257,129 @@ class ProfileOverviewUiTest {
     assertTile(C.Tag.profile_stat_monuments, "2", "Monuments scanned")
   }
 
+  @Test
+  fun settingsScreen_offlineOverviewSkipsEvaluateAndShowsOfflineNotice() {
+    val evaluator = FakeEvaluator(sampleProgress(citiesCount = 1))
+    val overviewViewModel =
+        ProfileOverviewViewModel(
+            achievementEvaluator = evaluator,
+            savedGuideRepository = FakeSavedGuideRepo { emptyList() },
+            friendRepository = FakeFriendRepo(emptyList()),
+            wishlistRepository = FakeWishlistRepo(),
+        )
+
+    renderSettingsScreenWithOverview(
+        overviewViewModel = overviewViewModel,
+        isOnlineProvider = { false },
+    )
+
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      overviewViewModel.uiState.value.hasLoaded && !overviewViewModel.uiState.value.isLoading
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, evaluator.evaluateAndUnlockCalls)
+    assertEquals(1, evaluator.getProgressCalls)
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_offline_notice).assertIsDisplayed()
+  }
+
+  @Test
+  fun settingsScreen_connectivityRecoveryRefreshesOverviewAndClearsOfflineNotice() {
+    val evaluator = FakeEvaluator(sampleProgress(citiesCount = 2))
+    val overviewViewModel =
+        ProfileOverviewViewModel(
+            achievementEvaluator = evaluator,
+            savedGuideRepository = FakeSavedGuideRepo { emptyList() },
+            friendRepository = FakeFriendRepo(emptyList()),
+            wishlistRepository = FakeWishlistRepo(),
+        )
+    var isOnline by mutableStateOf(false)
+
+    renderSettingsScreenWithOverview(
+        overviewViewModel = overviewViewModel,
+        isOnlineProvider = { isOnline },
+    )
+
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      overviewViewModel.uiState.value.hasLoaded && !overviewViewModel.uiState.value.isLoading
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, evaluator.evaluateAndUnlockCalls)
+    assertEquals(1, evaluator.getProgressCalls)
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_offline_notice).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { isOnline = true }
+    composeTestRule.waitForIdle()
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      evaluator.evaluateAndUnlockCalls >= 1 && !overviewViewModel.uiState.value.isOffline
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, evaluator.evaluateAndUnlockCalls)
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_offline_notice).assertCountEquals(0)
+  }
+
+  @Test
+  fun settingsScreen_retryPreservesOfflineConnectivityState() {
+    var attempts = 0
+    val savedGuideRepo = FakeSavedGuideRepo {
+      attempts++
+      if (attempts == 1) {
+        throw IllegalStateException("offline load failure")
+      }
+      emptyList()
+    }
+    val evaluator = FakeEvaluator(sampleProgress(citiesCount = 1))
+    val overviewViewModel =
+        ProfileOverviewViewModel(
+            achievementEvaluator = evaluator,
+            savedGuideRepository = savedGuideRepo,
+            friendRepository = FakeFriendRepo(emptyList()),
+            wishlistRepository = FakeWishlistRepo(),
+        )
+
+    renderSettingsScreenWithOverview(
+        overviewViewModel = overviewViewModel,
+        isOnlineProvider = { false },
+    )
+
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      overviewViewModel.uiState.value.hasError && !overviewViewModel.uiState.value.isLoading
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_error).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_retry).performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      overviewViewModel.uiState.value.hasLoaded && !overviewViewModel.uiState.value.isLoading
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals(2, attempts)
+    assertEquals(0, evaluator.evaluateAndUnlockCalls)
+    assertEquals(1, evaluator.getProgressCalls)
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_offline_notice).assertIsDisplayed()
+  }
+
   private class FakeEvaluator(private val progress: List<AchievementProgress>) :
       AchievementEvaluator {
-    override suspend fun getProgress(): List<AchievementProgress> = progress
+    var getProgressCalls = 0
+      private set
 
-    override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
-        AchievementEvaluationResult(emptyList(), progress)
+    var evaluateAndUnlockCalls = 0
+      private set
+
+    override suspend fun getProgress(): List<AchievementProgress> {
+      getProgressCalls++
+      return progress
+    }
+
+    override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
+      evaluateAndUnlockCalls++
+      return AchievementEvaluationResult(emptyList(), progress)
+    }
   }
 
   private class FakeSavedGuideRepo(private val loader: () -> List<Guide>) : SavedGuideRepository {
@@ -353,6 +473,7 @@ class ProfileOverviewUiTest {
 
   private fun renderSettingsScreenWithOverview(
       overviewViewModel: ProfileOverviewViewModel,
+      isOnlineProvider: () -> Boolean = { true },
   ) {
     val settingsViewModel = mock<SettingsViewModel>()
     whenever(settingsViewModel.uiState)
@@ -385,6 +506,7 @@ class ProfileOverviewUiTest {
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
             profileOverviewViewModel = overviewViewModel,
+            isOnline = isOnlineProvider(),
         )
       }
     }
