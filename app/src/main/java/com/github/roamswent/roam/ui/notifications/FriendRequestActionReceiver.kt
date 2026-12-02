@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.notifications
@@ -8,16 +9,46 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
+import com.github.roamswent.roam.model.friend.FriendRepository
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 /** Applies Accept or Decline from an Android notification action. */
-class FriendRequestActionReceiver : BroadcastReceiver() {
+class FriendRequestActionReceiver
+internal constructor(
+    private val friendRepositoryFactory: () -> FriendRepository = { FirestoreFriendRepository() },
+    private val achievementEvaluatorFactory: () -> AchievementEvaluator = {
+      DefaultAchievementEvaluatorProvider().evaluator()
+    },
+    private val pendingEvaluationStoreFactory: (Context) -> PendingAchievementEvaluationStore = {
+      SharedPreferencesPendingAchievementEvaluationStore(it)
+    },
+    private val achievementEvaluationTimeoutMillis: Long = ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS,
+) : BroadcastReceiver() {
+  /**
+   * Default constructor required by the Android framework for [BroadcastReceiver] instantiation.
+   */
+  constructor() :
+      this(
+          friendRepositoryFactory = { FirestoreFriendRepository() },
+          achievementEvaluatorFactory = { DefaultAchievementEvaluatorProvider().evaluator() },
+          pendingEvaluationStoreFactory = {
+            SharedPreferencesPendingAchievementEvaluationStore(it)
+          },
+          achievementEvaluationTimeoutMillis = ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS,
+      )
+
   /**
    * Completes the authenticated repository operation off the main thread.
    *
@@ -48,9 +79,30 @@ class FriendRequestActionReceiver : BroadcastReceiver() {
     val pendingResult = goAsync()
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        val repository = FirestoreFriendRepository()
+        val repository = friendRepositoryFactory()
         when (action) {
-          FriendRequestAction.ACCEPT -> repository.acceptFriendRequest(requestId)
+          FriendRequestAction.ACCEPT -> {
+            repository.acceptFriendRequest(requestId)
+            val pendingStore = pendingEvaluationStoreFactory(context)
+            try {
+              withTimeout(achievementEvaluationTimeoutMillis) {
+                achievementEvaluatorFactory().evaluateAndUnlock()
+              }
+              pendingStore.clearPending()
+            } catch (exception: TimeoutCancellationException) {
+              pendingStore.markPending()
+              Log.w(
+                  TAG,
+                  "Achievement evaluation timed out after accepting friend request.",
+                  exception,
+              )
+            } catch (exception: CancellationException) {
+              throw exception
+            } catch (exception: Exception) {
+              pendingStore.markPending()
+              Log.w(TAG, "Achievement evaluation failed after accepting friend request.", exception)
+            }
+          }
           FriendRequestAction.DECLINE -> repository.rejectFriendRequest(requestId)
         }
         FriendRequestNotifications.cancel(context, requestId)
@@ -67,5 +119,6 @@ class FriendRequestActionReceiver : BroadcastReceiver() {
 
   private companion object {
     const val TAG = "FriendRequestAction"
+    const val ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS = 5_000L
   }
 }

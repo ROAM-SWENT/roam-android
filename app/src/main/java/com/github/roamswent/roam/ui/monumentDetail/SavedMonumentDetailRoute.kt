@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
 import androidx.annotation.StringRes
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.DefaultMonumentSharingProvider
@@ -68,8 +71,18 @@ fun SavedMonumentDetailRoute(
       remember(monumentSharingProvider) {
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
+  val resolvedAchievementEvaluator =
+      remember(repository, resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(
+                savedGuideRepository = repository,
+                friendRepository = resolvedFriendRepository,
+            )
+            .asLazyEvaluator()
+      }
   val viewModel: SavedGuidesViewModel = viewModel {
-    SavedGuidesViewModel(repository, sharingRepository).also { it.loadGuide(guideId) }
+    SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator).also {
+      it.loadGuide(guideId)
+    }
   }
   val sharingViewModel: CollectionSharingViewModel = viewModel {
     CollectionSharingViewModel(resolvedFriendRepository, resolvedProfileRepository)

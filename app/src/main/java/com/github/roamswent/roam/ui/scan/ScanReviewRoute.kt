@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.ui.scan
 
@@ -16,6 +17,8 @@ import androidx.navigation.NavHostController
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
 import com.github.roamswent.roam.model.ai.FirebaseGeminiClient
 import com.github.roamswent.roam.model.ai.GeminiImageScreen
@@ -118,6 +121,16 @@ fun ScanReviewRoute(
               }
             }
       }
+  val resolvedFriendRepository =
+      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
+  val achievementEvaluator =
+      remember(savedGuideRepository, resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = resolvedFriendRepository,
+            )
+            .asLazyEvaluator()
+      }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {
         LoadingViewModel(
@@ -130,10 +143,9 @@ fun ScanReviewRoute(
             leaderboardRepository,
             sharingRepository =
                 (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository(),
+            achievementEvaluator = achievementEvaluator,
         )
       }
-  val resolvedFriendRepository =
-      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
   val resolvedProfileRepository =
       remember(publicProfileRepository) {
         publicProfileRepository ?: FirestorePublicProfileRepository()
