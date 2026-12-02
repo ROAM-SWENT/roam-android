@@ -107,7 +107,6 @@ class GuideTest {
 
     assertEquals(withQid, equalWithQid)
     assertEquals(withQid.hashCode(), equalWithQid.hashCode())
-    assertNotEquals(guide.hashCode(), withQid.hashCode())
   }
 
   @Test

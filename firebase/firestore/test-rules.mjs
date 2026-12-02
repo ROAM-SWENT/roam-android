@@ -797,6 +797,16 @@ await expectAllowed(
     savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: "Q10285" }),
   ]),
 );
+const updatedQidGuide = await expectAllowed(
+  "owner can read guide after wikidataId update",
+  await firestoreRequest(`users/${guideOwner.uid}/savedGuides/guide-no-qid`, guideOwner.token),
+);
+if (updatedQidGuide.fields?.wikidataId?.stringValue !== "Q10285") {
+  throw new Error(
+    `Updated guide wikidataId was ${JSON.stringify(updatedQidGuide.fields?.wikidataId)}`,
+  );
+}
+console.log("PASS updated guide stores wikidataId Q10285");
 await expectDenied(
   "owner cannot update wikidataId to an invalid QID",
   await commit(guideOwner.token, [
