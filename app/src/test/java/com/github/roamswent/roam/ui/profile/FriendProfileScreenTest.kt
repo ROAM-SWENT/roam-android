@@ -96,7 +96,13 @@ class FriendProfileScreenTest {
 
   @Test
   fun showsShowcaseItemsAndReportsActions() {
-    val item = FriendShowcaseItem("eiffel", "Eiffel Tower", "Paris, France")
+    val item =
+        FriendShowcaseItem(
+            "eiffel",
+            "Eiffel Tower",
+            "Paris, France",
+            photoReference = "https://example.com/eiffel.jpg",
+        )
     var readItem: FriendShowcaseItem? = null
     var wishlistedItem: FriendShowcaseItem? = null
     composeTestRule.setContent {
@@ -115,6 +121,7 @@ class FriendProfileScreenTest {
         .onNodeWithTag(C.Tag.friend_profile_showcase_title)
         .assertTextEquals("Monument showcase")
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_photo).assertIsDisplayed()
     composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
     composeTestRule.onNodeWithText("Paris, France").assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
@@ -122,5 +129,14 @@ class FriendProfileScreenTest {
 
     assertEquals(item, readItem)
     assertEquals(item, wishlistedItem)
+  }
+
+  @Test
+  fun rendersPopulatedPreview() {
+    composeTestRule.setContent { FriendProfileScreenPreview() }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_screen).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Alice's profile").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Monument showcase").assertIsDisplayed()
   }
 }
