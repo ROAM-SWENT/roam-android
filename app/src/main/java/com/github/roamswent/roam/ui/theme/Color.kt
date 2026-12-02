@@ -44,6 +44,7 @@ val MonumentShareUnavailableTitle = Color(0xFF2D2422)
 val MonumentShareUnavailableText = Color(0xFF6B625F)
 val SignOutContainer = Color(0xFFFFF1F0)
 val SignOutContent = Color(0xFFDB4038)
+val ShowcaseCountContainerLight = Color(0xFFCADFCC)
 /** Light-only colors of the offline Explore base map; use the theme-aware ones below. */
 val OfflineMapWaterLight = Color(0xFFCFE3E6)
 val OfflineMapLandLight = Color(0xFFF7F8F6)
@@ -184,6 +185,10 @@ val MaterialTheme.destructiveContainer: Color
 /** Content of a destructive action button. */
 val MaterialTheme.destructiveContent: Color
   @Composable get() = if (isDark) colorScheme.error else SignOutContent
+
+/** Light-green pill behind the showcase selection count. */
+val MaterialTheme.showcaseCountContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else ShowcaseCountContainerLight
 
 /** Track container behind the Profile screen's pill-inside-pill tab switcher. */
 val MaterialTheme.profileTabTrackContainer: Color
