@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -222,5 +223,11 @@ object C {
     const val friends_leaderboard_empty = "friends_leaderboard_empty"
     const val friends_leaderboard_add_friends = "friends_leaderboard_add_friends"
     const val friends_leaderboard_error = "friends_leaderboard_error"
+    const val profile_title = "profile_title"
+    const val profile_tab_overview = "profile_tab_overview"
+    const val profile_tab_settings = "profile_tab_settings"
+    const val profile_overview_container = "profile_overview_container"
+    const val profile_overview_header_card = "profile_overview_header_card"
+    const val profile_settings_container = "profile_settings_container"
   }
 }

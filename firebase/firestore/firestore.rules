@@ -452,5 +452,39 @@ service cloud.firestore {
         && validWishlistItem(request.resource.data, monumentKey);
       allow delete: if request.auth != null && request.auth.uid == ownerUid;
     }
+
+    function validAchievementId(achievementId) {
+      return achievementId is string
+        && achievementId in [
+          'first_discovery',
+          'monuments_5',
+          'monuments_10',
+          'cities_3',
+          'first_share',
+          'shares_5',
+          'first_friend',
+          'friends_5'
+        ];
+    }
+
+    function validAchievementUnlock(data, achievementId) {
+      return validAchievementId(achievementId)
+        && data.keys().hasAll(['id', 'unlockedAt'])
+        && data.keys().hasOnly(['id', 'unlockedAt'])
+        && data.id == achievementId
+        && data.unlockedAt == request.time;
+    }
+
+    match /users/{ownerUid}/achievements/{achievementId} {
+      allow get, list: if request.auth != null
+        && (request.auth.uid == ownerUid
+          || (isAcceptedBidirectionalFriend(ownerUid, request.auth.uid)
+            && !isBlockedBy(ownerUid, request.auth.uid))
+          || isUnidirectionalFollower(ownerUid, request.auth.uid));
+      allow create: if request.auth != null
+        && request.auth.uid == ownerUid
+        && validAchievementUnlock(request.resource.data, achievementId);
+      allow update, delete: if false;
+    }
   }
 }

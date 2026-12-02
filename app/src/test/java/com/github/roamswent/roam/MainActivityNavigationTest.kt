@@ -273,7 +273,7 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     navigateToSettings(checkNotNull(navController[0]))
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
     composeTestRule.runOnIdle {
       assertTrue(
           notificationEvents.tryEmit(
@@ -295,7 +295,7 @@ class MainActivityNavigationTest {
         backStackRoutes(checkNotNull(navController[0])),
     )
     composeTestRule.runOnIdle { navController[0]?.popBackStack() }
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
   }
 
   @Test
@@ -338,7 +338,7 @@ class MainActivityNavigationTest {
       navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
     }
     composeTestRule.runOnIdle { navController[0]?.popBackStack() }
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
   }
 
   @Test
@@ -701,6 +701,9 @@ class MainActivityNavigationTest {
     showAuthenticatedHome(onNavControllerReady = { navController = it })
 
     navigateToSettings(navController)
+    waitAndAssertDisplayed(C.Tag.profile_tab_settings)
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
+    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
     composeTestRule.onNodeWithTag(C.Tag.settings_manage_permissions_button).performClick()
 
     val intent = shadowOf(composeTestRule.activity).nextStartedActivity
@@ -1221,7 +1224,7 @@ class MainActivityNavigationTest {
 
     navigateToSettings(navController)
     assertDockSlotsEnabledOn(
-        C.Tag.settings_manage_permissions_button,
+        C.Tag.profile_overview_container,
         C.Tag.dock_tab_home,
         C.Tag.dock_tab_explore,
         C.Tag.dock_tab_collection,
@@ -1287,7 +1290,7 @@ class MainActivityNavigationTest {
     waitForGone(C.Tag.offline_action_dialog)
 
     composeTestRule.onNodeWithTag(C.Tag.home_profile_button).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
     composeTestRule.onAllNodesWithTag(C.Tag.offline_action_dialog).assertCountEquals(0)
     composeTestRule.runOnIdle {
       assertEquals(Routes.Settings, navController.currentDestination?.route)
@@ -1320,7 +1323,7 @@ class MainActivityNavigationTest {
           else C.Tag.home_profile_button
       composeTestRule.onNodeWithTag(profileTag).performClick()
 
-      waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+      waitAndAssertDisplayed(C.Tag.profile_overview_container)
       composeTestRule.runOnIdle {
         assertEquals(Routes.Settings, navController.currentDestination?.route)
       }
@@ -1338,7 +1341,7 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_collection).performClick()
     waitAndAssertDisplayed(C.Tag.collection_screen)
     composeTestRule.onNodeWithTag(C.Tag.collection_profile_button).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
 
     composeTestRule.runOnIdle { navController.popBackStack() }
     waitAndAssertDisplayed(C.Tag.collection_screen)
@@ -1353,9 +1356,50 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
     waitAndAssertDisplayed(C.Tag.explore_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.explore_profile_button).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
 
     composeTestRule.runOnIdle { navController.popBackStack() }
+    waitAndAssertDisplayed(C.Tag.explore_screen_container)
+    assertEquals(Routes.Explore, navController.currentDestination?.route)
+  }
+
+  @Test
+  fun switchingProfileTabsDoesNotAddBackStackEntry() {
+    val navController = showAuthenticatedHomeWithNavController()
+
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
+    waitAndAssertDisplayed(C.Tag.explore_screen_container)
+
+    composeTestRule.onNodeWithTag(C.Tag.explore_profile_button).performClick()
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
+    assertEquals(
+        listOf(Routes.Home, Routes.Explore, Routes.Settings),
+        backStackRoutes(navController),
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
+    waitAndAssertDisplayed(C.Tag.profile_settings_container)
+    assertEquals(
+        listOf(Routes.Home, Routes.Explore, Routes.Settings),
+        backStackRoutes(navController),
+    )
+
+    composeTestRule.runOnUiThread {
+      composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+    }
+    waitAndAssertDisplayed(C.Tag.explore_screen_container)
+    assertEquals(Routes.Explore, navController.currentDestination?.route)
+
+    composeTestRule.onNodeWithTag(C.Tag.explore_profile_button).performClick()
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
+    waitAndAssertDisplayed(C.Tag.profile_settings_container)
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).performClick()
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
+
+    composeTestRule.runOnUiThread {
+      composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+    }
     waitAndAssertDisplayed(C.Tag.explore_screen_container)
     assertEquals(Routes.Explore, navController.currentDestination?.route)
   }
@@ -1446,7 +1490,7 @@ class MainActivityNavigationTest {
         restoreState = true
       }
     }
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
     val userASettingsEntryId = composeTestRule.runOnIdle {
       requireNotNull(navController.currentBackStackEntry).id
     }
@@ -1479,7 +1523,7 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.home_profile_button).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
     val userBSettingsEntryId = composeTestRule.runOnIdle {
       requireNotNull(navController.currentBackStackEntry).id
     }
@@ -1841,7 +1885,7 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.collection_screen)
 
     composeTestRule.onNodeWithTag(C.Tag.collection_profile_button).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
 
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
     waitAndAssertDisplayed(C.Tag.friends_screen_container)
@@ -1859,7 +1903,7 @@ class MainActivityNavigationTest {
         backStackRoutes(navController),
     )
 
-    waitForGone(C.Tag.settings_manage_permissions_button)
+    waitForGone(C.Tag.profile_overview_container)
   }
 
   @Test
@@ -1898,7 +1942,7 @@ class MainActivityNavigationTest {
 
     composeTestRule.onNodeWithTag(C.Tag.home_profile_button).performClick()
 
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
 
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
 
@@ -1922,7 +1966,7 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(screenTag)
 
     composeTestRule.onNodeWithTag(profileTag).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
+    waitAndAssertDisplayed(C.Tag.profile_overview_container)
 
     assertEquals(
         listOf(Routes.Home, route, Routes.Settings),
@@ -1937,7 +1981,7 @@ class MainActivityNavigationTest {
         backStackRoutes(navController),
     )
 
-    waitForGone(C.Tag.settings_manage_permissions_button)
+    waitForGone(C.Tag.profile_overview_container)
   }
 
   @Test
