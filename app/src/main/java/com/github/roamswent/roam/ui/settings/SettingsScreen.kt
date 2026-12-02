@@ -78,15 +78,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
+import com.github.roamswent.roam.model.follow.FirestoreFollowRepository
+import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
+import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestCategories
+import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -94,8 +102,12 @@ import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
+import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.profile.ProfileTabSelector
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
@@ -106,6 +118,7 @@ import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.destructiveContainer
 import com.github.roamswent.roam.ui.theme.destructiveContent
 import com.github.roamswent.roam.ui.theme.isDark
+import com.google.firebase.FirebaseApp
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,6 +152,8 @@ fun SettingsScreen(
     themeMode: ThemeMode = ThemeMode.AUTO,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     initialTab: ProfileTab = ProfileTab.Overview,
+    profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    onSeeAllAchievementsClick: () -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -158,7 +173,36 @@ fun SettingsScreen(
                         ?: FirestoreNotificationInstallationRepository(),
             )
           }
+  val resolvedOverviewViewModel =
+      profileOverviewViewModel
+          ?: if (FirebaseApp.getApps(context).isNotEmpty()) {
+            viewModel {
+              val savedGuideRepository = FirestoreSavedGuideRepository()
+              val friendRepository = FirestoreFriendRepository()
+              ProfileOverviewViewModel(
+                  achievementEvaluator =
+                      DefaultAchievementEvaluatorProvider(
+                              savedGuideRepository = savedGuideRepository,
+                              friendRepository = friendRepository,
+                              cityResolver =
+                                  LocationNameCityResolver(
+                                      AndroidLocationNameResolver(context.applicationContext)
+                                  ),
+                          )
+                          .asLazyEvaluator(),
+                  savedGuideRepository = savedGuideRepository,
+                  friendRepository = friendRepository,
+                  wishlistRepository = FirestoreWishlistRepository(),
+                  followRepository = FirestoreFollowRepository(),
+                  publicProfileRepository =
+                      publicProfileRepository ?: FirestorePublicProfileRepository(),
+              )
+            }
+          } else {
+            null
+          }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
+  val overviewUiState = resolvedOverviewViewModel?.uiState?.collectAsState()?.value
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
@@ -268,6 +312,10 @@ fun SettingsScreen(
         onAddInterest = resolvedSettingsViewModel::addInterest,
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
         initialTab = initialTab,
+        overviewUiState = overviewUiState,
+        onLoadOverview = { resolvedOverviewViewModel?.load() },
+        onRetryOverview = { resolvedOverviewViewModel?.refresh() },
+        onSeeAllAchievementsClick = onSeeAllAchievementsClick,
     )
   }
 }
@@ -290,9 +338,19 @@ private fun SettingsContent(
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialTab: ProfileTab,
+    overviewUiState: ProfileOverviewUiState?,
+    onLoadOverview: () -> Unit,
+    onRetryOverview: () -> Unit,
+    onSeeAllAchievementsClick: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+
+  LaunchedEffect(selectedTab) {
+    if (selectedTab == ProfileTab.Overview && overviewUiState?.hasLoaded == false) {
+      onLoadOverview()
+    }
+  }
 
   Box(
       modifier =
@@ -329,7 +387,23 @@ private fun SettingsContent(
                         email = profile.email,
                         provider = profile.provider,
                         avatarBytes = profile.avatarBytes,
+                    ),
+                statsSection = {
+                  overviewUiState?.let { state ->
+                    ProfileOverviewStatsSection(
+                        uiState = state,
+                        onRetry = onRetryOverview,
                     )
+                  }
+                },
+                achievementsSection = {
+                  overviewUiState?.let { state ->
+                    ProfileOverviewAchievementsSection(
+                        uiState = state,
+                        onSeeAllClick = onSeeAllAchievementsClick,
+                    )
+                  }
+                },
             )
         ProfileTab.Settings ->
             Column(
