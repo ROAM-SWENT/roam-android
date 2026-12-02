@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
@@ -827,6 +828,21 @@ class CollectionScreenTest {
         consumeFriendListPostScroll(
             available = upward,
         ),
+    )
+  }
+
+  @Test
+  fun friendListNestedScrollConnectionConsumesPostScrollAvailable() {
+    val available = Offset(x = 3f, y = 12f)
+
+    assertEquals(
+        Offset(x = 0f, y = 12f),
+        friendListNestedScrollConnection()
+            .onPostScroll(
+                consumed = Offset.Zero,
+                available = available,
+                source = NestedScrollSource.UserInput,
+            ),
     )
   }
 
