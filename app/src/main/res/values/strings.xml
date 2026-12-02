@@ -22,7 +22,7 @@
     <string name="sign_up_title">Create your account</string>
     <string name="sign_up_password_confirmation_label">Confirm password</string>
     <string name="sign_up_submit">Create account</string>
-    <string name="sign_up_back">Back to sign in</string>
+    <string name="auth_back_to_sign_in">Back to sign in</string>
     <string name="email_verification_title">Verify your email</string>
     <string name="email_verification_message">We sent a verification link to your email. Verify it before continuing.</string>
     <string name="email_verification_resend">Resend email</string>

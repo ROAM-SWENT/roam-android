@@ -22,7 +22,7 @@
     <string name="sign_up_title">Créez votre compte</string>
     <string name="sign_up_password_confirmation_label">Confirmer le mot de passe</string>
     <string name="sign_up_submit">Créer un compte</string>
-    <string name="sign_up_back">Retour à la connexion</string>
+    <string name="auth_back_to_sign_in">Retour à la connexion</string>
     <string name="email_verification_title">Vérifiez votre adresse e-mail</string>
     <string name="email_verification_message">Nous avons envoyé un lien de vérification à votre adresse e-mail. Vérifiez-la avant de continuer.</string>
     <string name="email_verification_resend">Renvoyer l’e-mail</string>
