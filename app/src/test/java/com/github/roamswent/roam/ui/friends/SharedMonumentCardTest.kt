@@ -71,20 +71,27 @@ class SharedMonumentCardTest {
 
   @Test
   fun sortedByMostRecentShareOrdersNewestFirst() {
-    fun card(id: String, at: Long) =
-        SharedMonumentCardState(id, "Ada", null, at, "Panthéon", "Paris", "France")
+    fun card(id: String, at: Long?) =
+        SharedMonumentCardState(
+            ownerUid = "friend",
+            guideId = id,
+            friendName = "Ada",
+            sharedAtMillis = at,
+            monumentName = "Panthéon",
+        )
 
     val sorted =
-        (listOf(card("old", 1), card("new", 3), card("mid", 2)) +
-                card("legacy", 0).copy(sharedAtMillis = null))
+        listOf(card("old", 1), card("undated", null), card("new", 3), card("mid", 2))
             .sortedByMostRecentShare()
 
-    assertEquals(listOf("new", "mid", "old", "legacy"), sorted.map { it.id })
+    assertEquals(listOf("new", "mid", "old", "undated"), sorted.map { it.guideId })
+    assertEquals("friend/new", sorted.first().id)
   }
 
   private val card =
       SharedMonumentCardState(
-          id = "1",
+          ownerUid = "friend",
+          guideId = "1",
           friendName = "Ada Lovelace",
           sharedAtMillis = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2),
           monumentName = "Panthéon",
@@ -253,6 +260,44 @@ class SharedMonumentCardTest {
   }
 
   @Test
+  fun showsOnlyTheKnownPartOfThePlace() {
+    show(card.copy(city = null, country = "France"))
+    composeTestRule.onNodeWithText("France").assertIsDisplayed()
+  }
+
+  @Test
+  fun hidesPlaceAndDateWhenUnknown() {
+    show(card.copy(city = null, country = null, sharedAtMillis = null))
+
+    composeTestRule.onNodeWithText("shared").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Paris, France").assertDoesNotExist()
+  }
+
+  @Test
+  fun missingFriendNameUsesLocalizedEnglishFallback() {
+    show(card.copy(friendName = null))
+    composeTestRule.onNodeWithText("Friend").assertIsDisplayed()
+    composeTestRule.onNodeWithText("friend").assertDoesNotExist()
+  }
+
+  @Test
+  fun missingFriendNameUsesLocalizedFrenchFallback() {
+    composeTestRule.setContent {
+      val context = LocalContext.current
+      val configuration = android.content.res.Configuration(LocalConfiguration.current)
+      configuration.setLocale(Locale.FRENCH)
+      CompositionLocalProvider(
+          LocalContext provides context.createConfigurationContext(configuration),
+          LocalConfiguration provides configuration,
+      ) {
+        SampleAppTheme { SharedMonumentCard(card.copy(friendName = null), {}, {}) }
+      }
+    }
+    composeTestRule.onNodeWithText("Ami").assertIsDisplayed()
+    composeTestRule.onNodeWithText("friend").assertDoesNotExist()
+  }
+
+  @Test
   fun previewsRenderEveryAge() {
     composeTestRule.setContent { SharedMonumentCardsLightPreview() }
     composeTestRule.onNodeWithText("Ada Lovelace").assertIsDisplayed()
@@ -273,7 +318,7 @@ class SharedMonumentCardTest {
           ages.forEach { days ->
             SharedMonumentCard(
                 card.copy(
-                    id = "$days",
+                    guideId = "$days",
                     friendName = "F$days",
                     sharedAtMillis = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days),
                 ),

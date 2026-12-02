@@ -1,5 +1,5 @@
-// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.model.wishlist
 
@@ -64,8 +64,8 @@ object WishlistMonumentKey {
   }
 
   /**
-   * Identifies an individual shared guide independently of its monument's coordinates, allowing
-   * guides from different owners to coexist in a wishlist.
+   * Identifies one shared guide independently of its monument's coordinates. Unlike Explore's
+   * coordinate keys, these keys distinguish nearby guides and different owners.
    */
   fun forSharedGuide(sourceOwnerUid: String, sourceGuideId: String): String {
     require(SEGMENT_REGEX.matches(sourceOwnerUid)) {

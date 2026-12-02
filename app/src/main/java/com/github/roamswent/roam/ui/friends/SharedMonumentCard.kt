@@ -61,24 +61,35 @@ import java.util.concurrent.TimeUnit
 /**
  * A monument a friend shared with the user.
  *
- * @property id Stable identifier, meant to be the key of the item in a list.
- * @property sharedAtMillis When the friend shared it, or null for a legacy share without a date.
+ * @property ownerUid The friend who shared the monument.
+ * @property guideId The shared guide, which the "Read the guide" link opens.
+ * @property sharedAtMillis When the friend shared it, or null when unknown. Orders a list of cards
+ *   from newest to oldest (see [sortedByMostRecentShare]).
+ * @property city Where the monument is, or null while unknown.
+ * @property country Where the monument is, or null while unknown.
+ * @property photoBytes Encoded photo of the monument, or null to show a placeholder.
  */
 data class SharedMonumentCardState(
-    val id: String,
-    val friendName: String,
+    val ownerUid: String,
+    val guideId: String,
+    val friendName: String?,
     val friendAvatarBytes: ByteArray? = null,
-    val sharedAtMillis: Long?,
+    val sharedAtMillis: Long? = null,
     val monumentName: String,
-    val city: String,
-    val country: String,
-    val photoBytes: ByteArray = ByteArray(0),
+    val city: String? = null,
+    val country: String? = null,
+    val photoBytes: ByteArray? = null,
     val isWishlisted: Boolean = false,
-)
+) {
+  /** Unique across friends, meant to be the key of the card in a list. */
+  val id: String
+    get() = "$ownerUid/$guideId"
+}
 
+/** Orders cards from the most recent share to the oldest; cards without a date come last. */
 fun List<SharedMonumentCardState>.sortedByMostRecentShare(): List<SharedMonumentCardState> =
     sortedByDescending {
-      it.sharedAtMillis
+      it.sharedAtMillis ?: Long.MIN_VALUE
     }
 
 /** A duration since a share, rounded down to its largest unit. */
@@ -139,17 +150,20 @@ fun SharedMonumentCard(
 
 @Composable
 private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> Unit) {
+  val friendName =
+      state.friendName?.takeIf(String::isNotBlank)
+          ?: stringResource(R.string.friends_shared_monument_unknown_friend)
   val sharedAgo =
       remember(state.sharedAtMillis) { state.sharedAtMillis?.let { shareAge(it, now()).format() } }
   Row(verticalAlignment = Alignment.CenterVertically) {
     ProfilePicture(
-        name = state.friendName,
+        name = friendName,
         avatarBytes = state.friendAvatarBytes,
         modifier = Modifier.size(40.dp),
     )
     Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
       Text(
-          text = state.friendName,
+          text = friendName,
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.Bold,
           color = textPrimaryColor(),
@@ -158,7 +172,7 @@ private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> 
       )
       Text(
           text =
-              if (sharedAgo == null) stringResource(R.string.friends_shared_monument_shared_undated)
+              if (sharedAgo == null) stringResource(R.string.friends_shared_monument_shared_unknown)
               else stringResource(R.string.friends_shared_monument_shared, sharedAgo),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.secondaryText,
@@ -182,7 +196,7 @@ private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> 
 }
 
 @Composable
-private fun MonumentPhoto(photoBytes: ByteArray, monumentName: String) {
+private fun MonumentPhoto(photoBytes: ByteArray?, monumentName: String) {
   Box(
       contentAlignment = Alignment.Center,
       modifier =
@@ -201,7 +215,7 @@ private fun MonumentPhoto(photoBytes: ByteArray, monumentName: String) {
             else CollectionPlaceholderIcon,
         modifier = Modifier.size(40.dp),
     )
-    if (photoBytes.isNotEmpty()) {
+    if (photoBytes != null && photoBytes.isNotEmpty()) {
       AsyncImage(
           model = ImageRequest.Builder(LocalContext.current).data(photoBytes).build(),
           contentDescription =
@@ -224,8 +238,8 @@ private fun RowScope.MonumentDetails(state: SharedMonumentCardState) {
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
-    val city = state.city.trim()
-    val country = state.country.trim()
+    val city = state.city?.trim().orEmpty()
+    val country = state.country?.trim().orEmpty()
     val location =
         when {
           city.isNotEmpty() && country.isNotEmpty() ->
@@ -306,7 +320,8 @@ private const val DAYS_PER_YEAR = 365L
 private val previewCards =
     listOf(
         SharedMonumentCardState(
-            id = "1",
+            ownerUid = "friend1",
+            guideId = "guide",
             friendName = "Ada Lovelace",
             sharedAtMillis = now() - TimeUnit.DAYS.toMillis(2),
             monumentName = "Panthéon",
@@ -314,7 +329,8 @@ private val previewCards =
             country = "France",
         ),
         SharedMonumentCardState(
-            id = "2",
+            ownerUid = "friend2",
+            guideId = "guide",
             friendName = "Grace Hopper",
             sharedAtMillis = now() - TimeUnit.DAYS.toMillis(9),
             monumentName = "Cathédrale Notre-Dame de l'Assomption de Clermont-Ferrand",
@@ -323,7 +339,8 @@ private val previewCards =
             isWishlisted = true,
         ),
         SharedMonumentCardState(
-            id = "3",
+            ownerUid = "friend3",
+            guideId = "guide",
             friendName = "Alan Turing",
             sharedAtMillis = now() - TimeUnit.DAYS.toMillis(400),
             monumentName = "Colosseum",

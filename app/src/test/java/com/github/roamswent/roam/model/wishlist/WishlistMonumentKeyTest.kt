@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 
@@ -96,6 +97,31 @@ class WishlistMonumentKeyTest {
         "ref_owner-1~guide-no-loc",
         WishlistMonumentKey.forGuide("owner-1", unlocatedGuide),
     )
+  }
+
+  @Test
+  fun sharedGuideKeysArePerOwnerAndGuideAndMatchTheSharedGuideFormat() {
+    assertEquals("ref_owner-1~guide-1", WishlistMonumentKey.forSharedGuide("owner-1", "guide-1"))
+    assertNotEquals(
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide-1"),
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide-2"),
+    )
+    assertNotEquals(
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide-1"),
+        WishlistMonumentKey.forSharedGuide("owner-2", "guide-1"),
+    )
+    assertEquals(
+        "guide_5cad7c3fd275c9ff703e891e232f231fe4d4886cf766afa123682b18e20365e5",
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide.with spaces"),
+    )
+    for (invalid in listOf("", " ", "a/b", "x".repeat(129))) {
+      assertThrowsIllegalArgument(invalid) {
+        WishlistMonumentKey.forSharedGuide("owner-1", invalid)
+      }
+    }
+    assertThrowsIllegalArgument("invalid owner") {
+      WishlistMonumentKey.forSharedGuide("bad owner", "guide")
+    }
   }
 
   @Test
