@@ -4,15 +4,6 @@ package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -26,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.model.achievement.AchievementCatalog
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
@@ -53,14 +43,10 @@ import com.github.roamswent.roam.ui.settings.SettingsScreen
 import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,29 +58,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ProfileOverviewUiTest {
   @get:Rule val composeTestRule = createComposeRule()
-
-  @Test
-  fun achievementIconMapper_mapsEveryCatalogIdAndFallsBackForUnknown() {
-    val expectedIcons =
-        mapOf(
-            AchievementCatalog.ID_FIRST_DISCOVERY to Icons.Outlined.LocationOn,
-            AchievementCatalog.ID_MONUMENTS_5 to Icons.Outlined.AccountBalance,
-            AchievementCatalog.ID_MONUMENTS_10 to Icons.Outlined.EmojiEvents,
-            AchievementCatalog.ID_CITIES_3 to Icons.Outlined.Public,
-            AchievementCatalog.ID_FIRST_SHARE to Icons.Outlined.Share,
-            AchievementCatalog.ID_SHARES_5 to Icons.Outlined.IosShare,
-            AchievementCatalog.ID_FIRST_FRIEND to Icons.Outlined.PersonAdd,
-            AchievementCatalog.ID_FRIENDS_5 to Icons.Outlined.Group,
-        )
-
-    assertEquals(AchievementCatalog.all.map { it.id }.toSet(), expectedIcons.keys)
-    for (definition in AchievementCatalog.all) {
-      val icon = achievementIconFor(definition.id)
-      assertNotNull(icon)
-      assertEquals(expectedIcons[definition.id], icon)
-    }
-    assertEquals(Icons.Outlined.EmojiEvents, achievementIconFor("unknown_achievement_id"))
-  }
 
   @Test
   fun profileStatsCard_privateAccountShowsFourPrimaryTilesAndHidesFollowTiles() {
@@ -182,123 +145,12 @@ class ProfileOverviewUiTest {
   }
 
   @Test
-  fun achievementsPreviewCard_emptyStateDisplaysCountPillEmptyMessageAndHandlesClick() {
-    var clicks = 0
-    composeTestRule.setContent {
-      SampleAppTheme {
-        AchievementsPreviewCard(
-            unlockedCount = 0,
-            totalCount = 8,
-            recentUnlocked = emptyList(),
-            onSeeAllClick = { clicks++ },
-        )
-      }
-    }
-
-    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_card).assertIsDisplayed()
-    composeTestRule.onNodeWithText("0 / 8", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("See all ›", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule
-        .onNodeWithTag(C.Tag.profile_achievements_empty, useUnmergedTree = true)
-        .assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_card).performClick()
-    assertEquals(1, clicks)
-  }
-
-  @Test
-  fun achievementsPreviewCard_populatedStateRendersUpToThreeItemsDatesAndHandlesClick() {
-    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-    val timestampMillis = 1_700_000_000_000L
-    val expectedDate =
-        DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
-            .format(Date(timestampMillis))
-    val defs = AchievementCatalog.all
-    val items =
-        listOf(
-            AchievementProgress(defs[0], currentCount = 1, unlockedAtMillis = timestampMillis),
-            AchievementProgress(defs[1], currentCount = 5, unlockedAtMillis = null),
-            AchievementProgress(defs[2], currentCount = 10, unlockedAtMillis = timestampMillis),
-            AchievementProgress(defs[3], currentCount = 3, unlockedAtMillis = timestampMillis),
-        )
-    var clicks = 0
-
-    composeTestRule.setContent {
-      SampleAppTheme(darkTheme = true) {
-        AchievementsPreviewCard(
-            unlockedCount = 4,
-            totalCount = 8,
-            recentUnlocked = items,
-            onSeeAllClick = { clicks++ },
-        )
-      }
-    }
-
-    composeTestRule.onNodeWithText("4 / 8", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule
-        .onAllNodesWithTag(C.Tag.profile_achievements_empty, useUnmergedTree = true)
-        .assertCountEquals(0)
-    composeTestRule
-        .onNodeWithTag(
-            C.Tag.profile_achievement_preview_item_prefix + defs[0].id,
-            useUnmergedTree = true,
-        )
-        .assertIsDisplayed()
-    composeTestRule
-        .onNodeWithTag(
-            C.Tag.profile_achievement_preview_item_prefix + defs[1].id,
-            useUnmergedTree = true,
-        )
-        .assertIsDisplayed()
-    composeTestRule
-        .onNodeWithTag(
-            C.Tag.profile_achievement_preview_item_prefix + defs[2].id,
-            useUnmergedTree = true,
-        )
-        .assertIsDisplayed()
-    // Capped at 3 visible items
-    composeTestRule
-        .onAllNodesWithTag(
-            C.Tag.profile_achievement_preview_item_prefix + defs[3].id,
-            useUnmergedTree = true,
-        )
-        .assertCountEquals(0)
-
-    composeTestRule
-        .onNodeWithText(context.getString(defs[0].titleRes), useUnmergedTree = true)
-        .assertIsDisplayed()
-    composeTestRule
-        .onNodeWithText(context.getString(defs[0].descriptionRes), useUnmergedTree = true)
-        .assertIsDisplayed()
-    composeTestRule
-        .onNodeWithText(context.getString(defs[1].titleRes), useUnmergedTree = true)
-        .assertIsDisplayed()
-    // Formatted date appears for the two items with non-null unlockedAtMillis, not for the null one
-    composeTestRule
-        .onNodeWithTag(
-            C.Tag.profile_achievement_preview_item_prefix + defs[0].id,
-            useUnmergedTree = true,
-        )
-        .assert(hasAnyDescendant(hasText(expectedDate)))
-    composeTestRule
-        .onNodeWithTag(
-            C.Tag.profile_achievement_preview_item_prefix + defs[1].id,
-            useUnmergedTree = true,
-        )
-        .assert(!hasAnyDescendant(hasText(expectedDate)))
-
-    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_card).performClick()
-    assertEquals(1, clicks)
-  }
-
-  @Test
   fun profileOverviewSections_initialLoadingShowsSpinnerAndHidesCards() {
     val state = ProfileOverviewUiState(isLoading = true, hasLoaded = false)
     renderSections(state)
 
     composeTestRule.onNodeWithTag(C.Tag.profile_overview_loading).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.profile_stats_card).assertCountEquals(0)
-    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_card).assertCountEquals(0)
   }
 
   @Test
@@ -314,7 +166,6 @@ class ProfileOverviewUiTest {
 
     composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_loading).assertCountEquals(0)
     composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_card).assertIsDisplayed()
   }
 
   @Test
@@ -325,7 +176,6 @@ class ProfileOverviewUiTest {
 
     composeTestRule.onNodeWithTag(C.Tag.profile_overview_error).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.profile_stats_card).assertCountEquals(0)
-    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_card).assertCountEquals(0)
 
     composeTestRule.onNodeWithTag(C.Tag.profile_overview_retry).performClick()
     assertEquals(1, retries)
@@ -348,11 +198,10 @@ class ProfileOverviewUiTest {
     composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_error).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_offline_notice).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(C.Tag.profile_stats_card).assertCountEquals(0)
-    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_card).assertCountEquals(0)
   }
 
   @Test
-  fun settingsScreen_overviewLoadsStatsAchievementsTapsSeeAllAndRefreshesOnTabReturn() {
+  fun settingsScreen_overviewLoadsStatsAndRefreshesOnTabReturn() {
     var loadCount = 0
     val savedGuideRepo = FakeSavedGuideRepo {
       loadCount++
@@ -380,12 +229,8 @@ class ProfileOverviewUiTest {
             friendRepository = FakeFriendRepo(listOf(Friendship("f1", "u1"))),
             wishlistRepository = FakeWishlistRepo(),
         )
-    var seeAllClicks = 0
 
-    renderSettingsScreenWithOverview(
-        overviewViewModel = overviewViewModel,
-        onSeeAllAchievementsClick = { seeAllClicks++ },
-    )
+    renderSettingsScreenWithOverview(overviewViewModel = overviewViewModel)
 
     composeTestRule.waitUntil(timeoutMillis = 3_000L) {
       overviewViewModel.uiState.value.hasLoaded && loadCount == 1
@@ -394,12 +239,6 @@ class ProfileOverviewUiTest {
 
     composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).assertIsDisplayed()
     assertTile(C.Tag.profile_stat_monuments, "1", "Monuments scanned")
-    composeTestRule
-        .onNodeWithTag(C.Tag.profile_achievements_card)
-        .performScrollTo()
-        .assertIsDisplayed()
-        .performClick()
-    assertEquals(1, seeAllClicks)
 
     // Switch Overview -> Settings -> Overview and verify refresh runs again
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performScrollTo().performClick()
@@ -497,7 +336,6 @@ class ProfileOverviewUiTest {
   private fun renderSections(
       uiState: ProfileOverviewUiState,
       onRetry: () -> Unit = {},
-      onSeeAllClick: () -> Unit = {},
       modifier: Modifier? = null,
   ) {
     composeTestRule.setContent {
@@ -505,14 +343,8 @@ class ProfileOverviewUiTest {
         Column {
           if (modifier == null) {
             ProfileOverviewStatsSection(uiState = uiState, onRetry = onRetry)
-            ProfileOverviewAchievementsSection(uiState = uiState, onSeeAllClick = onSeeAllClick)
           } else {
             ProfileOverviewStatsSection(uiState = uiState, onRetry = onRetry, modifier = modifier)
-            ProfileOverviewAchievementsSection(
-                uiState = uiState,
-                onSeeAllClick = onSeeAllClick,
-                modifier = modifier,
-            )
           }
         }
       }
@@ -521,7 +353,6 @@ class ProfileOverviewUiTest {
 
   private fun renderSettingsScreenWithOverview(
       overviewViewModel: ProfileOverviewViewModel,
-      onSeeAllAchievementsClick: () -> Unit,
   ) {
     val settingsViewModel = mock<SettingsViewModel>()
     whenever(settingsViewModel.uiState)
@@ -554,7 +385,6 @@ class ProfileOverviewUiTest {
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
             profileOverviewViewModel = overviewViewModel,
-            onSeeAllAchievementsClick = onSeeAllAchievementsClick,
         )
       }
     }
