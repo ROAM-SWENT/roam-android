@@ -20,6 +20,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -261,6 +262,28 @@ class SharedMonumentsViewModelTest {
       }
 
   @Test
+  fun cancellationWhileLoadingIsNotReportedAsAnError() =
+      runTest(dispatcher) {
+        coEvery { friends.getFriends() } throws CancellationException("cancelled")
+        val viewModel = viewModel()
+
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.error)
+      }
+
+  @Test
+  fun cancellationWhileReadingAFriendsGuidesIsNotConvertedToAFailure() =
+      runTest(dispatcher) {
+        coEvery { sharing.getSharedGuidesFrom(any()) } throws CancellationException("cancelled")
+        val viewModel = viewModel()
+
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.error)
+      }
+
+  @Test
   fun skipsAFriendWhoseGuidesCannotBeRead() =
       runTest(dispatcher) {
         coEvery { sharing.getSharedGuidesFrom("ada") } throws IllegalStateException("denied")
@@ -403,6 +426,19 @@ class SharedMonumentsViewModelTest {
         assertTrue(viewModel.uiState.value.wishlistError)
 
         viewModel.clearWishlistError()
+        assertFalse(viewModel.uiState.value.wishlistError)
+      }
+
+  @Test
+  fun cancellationWhileUpdatingWishlistIsNotReportedAsAFailure() =
+      runTest(dispatcher) {
+        coEvery { wishlist.addToWishlist(any()) } throws CancellationException("cancelled")
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first())
+        advanceUntilIdle()
+
         assertFalse(viewModel.uiState.value.wishlistError)
       }
 
@@ -566,6 +602,31 @@ class SharedMonumentsViewModelTest {
         assertNull(viewModel.uiState.value.cards.single().city)
         assertEquals("Hong Kong", viewModel.uiState.value.cards.single().country)
         assertEquals(2, attempts)
+      }
+
+  @Test
+  fun resolvesCityOnlyAndCountryOnlyLocalities() =
+      runTest(dispatcher) {
+        val cityCoordinates = Coordinates(48.8, 2.3)
+        val countryCoordinates = Coordinates(48.9, 2.4)
+        shareFrom(
+            "ada",
+            guide("city-only", 1, cityCoordinates),
+            guide("country-only", 2, countryCoordinates),
+        )
+        shareFrom("grace")
+        val partialResolver = MonumentLocalityResolver { coordinates ->
+          if (coordinates == cityCoordinates) MonumentLocality("Paris", null)
+          else MonumentLocality(null, "France")
+        }
+        val viewModel =
+            SharedMonumentsViewModel(friends, profiles, sharing, wishlist, partialResolver)
+
+        advanceUntilIdle()
+
+        val cards = viewModel.uiState.value.cards
+        assertEquals(listOf("Paris", null), cards.map { it.city })
+        assertEquals(listOf(null, "France"), cards.map { it.country })
       }
 
   @Test
