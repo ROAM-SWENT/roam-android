@@ -390,10 +390,6 @@
     <string name="profile_stats_friends">Amis</string>
     <string name="profile_stats_followers">Abonnés</string>
     <string name="profile_stats_following">Abonnements</string>
-    <string name="profile_achievements_title">Succès</string>
-    <string name="profile_achievements_count_format">%1$d / %2$d</string>
-    <string name="profile_achievements_see_all">Tout voir ›</string>
-    <string name="profile_achievements_empty">Vous n\'avez pas encore débloqué de succès. Appuyez sur « Tout voir » pour voir comment les gagner.</string>
     <string name="profile_overview_error_message">Impossible de charger votre vue d\'ensemble.</string>
     <string name="profile_overview_retry">Réessayer</string>
     <string name="profile_overview_offline_notice">Vous êtes hors ligne. Certaines statistiques peuvent ne pas être à jour.</string>

@@ -104,27 +104,3 @@ fun ProfileOverviewStatsSection(
     }
   }
 }
-
-/**
- * Renders the achievements preview slot on the Profile Overview tab once overview data has loaded.
- *
- * @param uiState Current [ProfileOverviewUiState].
- * @param onSeeAllClick Callback invoked when the user taps the achievements preview card.
- * @param modifier Modifier applied to the [AchievementsPreviewCard].
- */
-@Composable
-fun ProfileOverviewAchievementsSection(
-    uiState: ProfileOverviewUiState,
-    onSeeAllClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-  if (uiState.hasLoaded) {
-    AchievementsPreviewCard(
-        unlockedCount = uiState.unlockedCount,
-        totalCount = uiState.totalCount,
-        recentUnlocked = uiState.recentUnlockedAchievements,
-        onSeeAllClick = onSeeAllClick,
-        modifier = modifier,
-    )
-  }
-}
