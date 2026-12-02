@@ -179,22 +179,22 @@ class AuthRepositoryFirebase(
 
   private fun mapPasswordSetupError(error: Exception): Exception {
     val reason =
-        when (error) {
-          is FirebaseAuthException ->
-              when (error.errorCode) {
-                "ERROR_USER_MISMATCH",
-                "ERROR_INVALID_CREDENTIAL",
-                "ERROR_CREDENTIAL_ALREADY_IN_USE",
-                "ERROR_REQUIRES_RECENT_LOGIN" ->
-                    PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED
-                "ERROR_WEAK_PASSWORD" -> PasswordSetupFailureReason.WEAK_PASSWORD
-                "ERROR_TOO_MANY_REQUESTS" -> PasswordSetupFailureReason.TOO_MANY_REQUESTS
-                else -> null
-              }
-          is FirebaseNetworkException -> PasswordSetupFailureReason.NETWORK
+        when ((error as? FirebaseAuthException)?.errorCode) {
+          "ERROR_USER_MISMATCH",
+          "ERROR_INVALID_CREDENTIAL",
+          "ERROR_CREDENTIAL_ALREADY_IN_USE",
+          "ERROR_REQUIRES_RECENT_LOGIN" -> PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED
+          "ERROR_WEAK_PASSWORD" -> PasswordSetupFailureReason.WEAK_PASSWORD
+          "ERROR_TOO_MANY_REQUESTS" -> PasswordSetupFailureReason.TOO_MANY_REQUESTS
+          "ERROR_NETWORK_REQUEST_FAILED" -> PasswordSetupFailureReason.NETWORK
           else -> null
-        }
-    return if (reason != null) PasswordSetupException(reason, error) else error
+        } ?: if (error is FirebaseNetworkException) PasswordSetupFailureReason.NETWORK else null
+
+    return if (reason != null) {
+      PasswordSetupException(reason, error)
+    } else {
+      mapEmailAuthError("Password setup", error)
+    }
   }
 
   override suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
