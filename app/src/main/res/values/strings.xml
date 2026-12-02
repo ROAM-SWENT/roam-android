@@ -321,6 +321,9 @@
     <string name="monument_detail_shared_with_others">Shared with %1$s, %2$s and %3$d others</string>
     <string name="monument_detail_share_unavailable_title">Can\'t be added to Explore or shared</string>
     <string name="monument_detail_share_unavailable_message">This photo was taken too far from %1$s. The guide stays in your collection, for you only.</string>
+    <string name="friends_shared_monument_shared">shared · %1$s</string>
+    <string name="friends_shared_monument_shared_undated">shared</string>
+    <string name="friends_shared_monument_read_guide">Read the guide</string>
     <string name="achievement_first_discovery_title">First Discovery</string>
     <string name="achievement_first_discovery_description">Scan and save your first monument.</string>
     <string name="achievement_monuments_5_title">Curious Explorer</string>
