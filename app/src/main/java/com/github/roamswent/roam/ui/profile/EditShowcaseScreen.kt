@@ -152,7 +152,6 @@ fun EditShowcaseScreen(
         state.isLoading -> ShowcaseLoading(modifier = Modifier.weight(1f))
         state.loadingError != null ->
             ShowcaseError(modifier = Modifier.weight(1f), onRetry = viewModel::load)
-        state.monuments.isEmpty() -> ShowcaseEmpty(modifier = Modifier.weight(1f))
         else -> {
           Column(modifier = Modifier.weight(1f)) {
             SelectedShowcase(
@@ -234,7 +233,9 @@ fun EditShowcaseScreen(
               )
             }
             Spacer(Modifier.height(16.dp))
-            if (filteredMonuments.isEmpty()) {
+            if (state.monuments.isEmpty()) {
+              ShowcaseEmpty(modifier = Modifier.weight(1f))
+            } else if (filteredMonuments.isEmpty()) {
               ShowcaseNoSearchResults(modifier = Modifier.weight(1f))
             } else {
               ShowcaseMonumentList(
@@ -315,12 +316,18 @@ private fun SelectedShowcase(
     monuments.find { it.id == selectedId }
   }
   if (selectedMonuments.isEmpty()) {
-    Text(
-        text = stringResource(R.string.edit_showcase_no_selected_monuments),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-    )
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 148.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+      Text(
+          text = stringResource(R.string.edit_showcase_no_selected_monuments),
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 24.dp),
+      )
+    }
     return
   }
 
@@ -500,7 +507,7 @@ private fun ShowcaseMonumentRow(
       )
       Column(
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          verticalArrangement = Arrangement.SpaceBetween,
+          verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
             text = monument.name,
@@ -596,6 +603,7 @@ private fun ShowcaseEmpty(modifier: Modifier = Modifier) {
     Text(
         text = stringResource(R.string.edit_showcase_empty),
         style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
@@ -610,6 +618,7 @@ private fun ShowcaseNoSearchResults(modifier: Modifier = Modifier) {
     Text(
         text = stringResource(R.string.edit_showcase_no_search_results),
         style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }

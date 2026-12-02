@@ -126,6 +126,8 @@ class EditShowcaseScreenTest {
     setContent(viewModel)
 
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_empty).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Choose from your collection").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_search).assertIsDisplayed()
   }
 
   @Test
