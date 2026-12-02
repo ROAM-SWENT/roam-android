@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -69,6 +70,18 @@ class EditShowcaseScreenTest {
     composeTestRule
         .onNodeWithText("1 of 3 selected · You can change these anytime")
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun noSelectedMonuments_showsMessageWithoutReorderHint() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(monuments = listOf(ShowcaseMonument("m1", "Monument 1")))
+        )
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithText("No monuments selected yet.").assertIsDisplayed()
+    composeTestRule.onAllNodesWithText("Drag to reorder your discoveries.").assertCountEquals(0)
   }
 
   @Test

@@ -314,7 +314,15 @@ private fun SelectedShowcase(
   val selectedMonuments = selectedIds.mapNotNull { selectedId ->
     monuments.find { it.id == selectedId }
   }
-  if (selectedMonuments.isEmpty()) return
+  if (selectedMonuments.isEmpty()) {
+    Text(
+        text = stringResource(R.string.edit_showcase_no_selected_monuments),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+    )
+    return
+  }
 
   Column(modifier = Modifier.fillMaxWidth()) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
