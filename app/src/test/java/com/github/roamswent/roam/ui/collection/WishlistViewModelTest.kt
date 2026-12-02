@@ -1307,6 +1307,68 @@ class WishlistViewModelTest {
       }
 
   @Test
+  fun retryAvailabilityWithNoWishlistedItemsDoesNotResolveAnything() =
+      runTest(dispatcher) {
+        var resolveCalls = 0
+        val counting =
+            object : WishlistRepository by repository {
+              override suspend fun resolveWishlistItems(
+                  items: List<WishlistItem>
+              ): List<ResolvedWishlistItem> {
+                resolveCalls++
+                return repository.resolveWishlistItems(items)
+              }
+            }
+        val viewModel = WishlistViewModel(counting)
+        viewModel.loadWishlist()
+        advanceUntilIdle()
+
+        viewModel.retryAvailability()
+        advanceUntilIdle()
+
+        assertEquals(0, resolveCalls)
+        assertFalse(viewModel.uiState.value.isRefreshingAvailability)
+        assertNull(viewModel.uiState.value.availabilityError)
+      }
+
+  @Test
+  fun stoppingWishlistCancelsAvailabilityRetryAndIgnoresDuplicateRetry() =
+      runTest(dispatcher) {
+        repository.items.value = listOf(item)
+        repository.guides[key] = guide
+        val gate = CompletableDeferred<Unit>()
+        var resolveCalls = 0
+        var block = false
+        val gated =
+            object : WishlistRepository by repository {
+              override suspend fun resolveWishlistItems(
+                  items: List<WishlistItem>
+              ): List<ResolvedWishlistItem> {
+                resolveCalls++
+                if (block) gate.await()
+                return repository.resolveWishlistItems(items)
+              }
+            }
+        val viewModel = WishlistViewModel(gated)
+        viewModel.loadWishlist()
+        advanceUntilIdle()
+
+        block = true
+        resolveCalls = 0
+        viewModel.retryAvailability()
+        viewModel.retryAvailability()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isRefreshingAvailability)
+        assertEquals(1, resolveCalls)
+
+        viewModel.stopFriendObservation()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshingAvailability)
+        assertNull(viewModel.uiState.value.availabilityError)
+      }
+
+  @Test
   fun backgroundRefreshFailureStaysSilent() =
       runTest(dispatcher) {
         repository.items.value = listOf(item)
