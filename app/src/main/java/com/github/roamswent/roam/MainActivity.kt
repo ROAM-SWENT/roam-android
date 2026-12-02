@@ -62,6 +62,7 @@ import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
@@ -77,6 +78,7 @@ import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
 import com.github.roamswent.roam.model.theme.DataStoreThemePreferencesRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
@@ -118,6 +120,8 @@ import com.github.roamswent.roam.ui.permission.rememberCameraAvailability
 import com.github.roamswent.roam.ui.permission.rememberCameraPermissionController
 import com.github.roamswent.roam.ui.permission.rememberLocationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.EditShowcaseScreen
+import com.github.roamswent.roam.ui.profile.EditShowcaseViewModel
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
 import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
@@ -624,6 +628,20 @@ internal fun RoamApp(
               },
           )
         }
+      }
+      composable(Routes.EditShowcase) {
+        val showcaseViewModel: EditShowcaseViewModel = viewModel {
+          EditShowcaseViewModel(
+              FirestoreShowcaseRepository(
+                  savedGuideRepository = savedGuideRepository.value,
+                  locationNameResolver = AndroidLocationNameResolver(context),
+              )
+          )
+        }
+        EditShowcaseScreen(
+            viewModel = showcaseViewModel,
+            onBackClick = { navController.popBackStack() },
+        )
       }
       composable(Routes.Scan) {
         ScanRoute(navController, galleryImageUriOverride = testOverrides?.galleryImageUri)

@@ -17,6 +17,7 @@ object Routes {
   const val ScanReview = "scan_review"
   const val Settings = "settings"
   const val Collection = "collection"
+  const val EditShowcase = "edit_showcase"
   const val Friends = "friends"
   const val MonumentDetail = "monument_detail"
   const val MonumentDetailGuideIdArg = "guideId"

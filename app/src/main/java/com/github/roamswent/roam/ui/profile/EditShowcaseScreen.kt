@@ -2,6 +2,7 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -102,14 +104,6 @@ internal fun EditShowcaseScreen(
     @DrawableRes previewImageRes: Int?,
 ) {
   val state by viewModel.uiState.collectAsState()
-  var searchQuery by remember { mutableStateOf("") }
-  val filteredMonuments =
-      remember(state.monuments, searchQuery) {
-        state.monuments.filter { monument ->
-          monument.name.contains(searchQuery, ignoreCase = true) ||
-              monument.location.contains(searchQuery, ignoreCase = true)
-        }
-      }
 
   LaunchedEffect(state.saveCompleted) {
     if (state.saveCompleted) {
@@ -186,17 +180,17 @@ internal fun EditShowcaseScreen(
               }
             }
             EditShowcaseSearchField(
-                query = searchQuery,
-                onQueryChanged = { searchQuery = it },
+                query = state.searchQuery,
+                onQueryChanged = viewModel::onSearchQueryChange,
             )
             Spacer(Modifier.height(16.dp))
             if (state.monuments.isEmpty()) {
               ShowcaseEmpty(modifier = Modifier.weight(1f))
-            } else if (filteredMonuments.isEmpty()) {
+            } else if (state.filteredMonuments.isEmpty()) {
               ShowcaseNoSearchResults(modifier = Modifier.weight(1f))
             } else {
               ShowcaseMonumentList(
-                  monuments = filteredMonuments,
+                  monuments = state.filteredMonuments,
                   selectedIds =
                       remember(state.selectedMonumentIds) { state.selectedMonumentIds.toSet() },
                   onToggle = viewModel::toggleSelection,
@@ -607,6 +601,25 @@ private fun MonumentPhoto(
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
     )
+  } else if (monument.photoBytes != null) {
+    val bitmap =
+        remember(monument.photoBytes) {
+          BitmapFactory.decodeByteArray(
+              monument.photoBytes,
+              0,
+              monument.photoBytes.size,
+          )
+        }
+    if (bitmap != null) {
+      Image(
+          bitmap = bitmap.asImageBitmap(),
+          contentDescription = monument.name,
+          contentScale = ContentScale.Crop,
+          modifier = modifier.clip(RoundedCornerShape(12.dp)),
+      )
+    } else {
+      MissingMonumentPhoto(modifier)
+    }
   } else if (!monument.photoReference.isNullOrBlank()) {
     Image(
         painter = rememberAsyncImagePainter(monument.photoReference),
@@ -615,17 +628,22 @@ private fun MonumentPhoto(
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
     )
   } else {
-    Box(
-        modifier =
-            modifier.clip(RoundedCornerShape(12.dp)).testTag(C.Tag.edit_showcase_missing_image),
-        contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-          imageVector = Icons.Default.Image,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
+    MissingMonumentPhoto(modifier)
+  }
+}
+
+@Composable
+private fun MissingMonumentPhoto(modifier: Modifier) {
+  Box(
+      modifier =
+          modifier.clip(RoundedCornerShape(12.dp)).testTag(C.Tag.edit_showcase_missing_image),
+      contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+        imageVector = Icons.Default.Image,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }
 

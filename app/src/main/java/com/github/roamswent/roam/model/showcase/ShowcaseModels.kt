@@ -9,4 +9,6 @@ data class ShowcaseMonument(
     val location: String = "",
     /** Thumbnail URL or storage reference resolved by the showcase backend. */
     val photoReference: String? = null,
+    /** Original collection image, used when the guide stores its photo as Firestore bytes. */
+    val photoBytes: ByteArray? = null,
 )

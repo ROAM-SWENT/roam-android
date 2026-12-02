@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
+import com.github.roamswent.roam.ui.collection.matchesText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,12 +18,19 @@ import kotlinx.coroutines.launch
 data class EditShowcaseUiState(
     val isLoading: Boolean = true,
     val monuments: List<ShowcaseMonument> = emptyList(),
+    val searchQuery: String = "",
     val selectedMonumentIds: List<String> = emptyList(),
     val isSaving: Boolean = false,
     val saveCompleted: Boolean = false,
     val loadingError: Exception? = null,
     val saveError: Exception? = null,
 ) {
+  /** Collection monuments matching the current search query. */
+  val filteredMonuments: List<ShowcaseMonument>
+    get() = monuments.filter { monument ->
+      matchesText("${monument.name} ${monument.location}", searchQuery)
+    }
+
   /** Whether another monument can be selected. */
   val canSelectMore: Boolean
     get() = selectedMonumentIds.size < EditShowcaseViewModel.MAX_SHOWCASE_SIZE
@@ -90,6 +98,11 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
             )
       }
     }
+  }
+
+  /** Updates the collection search query. */
+  fun onSearchQueryChange(query: String) {
+    _uiState.update { it.copy(searchQuery = query) }
   }
 
   /**
