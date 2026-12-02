@@ -230,6 +230,8 @@ object C {
     const val edit_showcase_title = "edit_showcase_title"
     const val edit_showcase_monument_list = "edit_showcase_monument_list"
     const val edit_showcase_monument_prefix = "edit_showcase_monument_"
+    const val edit_showcase_selected_monument_prefix = "edit_showcase_selected_monument_"
+    const val edit_showcase_position_prefix = "edit_showcase_position_"
     const val edit_showcase_missing_image = "edit_showcase_missing_image"
     const val edit_showcase_save_button = "edit_showcase_save_button"
     const val edit_showcase_empty = "edit_showcase_empty"
