@@ -400,6 +400,9 @@ class ProfileOverviewUiTest {
         .assertIsDisplayed()
         .performClick()
     assertEquals(1, seeAllClicks)
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_close).performClick()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_overlay_card).assertCountEquals(0)
 
     // Switch Overview -> Settings -> Overview and verify refresh runs again
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performScrollTo().performClick()
