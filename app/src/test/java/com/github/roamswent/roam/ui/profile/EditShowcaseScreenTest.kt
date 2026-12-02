@@ -258,6 +258,15 @@ class EditShowcaseScreenTest {
     composeTestRule.onNodeWithText("Monument 1").assertIsDisplayed()
   }
 
+  @Test
+  fun preview_rendersSampleShowcase() {
+    composeTestRule.setContent { EditShowcaseScreenPreview() }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Edit showcase").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Choose from your collection").assertIsDisplayed()
+  }
+
   private fun setContent(viewModel: EditShowcaseViewModel) {
     composeTestRule.setContent {
       SampleAppTheme(darkTheme = false, dynamicColor = false) {

@@ -590,7 +590,7 @@ private fun ShowcaseError(
 
 @Preview(name = "Edit showcase", showBackground = true, widthDp = 400, heightDp = 900)
 @Composable
-private fun EditShowcaseScreenPreview() {
+internal fun EditShowcaseScreenPreview() {
   SampleAppTheme(darkTheme = false, dynamicColor = false) {
     val viewModel = remember {
       EditShowcaseViewModel(
