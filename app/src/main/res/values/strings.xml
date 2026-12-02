@@ -120,6 +120,13 @@
     <string name="explore_permission_required">Turn on location permission to see where you are on the map.</string>
     <string name="explore_location_unavailable">We could not determine your location.</string>
     <string name="explore_retry">Retry</string>
+    <string name="explore_nearby_loading">Finding nearby monuments…</string>
+    <string name="explore_nearby_empty">No nearby monuments found</string>
+    <string name="explore_nearby_offline">Nearby monuments can’t refresh offline</string>
+    <string name="explore_nearby_network_error">Couldn’t connect to load nearby monuments</string>
+    <string name="explore_nearby_service_error">Couldn’t load nearby monuments</string>
+    <string name="explore_nearby_distance_metres">%1$d m away</string>
+    <string name="explore_nearby_distance_kilometres">%1$.1f km away</string>
     <string name="explore_friend_pin_overflow" translatable="false">+%1$d</string>
     <string name="explore_friend_pin_group_marker">%1$s (%2$d shared guides)</string>
     <string name="explore_friend_pin_unknown_owner">Friend %1$d</string>

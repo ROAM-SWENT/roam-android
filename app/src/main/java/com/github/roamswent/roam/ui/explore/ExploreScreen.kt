@@ -259,10 +259,12 @@ fun ExploreScreen(
 ) {
   val uiState by exploreViewModel.uiState.collectAsState()
   val offlineBaseMap by exploreViewModel.offlineBaseMap.collectAsState()
+  val nearbyState by exploreViewModel.nearbyLandmarks.collectAsStateWithLifecycle()
 
   LaunchedEffect(isOnline) { if (!isOnline) exploreViewModel.loadOfflineBaseMap() }
   val permissionState by locationPermissionController.state.collectAsState()
   val context = LocalContext.current
+  val canShowNearby = permissionState.isGranted && hasLocationPermission(context)
 
   LaunchedEffect(permissionState) {
     exploreViewModel.onPermissionStateChanged(
@@ -327,6 +329,19 @@ fun ExploreScreen(
       }
       val selectedMonument = selectedMonumentForId(monuments, selectedMonumentId)
       var isMonumentExpanded by remember(selectedMonumentId) { mutableStateOf(false) }
+      val nearbyLandmarks =
+          if (canShowNearby) {
+            when (val state = nearbyState) {
+              is NearbyLandmarksState.Loaded -> state.landmarks
+              is NearbyLandmarksState.Failed -> state.landmarks
+              else -> emptyList()
+            }
+          } else emptyList()
+      var selectedNearbyId by remember { mutableStateOf<String?>(null) }
+      val selectedNearby = nearbyLandmarks.firstOrNull { it.id == selectedNearbyId }
+      LaunchedEffect(selectedNearbyId, selectedNearby) {
+        if (selectedNearby == null) selectedNearbyId = null
+      }
 
       // Wait for the saved monuments (a few frames at most) so the first frame is already framed
       // on them rather than on the world view.
@@ -367,6 +382,30 @@ fun ExploreScreen(
             mapColorScheme = exploreMapColorScheme(MaterialTheme.isDark),
         ) {
           if (!isOnline) OfflineBaseMap(offlineBaseMap)
+          if (nearbyLandmarks.isNotEmpty()) {
+            val icon = rememberNearbyMarkerIcon()
+            nearbyLandmarks.forEach { landmark ->
+              key(landmark.id) {
+                val position = landmark.coordinates.toLatLng()
+                val state = remember { MarkerState(position = position) }
+                SideEffect { state.position = position }
+                Marker(
+                    state = state,
+                    title = landmark.name,
+                    icon = icon,
+                    anchor = Offset(0.5f, 0.5f),
+                    tag = "${C.Tag.explore_nearby_marker}_${landmark.id}",
+                    zIndex = if (selectedNearbyId == landmark.id) 1f else -1f,
+                    onClick = {
+                      selectedMonumentId = null
+                      selectedFriendGroup = null
+                      selectedNearbyId = landmark.id
+                      true
+                    },
+                )
+              }
+            }
+          }
           monuments.forEach { monument ->
             key(monument.guideId) {
               val position = monument.coordinates.toLatLng()
@@ -376,6 +415,7 @@ fun ExploreScreen(
                   isSelected = selectedMonumentId == monument.guideId,
                   onClick = {
                     selectedFriendGroup = null
+                    selectedNearbyId = null
                     selectedMonumentId = monument.guideId
                     true
                   },
@@ -411,6 +451,7 @@ fun ExploreScreen(
                   anchor = Offset(0.5f, 1f),
                   onClick = {
                     selectedMonumentId = null
+                    selectedNearbyId = null
                     selectedFriendGroup = groupId
                     true
                   },
@@ -442,6 +483,25 @@ fun ExploreScreen(
           onRetry = exploreViewModel::retryLocation,
           modifier = Modifier.align(Alignment.TopCenter),
       )
+      if (canShowNearby && uiState is ExploreUiState.LocationAvailable) {
+        ExploreNearbyStatus(
+            state = nearbyState,
+            isOnline = isOnline,
+            onRetry = exploreViewModel::retryNearbyLandmarks,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+      }
+      selectedNearby?.let { landmark ->
+        val location by exploreViewModel.nearbyLocation.collectAsStateWithLifecycle()
+        ExploreNearbyPreview(
+            landmark = landmark,
+            location = location,
+            onDismiss = { selectedNearbyId = null },
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE),
+        )
+      }
       selectedMonument?.let { monument ->
         ExploreMonumentCard(
             monument = monument,
@@ -591,11 +651,12 @@ internal fun ExploreMonumentCard(
   }
 }
 
+/** Provides Explore's shared monument card styling, with optional tap-to-expand behavior. */
 @Composable
 internal fun ExplorePreviewSurface(
     modifier: Modifier,
     isExpanded: Boolean,
-    onExpand: () -> Unit,
+    onExpand: (() -> Unit)? = null,
     expandedHeightFraction: Float = EXPANDED_PREVIEW_HEIGHT_FRACTION,
     content: @Composable () -> Unit,
 ) {
@@ -605,7 +666,10 @@ internal fun ExplorePreviewSurface(
               .fillMaxWidth()
               .then(if (isExpanded) Modifier.fillMaxHeight(expandedHeightFraction) else Modifier)
               .padding(EXPLORE_PREVIEW_PADDING)
-              .then(if (isExpanded) Modifier else Modifier.clickable(onClick = onExpand)),
+              .then(
+                  if (!isExpanded && onExpand != null) Modifier.clickable(onClick = onExpand)
+                  else Modifier
+              ),
       shape = RoundedCornerShape(EXPLORE_PREVIEW_RADIUS),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
   ) {
