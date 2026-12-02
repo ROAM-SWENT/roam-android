@@ -1,0 +1,56 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+package com.github.roamswent.roam.model.wishlist
+
+import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Monument present in accepted friends' wishlists.
+ *
+ * @property key Normalized name (see [normalizeSharedMonumentName]). Use it to match.
+ * @property displayName Name as first seen (trimmed, whitespace-collapsed), ordered by friend UID.
+ * @property friends Unique friends who wishlisted it, ordered by UID; a friend without a public
+ *   profile is kept with a null [FriendWishlister.profile].
+ */
+data class FriendWishlistedMonument(
+    val key: String,
+    val displayName: String,
+    val friends: List<FriendWishlister>,
+) {
+  val friendCount: Int
+    get() = friends.size
+}
+
+/** A friend who wishlisted a monument, with their public profile when one exists. */
+data class FriendWishlister(val uid: String, val profile: PublicProfile?)
+
+/** Supplies live friend-wishlisted monuments, matched by normalized monument name. */
+class FriendWishlistedMonumentsSource(
+    friendRepository: FriendRepository,
+    private val friendWishlistRepository: FriendWishlistRepository,
+    publicProfileRepository: PublicProfileRepository,
+) {
+  private val aggregator = FriendMonumentAggregator(friendRepository, publicProfileRepository)
+
+  /**
+   * Emits the aggregated monuments whenever any friend's wishlist changes. Emits an empty list when
+   * there are no friends. A friend whose wishlist cannot be observed counts as having none, and a
+   * failing profile counts as missing; only a failure to load the friend list or to start observing
+   * a wishlist is propagated to the collector. Profiles are loaded once per friend, only when that
+   * friend wishlists a named monument.
+   */
+  fun observe(): Flow<List<FriendWishlistedMonument>> =
+      aggregator.observe(friendWishlistRepository::observeWishlistedMonumentNames) {
+          key,
+          displayName,
+          friends ->
+        FriendWishlistedMonument(
+            key,
+            displayName,
+            friends.map { FriendWishlister(it.uid, it.profile) },
+        )
+      }
+}

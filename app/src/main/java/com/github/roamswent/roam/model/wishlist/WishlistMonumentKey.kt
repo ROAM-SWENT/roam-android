@@ -14,6 +14,11 @@ import kotlin.math.roundToInt
  * Coordinate-backed keys match the coarsened grid cell representation used across monument records,
  * while guides without coordinates fall back to a reference key derived from their owner UID and
  * guide ID.
+ *
+ * Shared guides use [forSharedGuide], which yields either the `ref_<owner>~<guide>` key or, when
+ * the guide ID is not a valid key segment, a `guide_<sha256>` key. These keys identify one guide,
+ * not one monument, so they do not match the coordinate keys that Explore saves and looks up with
+ * [fromCoordinates]: until Explore migrates, the same monument can exist under both formats.
  */
 object WishlistMonumentKey {
   /**
@@ -51,6 +56,7 @@ object WishlistMonumentKey {
     require(SEGMENT_REGEX.matches(sourceOwnerUid)) {
       "Invalid sourceOwnerUid for fallback monument key: $sourceOwnerUid"
     }
+
     require(SEGMENT_REGEX.matches(sourceGuideId)) {
       "Invalid sourceGuideId for fallback monument key: $sourceGuideId"
     }

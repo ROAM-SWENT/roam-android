@@ -111,7 +111,7 @@ class SharedMonumentCardTest {
 
   @Test
   fun showsFriendMonumentAndLocation() {
-    show(card.copy(city = "Paris", country = "France"))
+    show(card)
 
     composeTestRule.onNodeWithText("Ada Lovelace").assertIsDisplayed()
     composeTestRule.onNodeWithText("shared · 2 days ago").assertIsDisplayed()
