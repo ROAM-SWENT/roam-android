@@ -147,7 +147,7 @@ class EditShowcaseViewModelTest {
     advanceUntilIdle()
 
     assertFalse(viewModel.uiState.value.isLoading)
-    assertEquals("load failed", viewModel.uiState.value.error?.message)
+    assertEquals("load failed", viewModel.uiState.value.loadingError?.message)
   }
 
   @Test
@@ -160,11 +160,13 @@ class EditShowcaseViewModelTest {
     val viewModel = EditShowcaseViewModel(repository)
     advanceUntilIdle()
 
+    viewModel.toggleSelection("m1")
     viewModel.save()
     advanceUntilIdle()
 
     assertFalse(viewModel.uiState.value.isSaving)
-    assertEquals("save failed", viewModel.uiState.value.error?.message)
+    assertEquals(listOf("m1"), viewModel.uiState.value.selectedMonumentIds)
+    assertEquals("save failed", viewModel.uiState.value.saveError?.message)
   }
 
   @Test
@@ -181,9 +183,12 @@ class EditShowcaseViewModelTest {
     viewModel.save()
     runCurrent()
     viewModel.save()
+    viewModel.toggleSelection("m1")
+    viewModel.reorderSelectedMonument(fromIndex = 0, toIndex = 0)
 
     assertTrue(viewModel.uiState.value.isSaving)
     assertEquals(1, repository.saveCalls)
+    assertEquals(emptyList<String>(), viewModel.uiState.value.selectedMonumentIds)
 
     saveGate.complete(Unit)
     advanceUntilIdle()

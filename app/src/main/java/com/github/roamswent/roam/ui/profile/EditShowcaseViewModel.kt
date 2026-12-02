@@ -20,7 +20,8 @@ data class EditShowcaseUiState(
     val selectedMonumentIds: List<String> = emptyList(),
     val isSaving: Boolean = false,
     val saveCompleted: Boolean = false,
-    val error: Exception? = null,
+    val loadingError: Exception? = null,
+    val saveError: Exception? = null,
 ) {
   /** Whether another monument can be selected. */
   val canSelectMore: Boolean
@@ -42,7 +43,7 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
   /** Loads available monuments and the current showcase selection. */
   fun load() {
     viewModelScope.launch {
-      _uiState.update { it.copy(isLoading = true, error = null, saveCompleted = false) }
+      _uiState.update { it.copy(isLoading = true, loadingError = null, saveCompleted = false) }
       try {
         val monuments = repository.getAvailableMonuments()
         val availableIds = monuments.mapTo(HashSet(), ShowcaseMonument::id)
@@ -60,7 +61,7 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.update { it.copy(isLoading = false, error = exception) }
+        _uiState.update { it.copy(isLoading = false, loadingError = exception) }
       }
     }
   }
@@ -69,6 +70,7 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
   fun toggleSelection(monumentId: String) {
     _uiState.update { state ->
       when {
+        state.isSaving -> state
         monumentId !in state.monuments.map(ShowcaseMonument::id) -> state
         monumentId in state.selectedMonumentIds ->
             state.copy(
@@ -89,7 +91,8 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
   fun reorderSelectedMonument(fromIndex: Int, toIndex: Int) {
     _uiState.update { state ->
       if (
-          fromIndex !in state.selectedMonumentIds.indices ||
+          state.isSaving ||
+              fromIndex !in state.selectedMonumentIds.indices ||
               toIndex !in state.selectedMonumentIds.indices ||
               fromIndex == toIndex
       ) {
@@ -108,14 +111,14 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     val selectedIds = _uiState.value.selectedMonumentIds
     if (_uiState.value.isSaving) return
     viewModelScope.launch {
-      _uiState.update { it.copy(isSaving = true, error = null, saveCompleted = false) }
+      _uiState.update { it.copy(isSaving = true, saveError = null, saveCompleted = false) }
       try {
         repository.saveSelectedMonumentIds(selectedIds)
         _uiState.update { it.copy(isSaving = false, saveCompleted = true) }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.update { it.copy(isSaving = false, error = exception) }
+        _uiState.update { it.copy(isSaving = false, saveError = exception) }
       }
     }
   }

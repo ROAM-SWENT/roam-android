@@ -4,6 +4,7 @@ package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -171,6 +172,20 @@ class EditShowcaseScreenTest {
   }
 
   @Test
+  fun searchWithNoMatches_showsEmptySearchState() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(monuments = listOf(ShowcaseMonument("m1", "Tower", "Paris, France")))
+        )
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_search).performTextInput("Berlin")
+
+    composeTestRule.onNodeWithText("No monuments match your search.").assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_monument_list).assertCountEquals(0)
+  }
+
+  @Test
   fun removingSelectedMonument_updatesSelection() {
     val viewModel =
         EditShowcaseViewModel(
@@ -239,6 +254,48 @@ class EditShowcaseScreenTest {
   }
 
   @Test
+  fun saving_disablesSelectionAndRemoval() {
+    val saveGate = CompletableDeferred<Unit>()
+    val repository =
+        TestRepository(
+            monuments = listOf(ShowcaseMonument("m1", "Monument 1")),
+            selectedIds = setOf("m1"),
+            saveGate = saveGate,
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 1_000) { repository.saveStarted }
+
+    composeTestRule.onNodeWithTag("${C.Tag.edit_showcase_monument_prefix}m1").assertIsNotEnabled()
+    composeTestRule.onNodeWithContentDescription("Remove from showcase").assertIsNotEnabled()
+
+    saveGate.complete(Unit)
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun saveError_keepsEditorOpenAndAllowsRetry() {
+    val repository = TestRepository(monuments = listOf(ShowcaseMonument("m1", "Monument 1")))
+    repository.failSaving = true
+    val viewModel = EditShowcaseViewModel(repository)
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_monument_prefix + "m1").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_error).assertIsDisplayed()
+    composeTestRule.onNodeWithText("1/3").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Choose from your collection").assertIsDisplayed()
+
+    repository.failSaving = false
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
   fun previewImage_isUsedForCollectionPhotos() {
     val viewModel =
         EditShowcaseViewModel(
@@ -283,6 +340,7 @@ class EditShowcaseScreenTest {
       private val saveGate: CompletableDeferred<Unit>? = null,
   ) : ShowcaseRepository {
     var failLoading = false
+    var failSaving = false
     var saveStarted = false
 
     override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
@@ -295,6 +353,7 @@ class EditShowcaseScreenTest {
 
     override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
       saveStarted = true
+      if (failSaving) error("save failed")
       saveGate?.await()
     }
   }

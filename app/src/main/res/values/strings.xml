@@ -96,6 +96,8 @@
     <string name="edit_showcase_selected">Selected</string>
     <string name="edit_showcase_empty">You have no scanned monuments to feature yet.</string>
     <string name="edit_showcase_error">Couldn’t load your monuments. Please try again.</string>
+    <string name="edit_showcase_save_error">Couldn’t save your showcase. Try again.</string>
+    <string name="edit_showcase_no_search_results">No monuments match your search.</string>
     <string name="edit_showcase_retry">Retry</string>
     <string name="edit_showcase_remove">Remove from showcase</string>
     <string name="edit_showcase_choose_collection">Choose from your collection</string>

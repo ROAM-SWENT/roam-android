@@ -97,6 +97,8 @@
     <string name="edit_showcase_selected">Sélectionné</string>
     <string name="edit_showcase_empty">Vous n’avez pas encore de monument scanné à présenter.</string>
     <string name="edit_showcase_error">Impossible de charger vos monuments. Réessayez.</string>
+    <string name="edit_showcase_save_error">Impossible d’enregistrer votre vitrine. Réessayez.</string>
+    <string name="edit_showcase_no_search_results">Aucun monument ne correspond à votre recherche.</string>
     <string name="edit_showcase_retry">Réessayer</string>
     <string name="edit_showcase_remove">Retirer de la vitrine</string>
     <string name="edit_showcase_choose_collection">Choisissez dans votre collection</string>

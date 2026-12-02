@@ -150,7 +150,7 @@ fun EditShowcaseScreen(
 
       when {
         state.isLoading -> ShowcaseLoading(modifier = Modifier.weight(1f))
-        state.error != null ->
+        state.loadingError != null ->
             ShowcaseError(modifier = Modifier.weight(1f), onRetry = viewModel::load)
         state.monuments.isEmpty() -> ShowcaseEmpty(modifier = Modifier.weight(1f))
         else -> {
@@ -160,6 +160,7 @@ fun EditShowcaseScreen(
                 selectedIds = state.selectedMonumentIds,
                 onRemove = viewModel::toggleSelection,
                 onReorder = viewModel::reorderSelectedMonument,
+                isSaving = state.isSaving,
                 previewImageRes = previewImageRes,
             )
             Row(
@@ -233,21 +234,37 @@ fun EditShowcaseScreen(
               )
             }
             Spacer(Modifier.height(16.dp))
-            ShowcaseMonumentList(
-                monuments = filteredMonuments,
-                selectedIds = state.selectedMonumentIds.toSet(),
-                onToggle = viewModel::toggleSelection,
-                previewImageRes = previewImageRes,
-                modifier = Modifier.weight(1f),
-            )
+            if (filteredMonuments.isEmpty()) {
+              ShowcaseNoSearchResults(modifier = Modifier.weight(1f))
+            } else {
+              ShowcaseMonumentList(
+                  monuments = filteredMonuments,
+                  selectedIds = state.selectedMonumentIds.toSet(),
+                  onToggle = viewModel::toggleSelection,
+                  isSaving = state.isSaving,
+                  previewImageRes = previewImageRes,
+                  modifier = Modifier.weight(1f),
+              )
+            }
           }
         }
       }
 
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        if (state.saveError != null) {
+          Text(
+              text = stringResource(R.string.edit_showcase_save_error),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.error,
+              modifier =
+                  Modifier.fillMaxWidth()
+                      .padding(bottom = 8.dp)
+                      .testTag(C.Tag.edit_showcase_save_error),
+          )
+        }
         Button(
             onClick = viewModel::save,
-            enabled = !state.isLoading && !state.isSaving && state.error == null,
+            enabled = !state.isLoading && !state.isSaving && state.loadingError == null,
             colors =
                 ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.accentContainer,
@@ -291,6 +308,7 @@ private fun SelectedShowcase(
     selectedIds: List<String>,
     onRemove: (String) -> Unit,
     onReorder: (Int, Int) -> Unit,
+    isSaving: Boolean,
     @DrawableRes previewImageRes: Int?,
 ) {
   val selectedMonuments = selectedIds.mapNotNull { selectedId ->
@@ -310,28 +328,35 @@ private fun SelectedShowcase(
           val dragModifier =
               Modifier.width(cardWidth)
                   .graphicsLayer { translationX = dragOffset }
-                  .pointerInput(index, cardStepPx) {
-                    detectDragGestures(
-                        onDrag = { change, dragAmount ->
-                          change.consume()
-                          dragOffset += dragAmount.x
-                        },
-                        onDragEnd = {
-                          val targetIndex =
-                              (index + (dragOffset / cardStepPx).roundToInt()).coerceIn(
-                                  0,
-                                  selectedMonuments.lastIndex,
-                              )
-                          onReorder(index, targetIndex)
-                          dragOffset = 0f
-                        },
-                        onDragCancel = { dragOffset = 0f },
-                    )
-                  }
+                  .then(
+                      if (isSaving) {
+                        Modifier
+                      } else {
+                        Modifier.pointerInput(index, cardStepPx) {
+                          detectDragGestures(
+                              onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffset += dragAmount.x
+                              },
+                              onDragEnd = {
+                                val targetIndex =
+                                    (index + (dragOffset / cardStepPx).roundToInt()).coerceIn(
+                                        0,
+                                        selectedMonuments.lastIndex,
+                                    )
+                                onReorder(index, targetIndex)
+                                dragOffset = 0f
+                              },
+                              onDragCancel = { dragOffset = 0f },
+                          )
+                        }
+                      }
+                  )
           SelectedShowcaseCard(
               monument = monument,
               position = index + 1,
               onRemove = { onRemove(monument.id) },
+              isSaving = isSaving,
               previewImageRes = previewImageRes,
               modifier = dragModifier,
           )
@@ -352,6 +377,7 @@ private fun SelectedShowcaseCard(
     monument: ShowcaseMonument,
     position: Int,
     onRemove: () -> Unit,
+    isSaving: Boolean,
     @DrawableRes previewImageRes: Int?,
     modifier: Modifier = Modifier,
 ) {
@@ -370,6 +396,7 @@ private fun SelectedShowcaseCard(
         )
         IconButton(
             onClick = onRemove,
+            enabled = !isSaving,
             modifier = Modifier.align(Alignment.TopEnd).size(32.dp),
         ) {
           Surface(
@@ -415,6 +442,7 @@ private fun ShowcaseMonumentList(
     monuments: List<ShowcaseMonument>,
     selectedIds: Set<String>,
     onToggle: (String) -> Unit,
+    isSaving: Boolean,
     @DrawableRes previewImageRes: Int?,
     modifier: Modifier = Modifier,
 ) {
@@ -428,6 +456,7 @@ private fun ShowcaseMonumentList(
           monument = monument,
           selected = monument.id in selectedIds,
           onClick = { onToggle(monument.id) },
+          enabled = !isSaving,
           previewImageRes = previewImageRes,
       )
     }
@@ -439,12 +468,13 @@ private fun ShowcaseMonumentRow(
     monument: ShowcaseMonument,
     selected: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean,
     @DrawableRes previewImageRes: Int?,
 ) {
   Card(
       modifier =
           Modifier.fillMaxWidth()
-              .clickable(onClick = onClick)
+              .clickable(enabled = enabled, onClick = onClick)
               .semantics { role = Role.Checkbox }
               .testTag("${C.Tag.edit_showcase_monument_prefix}${monument.id}"),
       shape = RoundedCornerShape(16.dp),
@@ -557,6 +587,20 @@ private fun ShowcaseEmpty(modifier: Modifier = Modifier) {
   ) {
     Text(
         text = stringResource(R.string.edit_showcase_empty),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun ShowcaseNoSearchResults(modifier: Modifier = Modifier) {
+  Box(
+      modifier = modifier.fillMaxWidth(),
+      contentAlignment = Alignment.Center,
+  ) {
+    Text(
+        text = stringResource(R.string.edit_showcase_no_search_results),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

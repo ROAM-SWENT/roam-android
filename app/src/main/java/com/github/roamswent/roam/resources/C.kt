@@ -238,6 +238,7 @@ object C {
     const val edit_showcase_loading = "edit_showcase_loading"
     const val edit_showcase_search = "edit_showcase_search"
     const val edit_showcase_saving = "edit_showcase_saving"
+    const val edit_showcase_save_error = "edit_showcase_save_error"
     const val edit_showcase_retry_button = "edit_showcase_retry_button"
   }
 }
