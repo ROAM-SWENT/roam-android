@@ -29,7 +29,8 @@ service cloud.firestore {
           'verifiedMonumentCount',
           'avatar',
           'isPublic',
-          'allowFriendRequests'
+          'allowFriendRequests',
+          'showcase'
         ])
         && request.resource.data.uid == uid
         && validUsername(request.resource.data.username)
@@ -40,6 +41,9 @@ service cloud.firestore {
         && (!('isPublic' in request.resource.data) || request.resource.data.isPublic is bool)
         && (!('allowFriendRequests' in request.resource.data)
           || request.resource.data.allowFriendRequests is bool)
+        && (!('showcase' in request.resource.data)
+          || (request.resource.data.showcase is list
+            && request.resource.data.showcase.size() <= 3))
         && existsAfter(
           /databases/$(database)/documents/usernameClaims/$(request.resource.data.usernameLower)
         )
