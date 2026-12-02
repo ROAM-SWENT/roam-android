@@ -8,10 +8,10 @@ import org.junit.Test
 
 class ShowcaseModelsTest {
   @Test
-  fun equalityIncludesPhotoBytesAndAllFields() {
-    val first = ShowcaseMonument("id", "Name", "Location", byteArrayOf(1, 2))
-    val same = ShowcaseMonument("id", "Name", "Location", byteArrayOf(1, 2))
-    val differentPhoto = ShowcaseMonument("id", "Name", "Location", byteArrayOf(1, 3))
+  fun equalityIncludesPhotoReferenceAndAllFields() {
+    val first = ShowcaseMonument("id", "Name", "Location", "thumb-a")
+    val same = ShowcaseMonument("id", "Name", "Location", "thumb-a")
+    val differentPhoto = ShowcaseMonument("id", "Name", "Location", "thumb-b")
 
     assertEquals(first, same)
     assertEquals(first.hashCode(), same.hashCode())
@@ -20,10 +20,10 @@ class ShowcaseModelsTest {
   }
 
   @Test
-  fun defaultLocationAndPhotoAreEmpty() {
+  fun defaultLocationAndPhotoReferenceIsAbsent() {
     val monument = ShowcaseMonument("id", "Name")
 
     assertEquals("", monument.location)
-    assertEquals(0, monument.photoBytes.size)
+    assertEquals(null, monument.photoReference)
   }
 }

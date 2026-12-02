@@ -270,7 +270,7 @@ class EditShowcaseScreenTest {
                 monuments =
                     listOf(
                         ShowcaseMonument("missing", "Missing"),
-                        ShowcaseMonument("bytes", "Bytes", photoBytes = byteArrayOf(1, 2, 3)),
+                        ShowcaseMonument("reference", "Reference", photoReference = "thumb-ref"),
                     )
             )
         )
@@ -279,7 +279,7 @@ class EditShowcaseScreenTest {
     composeTestRule
         .onNodeWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
         .assertIsDisplayed()
-    composeTestRule.onNodeWithText("Bytes").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Reference").assertIsDisplayed()
   }
 
   @Test

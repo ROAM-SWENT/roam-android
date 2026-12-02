@@ -607,9 +607,9 @@ private fun MonumentPhoto(
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
     )
-  } else if (monument.photoBytes.isNotEmpty()) {
+  } else if (!monument.photoReference.isNullOrBlank()) {
     Image(
-        painter = rememberAsyncImagePainter(monument.photoBytes),
+        painter = rememberAsyncImagePainter(monument.photoReference),
         contentDescription = monument.name,
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(RoundedCornerShape(12.dp)),

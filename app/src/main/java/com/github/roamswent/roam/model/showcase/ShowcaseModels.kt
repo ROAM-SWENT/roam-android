@@ -7,16 +7,6 @@ data class ShowcaseMonument(
     val id: String,
     val name: String,
     val location: String = "",
-    val photoBytes: ByteArray = ByteArray(0),
-) {
-  override fun equals(other: Any?): Boolean =
-      other is ShowcaseMonument &&
-          id == other.id &&
-          name == other.name &&
-          location == other.location &&
-          photoBytes.contentEquals(other.photoBytes)
-
-  override fun hashCode(): Int =
-      31 * (31 * (31 * id.hashCode() + name.hashCode()) + location.hashCode()) +
-          photoBytes.contentHashCode()
-}
+    /** Thumbnail URL or storage reference resolved by the showcase backend. */
+    val photoReference: String? = null,
+)
