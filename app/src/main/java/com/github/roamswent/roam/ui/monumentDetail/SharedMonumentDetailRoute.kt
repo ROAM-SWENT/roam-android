@@ -24,7 +24,7 @@ import com.github.roamswent.roam.model.guide.toMonumentGuide
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.resources.C
-import com.github.roamswent.roam.ui.collection.WishlistMembershipViewModel
+import com.github.roamswent.roam.ui.collection.WishlistViewModel
 import kotlinx.coroutines.CancellationException
 
 private sealed interface SharedGuideState {
@@ -50,8 +50,8 @@ fun SharedMonumentDetailRoute(
 ) {
   val resolvedWishlistRepository =
       remember(wishlistRepository) { wishlistRepository ?: FirestoreWishlistRepository() }
-  val wishlistViewModel: WishlistMembershipViewModel = viewModel {
-    WishlistMembershipViewModel(resolvedWishlistRepository)
+  val wishlistViewModel: WishlistViewModel = viewModel {
+    WishlistViewModel(resolvedWishlistRepository)
   }
   val wishlistState by wishlistViewModel.uiState.collectAsState()
   LaunchedEffect(wishlistViewModel) { wishlistViewModel.loadWishlistEntries() }

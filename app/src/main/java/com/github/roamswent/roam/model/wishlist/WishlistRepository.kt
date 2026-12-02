@@ -56,6 +56,18 @@ interface WishlistRepository {
   suspend fun getResolvedWishlist(): List<ResolvedWishlistItem>
 
   /**
+   * Resolves only the guides referenced by [items], without reading the wishlist again. Entries
+   * degrade to [ResolvedWishlistItem.Unavailable] like in [getResolvedWishlist].
+   *
+   * @param items The wishlist entries to resolve.
+   * @return One [ResolvedWishlistItem] per entry of [items].
+   */
+  suspend fun resolveWishlistItems(items: List<WishlistItem>): List<ResolvedWishlistItem> {
+    val keys = items.mapTo(mutableSetOf()) { it.monumentKey }
+    return getResolvedWishlist().filter { it.item.monumentKey in keys }
+  }
+
+  /**
    * Returns the public profiles of accepted friends who have wishlisted [monumentKey].
    *
    * @param monumentKey The canonical monument key to check across accepted friends.

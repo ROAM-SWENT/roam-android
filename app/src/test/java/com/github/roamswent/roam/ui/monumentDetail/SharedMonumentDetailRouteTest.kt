@@ -185,6 +185,13 @@ class SharedMonumentDetailRouteTest {
             resolved++
             return wishlist.getResolvedWishlist()
           }
+
+          override suspend fun resolveWishlistItems(
+              items: List<WishlistItem>
+          ): List<ResolvedWishlistItem> {
+            resolved++
+            return wishlist.resolveWishlistItems(items)
+          }
         }
     setRoute(
         FakeMonumentSharingRepository(mapOf("friend" to listOf(louvre))),

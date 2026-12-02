@@ -33,8 +33,7 @@ class WishlistMembershipViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private val repository = FakeWishlistRepository()
 
-  private fun createViewModel(repository: WishlistRepository) =
-      WishlistMembershipViewModel(repository)
+  private fun createViewModel(repository: WishlistRepository) = WishlistViewModel(repository)
 
   private val guide =
       Guide(
@@ -64,6 +63,13 @@ class WishlistMembershipViewModelTest {
               override suspend fun getResolvedWishlist(): List<ResolvedWishlistItem> {
                 resolved++
                 return repository.getResolvedWishlist()
+              }
+
+              override suspend fun resolveWishlistItems(
+                  items: List<WishlistItem>
+              ): List<ResolvedWishlistItem> {
+                resolved++
+                return repository.resolveWishlistItems(items)
               }
             }
         val viewModel = createViewModel(counting)
