@@ -363,4 +363,7 @@
     <string name="onboarding_friends_eyebrow">FRIENDS</string>
     <string name="onboarding_friends_title">Explore together</string>
     <string name="onboarding_friends_body">Share guides with the friends you choose and climb the leaderboard. Your collection is private by default.</string>
+    <string name="home_recent_scans_title">Recently scanned</string>
+    <string name="home_recent_scans_empty">No monuments yet. Scan one to see it here.</string>
+    <string name="home_recent_scans_error">Couldn’t load your recent monuments.</string>
 </resources>

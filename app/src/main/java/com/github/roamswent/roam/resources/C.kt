@@ -12,6 +12,10 @@ object C {
   object Tag {
     const val main_screen_container = "main_screen_container"
     const val home_screen_container = "home_screen_container"
+    const val home_recent_scans = "home_recent_scans"
+    const val home_recent_scan_card = "home_recent_scan_card"
+    const val home_recent_scans_empty = "home_recent_scans_empty"
+    const val home_recent_scans_error = "home_recent_scans_error"
     const val dock_container = "dock_container"
     const val dock_tab_home = "dock_tab_home"
     const val dock_tab_friends = "dock_tab_friends"

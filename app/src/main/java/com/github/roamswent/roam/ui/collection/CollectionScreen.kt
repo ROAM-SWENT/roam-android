@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Google Antigravity <noreply@google.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.collection
 
 import androidx.compose.foundation.BorderStroke
@@ -1326,7 +1327,7 @@ private fun ShareFriendRow(
  * whose photo cannot be decoded, shows a placeholder instead.
  */
 @Composable
-private fun GuidePhoto(guide: Guide) {
+internal fun GuidePhoto(guide: Guide) {
   val photoModifier = Modifier.fillMaxWidth().aspectRatio(1f)
   if (guide.photoBytes.isEmpty()) {
     PhotoPlaceholder(photoModifier, C.Tag.collection_card_photo_placeholder)

@@ -5,6 +5,7 @@
  * Co-authored-by: Codex <codex@openai.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam
@@ -914,6 +915,62 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.collection_grid)
     assertEquals(listOf(Routes.Home, Routes.Collection), backStackRoutes(navController))
+  }
+
+  /** Home lists recent scans from the shared repository; tapping one opens its guide. */
+  @Test
+  fun recentScanOnHomeOpensItsGuide() {
+    lateinit var navController: NavHostController
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A symbol of Paris.",
+        )
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(listOf(guide)),
+    )
+    waitAndAssertDisplayed(C.Tag.home_recent_scan_card)
+
+    composeTestRule.onNodeWithTag(C.Tag.home_recent_scan_card).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Eiffel Tower")
+    assertEquals(
+        listOf(Routes.Home, Routes.MonumentDetailPattern),
+        backStackRoutes(navController),
+    )
+  }
+
+  /** Home keeps its ViewModel across tabs, so returning to it retries a failed observation. */
+  @Test
+  fun returningToHomeRetriesFailedRecentScans() {
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A symbol of Paris.",
+        )
+    val repository =
+        FakeSavedGuideRepository(listOf(guide)).apply { loadError = IllegalStateException() }
+    showAuthenticatedHome(savedGuideRepository = repository)
+    waitAndAssertDisplayed(C.Tag.home_recent_scans_error)
+
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_collection).performClick()
+    waitAndAssertDisplayed(C.Tag.collection_screen)
+    repository.loadError = null
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
+
+    waitAndAssertDisplayed(C.Tag.home_recent_scan_card)
   }
 
   @Test

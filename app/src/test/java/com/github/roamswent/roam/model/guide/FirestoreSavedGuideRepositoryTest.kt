@@ -15,6 +15,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QueryDocumentSnapshot
 import com.google.firebase.firestore.QuerySnapshot
 import io.mockk.Runs
@@ -291,6 +292,70 @@ class FirestoreSavedGuideRepositoryTest {
 
     assertEquals(listOf(listOf(guide)), emissions)
     verify { savedGuidesCollection.addSnapshotListener(MetadataChanges.INCLUDE, any()) }
+    verify { registration.remove() }
+  }
+
+  @Test
+  fun observeRecentGuidesLetsFirestoreSortAndLimit() = runTest {
+    val orderedQuery = mockk<Query>()
+    val limitedQuery = mockk<Query>()
+    val document = mockk<QueryDocumentSnapshot>()
+    val snapshot = mockk<QuerySnapshot>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    every { savedGuidesCollection.orderBy("discoveryDate", Query.Direction.DESCENDING) } returns
+        orderedQuery
+    every { orderedQuery.limit(10) } returns limitedQuery
+    every { limitedQuery.addSnapshotListener(MetadataChanges.INCLUDE, any()) } answers
+        {
+          secondArg<EventListener<QuerySnapshot>>().onEvent(snapshot, null)
+          registration
+        }
+    every { snapshot.documents } returns listOf(document)
+    every { document.id } returns guide.id
+    every { document.data } returns GuideFirestoreMapper.toFields(guide)
+
+    val emissions = repository.observeRecentGuides(10).take(1).toList()
+
+    assertEquals(listOf(listOf(guide)), emissions)
+    verify(exactly = 0) {
+      savedGuidesCollection.addSnapshotListener(
+          MetadataChanges.INCLUDE,
+          any<EventListener<QuerySnapshot>>(),
+      )
+    }
+    verify { registration.remove() }
+  }
+
+  @Test
+  fun observingWithoutUserFailsTheFlowInsteadOfTheCaller() = runTest {
+    every { auth.currentUser } returns null
+
+    val savedGuides = repository.observeSavedGuides()
+    val recentGuides = repository.observeRecentGuides(10)
+
+    assertTrue(captureFailure { savedGuides.toList() } is IllegalStateException)
+    assertTrue(captureFailure { recentGuides.toList() } is IllegalStateException)
+  }
+
+  @Test
+  fun observeRecentGuidesPropagatesListenerErrors() = runTest {
+    val orderedQuery = mockk<Query>()
+    val limitedQuery = mockk<Query>()
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+    val listenerError =
+        FirebaseFirestoreException("listener failed", FirebaseFirestoreException.Code.UNKNOWN)
+    every { savedGuidesCollection.orderBy("discoveryDate", Query.Direction.DESCENDING) } returns
+        orderedQuery
+    every { orderedQuery.limit(3) } returns limitedQuery
+    every { limitedQuery.addSnapshotListener(MetadataChanges.INCLUDE, any()) } answers
+        {
+          secondArg<EventListener<QuerySnapshot>>().onEvent(null, listenerError)
+          registration
+        }
+
+    val error = captureFailure { repository.observeRecentGuides(3).toList() }
+
+    assertTrue(error === listenerError)
     verify { registration.remove() }
   }
 

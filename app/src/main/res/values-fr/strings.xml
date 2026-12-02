@@ -364,4 +364,7 @@
     <string name="onboarding_friends_eyebrow">AMIS</string>
     <string name="onboarding_friends_title">Explorez ensemble</string>
     <string name="onboarding_friends_body">Partagez vos guides avec les amis de votre choix et grimpez dans le classement. Votre collection est privée par défaut.</string>
+    <string name="home_recent_scans_title">Récemment scannés</string>
+    <string name="home_recent_scans_empty">Aucun monument pour l’instant. Scannez-en un pour le voir ici.</string>
+    <string name="home_recent_scans_error">Impossible de charger vos monuments récents.</string>
 </resources>

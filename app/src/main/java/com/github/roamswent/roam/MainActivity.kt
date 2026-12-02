@@ -4,6 +4,7 @@
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  * Co-authored-by: Codex <codex@openai.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam
@@ -92,6 +93,7 @@ import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.friends.FriendsRoute
 import com.github.roamswent.roam.ui.home.HomeScreen
 import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.home.RecentScansViewModel
 import com.github.roamswent.roam.ui.home.rememberInternetConnectivity
 import com.github.roamswent.roam.ui.monumentDetail.SavedMonumentDetailRoute
 import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
@@ -576,6 +578,12 @@ internal fun RoamApp(
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
+        val recentScansViewModel: RecentScansViewModel = viewModel {
+          RecentScansViewModel(savedGuideRepository.value)
+        }
+        val recentScans by recentScansViewModel.uiState.collectAsStateWithLifecycle()
+        // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
+        LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
         RefreshProfileOnResume(homeViewModel)
         // HomeScreen and the dock apply their own status/nav bar insets, so the
         // scaffold only contributes the ScreenBackground behind the status bar.
@@ -592,6 +600,10 @@ internal fun RoamApp(
               onDockDestinationSelected = onDockDestinationSelected,
               onProfileClicked = onProfileClicked,
               isConnectedToInternet = isOnline,
+              recentScans = recentScans,
+              onRecentScanClick = { guideId ->
+                navController.navigate(Routes.monumentDetail(guideId))
+              },
           )
         }
       }
