@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
@@ -98,7 +97,6 @@ fun FriendsRoute(
   val state by viewModel.uiState.collectAsState()
 
   var isSharedRequested by rememberSaveable { mutableStateOf(false) }
-  val context = LocalContext.current
   val sharedViewModel: SharedMonumentsViewModel? =
       if (isSharedRequested) {
         viewModel {
