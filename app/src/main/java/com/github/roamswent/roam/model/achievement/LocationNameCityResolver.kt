@@ -19,18 +19,25 @@ class LocationNameCityResolver(
 ) : CityResolver {
 
   /**
-   * Resolves distinct normalized city names across [guides].
+   * Resolves distinct normalized city-and-country keys across [guides].
+   *
+   * Each non-blank city is paired with its normalized country as `"city|country"` to avoid
+   * collapsing same-named cities in different countries, falling back to `"city"` when the resolved
+   * country is empty.
    *
    * @param guides The user's saved guides to inspect.
-   * @return A set of trimmed, root-lowercased city names for all resolvable guides.
+   * @return A set of trimmed, root-lowercased city-and-country keys (or city names when country is
+   *   empty) for all resolvable guides.
    */
   override suspend fun resolveDistinctCities(guides: List<Guide>): Set<String> {
     val distinctCoords = guides.mapNotNull { it.location?.coarsened() }.distinct()
     val cities = linkedSetOf<String>()
     for (coords in distinctCoords) {
-      val city = locationNameResolver.resolve(coords)?.city?.trim().orEmpty()
+      val resolved = locationNameResolver.resolve(coords) ?: continue
+      val city = resolved.city.trim().lowercase(Locale.ROOT)
       if (city.isNotEmpty()) {
-        cities += city.lowercase(Locale.ROOT)
+        val country = resolved.country.trim().lowercase(Locale.ROOT)
+        cities += if (country.isNotEmpty()) "$city|$country" else city
       }
     }
     return cities
