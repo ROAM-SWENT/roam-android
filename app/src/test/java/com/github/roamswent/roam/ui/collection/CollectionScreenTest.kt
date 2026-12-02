@@ -817,6 +817,7 @@ class CollectionScreenTest {
             available = downward,
             source = NestedScrollSource.UserInput,
             canScrollBackward = false,
+            canScrollForward = true,
         ),
     )
     assertEquals(
@@ -825,6 +826,7 @@ class CollectionScreenTest {
             available = downward,
             source = NestedScrollSource.UserInput,
             canScrollBackward = true,
+            canScrollForward = true,
         ),
     )
     assertEquals(
@@ -833,6 +835,7 @@ class CollectionScreenTest {
             available = Offset(x = 0f, y = -12f),
             source = NestedScrollSource.UserInput,
             canScrollBackward = false,
+            canScrollForward = true,
         ),
     )
     assertEquals(
@@ -841,6 +844,49 @@ class CollectionScreenTest {
             available = downward,
             source = NestedScrollSource.SideEffect,
             canScrollBackward = false,
+            canScrollForward = true,
+        ),
+    )
+  }
+
+  @Test
+  fun friendListPreScrollConsumesUpwardUserInputOnlyAtTheBottom() {
+    val upward = Offset(x = 3f, y = -12f)
+
+    assertEquals(
+        Offset(x = 0f, y = -12f),
+        consumeFriendListPreScroll(
+            available = upward,
+            source = NestedScrollSource.UserInput,
+            canScrollBackward = true,
+            canScrollForward = false,
+        ),
+    )
+    assertEquals(
+        Offset.Zero,
+        consumeFriendListPreScroll(
+            available = upward,
+            source = NestedScrollSource.UserInput,
+            canScrollBackward = true,
+            canScrollForward = true,
+        ),
+    )
+    assertEquals(
+        Offset.Zero,
+        consumeFriendListPreScroll(
+            available = Offset(x = 0f, y = 12f),
+            source = NestedScrollSource.UserInput,
+            canScrollBackward = true,
+            canScrollForward = false,
+        ),
+    )
+    assertEquals(
+        Offset.Zero,
+        consumeFriendListPreScroll(
+            available = upward,
+            source = NestedScrollSource.SideEffect,
+            canScrollBackward = true,
+            canScrollForward = false,
         ),
     )
   }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1142,13 +1141,15 @@ internal fun GuideSharingDialog(
                         available = available,
                         source = source,
                         canScrollBackward = friendListState.canScrollBackward,
+                        canScrollForward = friendListState.canScrollForward,
                     )
                   }
                 }
               }
           LazyColumn(
               modifier =
-                  Modifier.fillMaxWidth()
+                  Modifier.weight(1f, fill = false)
+                      .fillMaxWidth()
                       .heightIn(max = 280.dp)
                       .nestedScroll(friendListNestedScrollConnection),
               state = friendListState,
@@ -1186,7 +1187,6 @@ internal fun GuideSharingDialog(
           }
         }
       }
-      Spacer(Modifier.weight(1f, fill = false))
       Text(
           text =
               pluralStringResource(
@@ -1199,7 +1199,7 @@ internal fun GuideSharingDialog(
           modifier = Modifier.align(Alignment.End),
       )
       Row(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Button(
@@ -1241,8 +1241,13 @@ internal fun consumeFriendListPreScroll(
     available: Offset,
     source: NestedScrollSource,
     canScrollBackward: Boolean,
+    canScrollForward: Boolean,
 ): Offset =
-    if (source == NestedScrollSource.UserInput && available.y > 0f && !canScrollBackward) {
+    if (source != NestedScrollSource.UserInput) {
+      Offset.Zero
+    } else if (available.y > 0f && !canScrollBackward) {
+      Offset(x = 0f, y = available.y)
+    } else if (available.y < 0f && !canScrollForward) {
       Offset(x = 0f, y = available.y)
     } else {
       Offset.Zero
