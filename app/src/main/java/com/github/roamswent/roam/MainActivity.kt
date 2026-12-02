@@ -118,6 +118,7 @@ import com.github.roamswent.roam.ui.permission.rememberCameraAvailability
 import com.github.roamswent.roam.ui.permission.rememberCameraPermissionController
 import com.github.roamswent.roam.ui.permission.rememberLocationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.FriendProfileScreen
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
 import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
@@ -766,11 +767,50 @@ internal fun RoamApp(
               profileName = userName,
               profileAvatarBytes = avatarBytes,
               onProfileClicked = onProfileClicked,
+              onFriendClicked = { friend ->
+                navController.currentBackStackEntry
+                    ?.savedStateHandle
+                    ?.set(
+                        Routes.FriendProfileAvatarStateKey,
+                        friend.avatarBytes,
+                    )
+                navController.navigate(Routes.friendProfile(friend.id, friend.username))
+              },
               onFriendCollectionClicked = { friend ->
                 navController.navigate(Routes.friendCollection(friend.id, friend.username))
               },
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
+          )
+        }
+      }
+
+      composable(
+          Routes.FriendProfilePattern,
+          arguments =
+              listOf(
+                  navArgument(Routes.FriendUidArg) { type = NavType.StringType },
+                  navArgument(Routes.FriendNameArg) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                  },
+              ),
+      ) { backStackEntry ->
+        val friendName = backStackEntry.arguments?.getString(Routes.FriendNameArg).orEmpty()
+        val dockClearance = dockContentClearance()
+        DockedScaffold(containerColor = dockedScreenBackground) { innerPadding ->
+          FriendProfileScreen(
+              friendName = friendName,
+              avatarBytes =
+                  navController.previousBackStackEntry
+                      ?.savedStateHandle
+                      ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey),
+              onBackClick = { navController.popBackStack() },
+              modifier =
+                  Modifier.padding(
+                      top = innerPadding.calculateTopPadding(),
+                      bottom = dockClearance,
+                  ),
           )
         }
       }
