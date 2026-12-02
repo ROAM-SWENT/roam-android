@@ -70,6 +70,16 @@
     <string name="friends_cancel_action">Annuler</string>
     <string name="friends_dismiss_action">Fermer</string>
     <string name="friends_view_collection_description">Voir les monuments partagés par %1$s</string>
+    <string name="friend_profile_title">Profil de %1$s</string>
+    <string name="friend_profile_level">Niveau %1$d · %2$s</string>
+    <string name="friend_profile_scanned">Scannés</string>
+    <string name="friend_profile_cities_visited">Villes visitées</string>
+    <string name="friend_profile_friends_count">Amis</string>
+    <string name="friend_profile_showcase_title">Vitrine de monuments</string>
+    <string name="friend_profile_showcase_subtitle">Les meilleures découvertes de %1$s</string>
+    <string name="friend_profile_showcase_empty">Aucune découverte à afficher pour le moment.</string>
+    <string name="friend_profile_read_guide">Lire le guide &gt;</string>
+    <string name="friend_profile_photo_description">Photo de %1$s</string>
     <string name="friend_collection_title">Monuments de %1$s</string>
     <string name="friend_collection_error">Impossible de charger cette collection. Veuillez réessayer.</string>
     <string name="friend_collection_empty_title">Aucun monument partagé</string>

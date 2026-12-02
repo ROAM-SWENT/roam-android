@@ -70,6 +70,16 @@
     <string name="friends_cancel_action">Cancel</string>
     <string name="friends_dismiss_action">Dismiss</string>
     <string name="friends_view_collection_description">View monuments shared by %1$s</string>
+    <string name="friend_profile_title">%1$s\'s profile</string>
+    <string name="friend_profile_level">Level %1$d · %2$s</string>
+    <string name="friend_profile_scanned">Scanned</string>
+    <string name="friend_profile_cities_visited">Cities visited</string>
+    <string name="friend_profile_friends_count">Friends</string>
+    <string name="friend_profile_showcase_title">Monument showcase</string>
+    <string name="friend_profile_showcase_subtitle">%1$s\'s best discoveries</string>
+    <string name="friend_profile_showcase_empty">No discoveries to show yet.</string>
+    <string name="friend_profile_read_guide">Read the guide &gt;</string>
+    <string name="friend_profile_photo_description">Photo of %1$s</string>
     <string name="friend_collection_title">%1$s\'s monuments</string>
     <string name="friend_collection_error">Couldn’t load this collection. Please try again.</string>
     <string name="friend_collection_empty_title">No shared monuments yet</string>
