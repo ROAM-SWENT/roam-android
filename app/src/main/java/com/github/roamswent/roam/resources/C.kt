@@ -225,5 +225,14 @@ object C {
     const val profile_overview_container = "profile_overview_container"
     const val profile_overview_header_card = "profile_overview_header_card"
     const val profile_settings_container = "profile_settings_container"
+    const val edit_showcase_screen = "edit_showcase_screen"
+    const val edit_showcase_back_button = "edit_showcase_back_button"
+    const val edit_showcase_title = "edit_showcase_title"
+    const val edit_showcase_monument_list = "edit_showcase_monument_list"
+    const val edit_showcase_monument_prefix = "edit_showcase_monument_"
+    const val edit_showcase_missing_image = "edit_showcase_missing_image"
+    const val edit_showcase_save_button = "edit_showcase_save_button"
+    const val edit_showcase_empty = "edit_showcase_empty"
+    const val edit_showcase_retry_button = "edit_showcase_retry_button"
   }
 }
