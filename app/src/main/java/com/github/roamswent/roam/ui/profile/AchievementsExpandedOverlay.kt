@@ -43,11 +43,14 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.resources.C
-import com.github.roamswent.roam.ui.theme.accentIcon
+import com.github.roamswent.roam.ui.theme.achievementDivider
+import com.github.roamswent.roam.ui.theme.achievementLockedBadgeContainer
+import com.github.roamswent.roam.ui.theme.achievementLockedBadgeIcon
 import com.github.roamswent.roam.ui.theme.achievementProgressIndicator
 import com.github.roamswent.roam.ui.theme.achievementProgressTrack
+import com.github.roamswent.roam.ui.theme.achievementUnlockedBadgeContainer
+import com.github.roamswent.roam.ui.theme.achievementUnlockedBadgeIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
-import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.screenBackground
 import com.github.roamswent.roam.ui.theme.secondaryText
 import java.text.DateFormat
@@ -138,7 +141,10 @@ fun AchievementsExpandedOverlay(
             }
           }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 20.dp),
+            color = MaterialTheme.achievementDivider,
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag(C.Tag.profile_achievements_overlay_list),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -174,7 +180,7 @@ fun AchievementsExpandedOverlay(
               Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ObtainedAchievementRow(item = item, locale = locale)
                 if (index < partitioned.obtained.lastIndex) {
-                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  HorizontalDivider(color = MaterialTheme.achievementDivider)
                 }
               }
             }
@@ -211,7 +217,7 @@ fun AchievementsExpandedOverlay(
               Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 InProgressAchievementRow(item = item)
                 if (index < partitioned.inProgress.lastIndex) {
-                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  HorizontalDivider(color = MaterialTheme.achievementDivider)
                 }
               }
             }
@@ -233,14 +239,14 @@ private fun ObtainedAchievementRow(item: AchievementProgress, locale: Locale) {
   ) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.guideCalloutContainer,
+        color = MaterialTheme.achievementUnlockedBadgeContainer,
         modifier = Modifier.size(44.dp),
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
             imageVector = achievementIconFor(item.definition.id),
             contentDescription = null,
-            tint = MaterialTheme.accentIcon,
+            tint = MaterialTheme.achievementUnlockedBadgeIcon,
             modifier = Modifier.size(22.dp),
         )
       }
@@ -287,14 +293,14 @@ private fun InProgressAchievementRow(item: AchievementProgress) {
     ) {
       Surface(
           shape = CircleShape,
-          color = MaterialTheme.screenBackground,
+          color = MaterialTheme.achievementLockedBadgeContainer,
           modifier = Modifier.size(44.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(
               imageVector = achievementIconFor(item.definition.id),
               contentDescription = null,
-              tint = MaterialTheme.secondaryText,
+              tint = MaterialTheme.achievementLockedBadgeIcon,
               modifier = Modifier.size(22.dp),
           )
         }

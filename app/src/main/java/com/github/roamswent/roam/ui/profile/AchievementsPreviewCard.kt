@@ -32,6 +32,9 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.accentIcon
+import com.github.roamswent.roam.ui.theme.achievementDivider
+import com.github.roamswent.roam.ui.theme.achievementUnlockedBadgeContainer
+import com.github.roamswent.roam.ui.theme.achievementUnlockedBadgeIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.secondaryText
@@ -118,7 +121,7 @@ fun AchievementsPreviewCard(
         visibleItems.forEachIndexed { index, item ->
           AchievementPreviewRow(item = item)
           if (index < visibleItems.lastIndex) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.achievementDivider)
           }
         }
       }
@@ -137,14 +140,14 @@ private fun AchievementPreviewRow(item: AchievementProgress) {
   ) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.guideCalloutContainer,
+        color = MaterialTheme.achievementUnlockedBadgeContainer,
         modifier = Modifier.size(44.dp),
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
             imageVector = achievementIconFor(item.definition.id),
             contentDescription = null,
-            tint = MaterialTheme.accentIcon,
+            tint = MaterialTheme.achievementUnlockedBadgeIcon,
             modifier = Modifier.size(22.dp),
         )
       }
