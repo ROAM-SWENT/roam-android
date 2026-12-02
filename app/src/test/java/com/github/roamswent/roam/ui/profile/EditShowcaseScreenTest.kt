@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,6 +23,7 @@ import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -118,6 +120,50 @@ class EditShowcaseScreenTest {
         .performTouchInput { swipeRight() }
 
     composeTestRule.onNodeWithTag("${C.Tag.edit_showcase_position_prefix}m1").assertTextEquals("2")
+  }
+
+  @Test
+  fun selectedCardsKeepSameWidthAndStayCentered() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(
+                monuments =
+                    listOf(
+                        ShowcaseMonument("m1", "Monument 1"),
+                        ShowcaseMonument("m2", "Monument 2"),
+                    )
+            )
+        )
+    setContent(viewModel)
+
+    val screenBounds =
+        composeTestRule.onNodeWithTag(C.Tag.edit_showcase_screen).getUnclippedBoundsInRoot()
+    composeTestRule.onNodeWithTag("${C.Tag.edit_showcase_monument_prefix}m1").performClick()
+    val oneCard =
+        composeTestRule
+            .onNodeWithTag("${C.Tag.edit_showcase_selected_monument_prefix}m1")
+            .getUnclippedBoundsInRoot()
+
+    composeTestRule.onNodeWithTag("${C.Tag.edit_showcase_monument_prefix}m2").performClick()
+    val firstCard =
+        composeTestRule
+            .onNodeWithTag("${C.Tag.edit_showcase_selected_monument_prefix}m1")
+            .getUnclippedBoundsInRoot()
+    val secondCard =
+        composeTestRule
+            .onNodeWithTag("${C.Tag.edit_showcase_selected_monument_prefix}m2")
+            .getUnclippedBoundsInRoot()
+
+    assertEquals(
+        (oneCard.right - oneCard.left).value,
+        (firstCard.right - firstCard.left).value,
+        0.1f,
+    )
+    assertEquals(
+        ((screenBounds.left + screenBounds.right) / 2f).value,
+        ((firstCard.left + secondCard.right) / 2f).value,
+        0.1f,
+    )
   }
 
   @Test

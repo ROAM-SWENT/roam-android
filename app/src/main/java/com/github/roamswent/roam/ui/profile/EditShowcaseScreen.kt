@@ -334,10 +334,13 @@ private fun SelectedShowcase(
   Column(modifier = Modifier.fillMaxWidth()) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
       val spacing = 12.dp
-      val cardWidth = (maxWidth - spacing * (selectedMonuments.size - 1)) / selectedMonuments.size
+      val cardWidth = (maxWidth - spacing * 2) / 3
       val cardStepPx = with(LocalDensity.current) { (cardWidth + spacing).toPx() }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+      Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
+      ) {
         selectedMonuments.forEachIndexed { index, monument ->
           var dragOffset by remember(monument.id) { mutableStateOf(0f) }
           val dragModifier =
