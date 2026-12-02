@@ -344,4 +344,23 @@
     <string name="profile_title">Profil</string>
     <string name="profile_tab_overview">Vue d\'ensemble</string>
     <string name="profile_tab_settings">Paramètres</string>
+    <string name="onboarding_skip">Passer</string>
+    <string name="onboarding_next">Suivant</string>
+    <string name="onboarding_get_started">Commencer</string>
+    <string name="onboarding_page_indicator">Page %1$d sur %2$d</string>
+    <string name="onboarding_scan_eyebrow">BIENVENUE SUR ROAM</string>
+    <string name="onboarding_scan_title">Photographiez un monument</string>
+    <string name="onboarding_scan_body">Pointez votre appareil photo vers un monument, ou choisissez une photo de votre galerie. Roam vous dit ce que vous regardez.</string>
+    <string name="onboarding_guide_eyebrow">VOTRE GUIDE IA</string>
+    <string name="onboarding_guide_title">Découvrez son histoire</string>
+    <string name="onboarding_guide_body">Histoire, culture locale et anecdotes, adaptées aux centres d’intérêt que vous choisissez.</string>
+    <string name="onboarding_collection_eyebrow">COLLECTION</string>
+    <string name="onboarding_collection_title">Gardez chaque découverte</string>
+    <string name="onboarding_collection_body">Vos guides sont enregistrés automatiquement. Ajoutez des favoris, créez une liste d’envies et retrouvez-les à tout moment.</string>
+    <string name="onboarding_explore_eyebrow">EXPLORER</string>
+    <string name="onboarding_explore_title">Votre monde sur une carte</string>
+    <string name="onboarding_explore_body">Retrouvez les monuments que vous avez visités et ceux que vos amis partagent avec vous, sur une seule carte.</string>
+    <string name="onboarding_friends_eyebrow">AMIS</string>
+    <string name="onboarding_friends_title">Explorez ensemble</string>
+    <string name="onboarding_friends_body">Partagez vos guides avec les amis de votre choix et grimpez dans le classement. Votre collection est privée par défaut.</string>
 </resources>

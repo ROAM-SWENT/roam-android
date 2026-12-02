@@ -102,6 +102,8 @@ import com.github.roamswent.roam.ui.notifications.NotificationCleanup
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationParser
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
+import com.github.roamswent.roam.ui.onboarding.OnboardingRoute
+import com.github.roamswent.roam.ui.onboarding.OnboardingViewModel
 import com.github.roamswent.roam.ui.permission.CameraPermissionDialog
 import com.github.roamswent.roam.ui.permission.CameraPermissionState
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
@@ -272,8 +274,9 @@ internal fun RoamApp(
       remember(context.applicationContext) {
         SharedPreferencesNotificationPermissionDecisionRepository(context.applicationContext)
       }
+  // Home becomes the navigation root, whether the user arrives from sign-in or from onboarding.
   val navigateToHome = {
-    navController.navigate(Routes.Home) { popUpTo(Routes.SignIn) { inclusive = true } }
+    navController.navigate(Routes.Home) { popUpTo(navController.graph.id) { inclusive = true } }
   }
   val notificationPermissionController =
       rememberNotificationPermissionController(notificationPermissionDecisionRepository) {
@@ -319,6 +322,14 @@ internal fun RoamApp(
       rememberLocationPermissionController(locationPermissionDecisionRepository) {
         requestNotificationPermission()
       }
+  // Asked once the user is signed in and has seen onboarding, then Home opens.
+  val requestPostSignInPermissions = {
+    if (locationPermissionController.state.value.decision == LocationPermissionDecision.NOT_ASKED) {
+      locationPermissionController.requestPermission()
+    } else {
+      requestNotificationPermission()
+    }
+  }
   val cameraAvailable = rememberCameraAvailability()
   var showPermissionDialog by remember { mutableStateOf(false) }
   val permissionController = rememberCameraPermissionController { granted ->
@@ -369,13 +380,14 @@ internal fun RoamApp(
                 currentBackStackEntry?.destination?.route == Routes.EmailVerification ||
                 currentBackStackEntry?.destination?.route == Routes.RegisterProfile
         ) {
-          if (
-              locationPermissionController.state.value.decision ==
-                  LocationPermissionDecision.NOT_ASKED
-          ) {
-            locationPermissionController.requestPermission()
+          // Only a new account passes through profile registration, so returning users who sign
+          // in, on any device, skip onboarding.
+          if (currentBackStackEntry?.destination?.route == Routes.RegisterProfile) {
+            navController.navigate(Routes.Onboarding) {
+              popUpTo(navController.graph.id) { inclusive = true }
+            }
           } else {
-            requestNotificationPermission()
+            requestPostSignInPermissions()
           }
         }
       }
@@ -405,6 +417,7 @@ internal fun RoamApp(
                     Routes.SignUp,
                     Routes.EmailVerification,
                     Routes.RegisterProfile,
+                    Routes.Onboarding,
                 ) &&
             pendingNotificationNavigation != null
     ) {
@@ -552,6 +565,10 @@ internal fun RoamApp(
       }
       composable(Routes.RegisterProfile) {
         RegisterProfileScreen(registerProfileViewModel, onCancel = cancelProfileRegistration)
+      }
+      composable(Routes.Onboarding) {
+        val onboardingViewModel: OnboardingViewModel = viewModel { OnboardingViewModel() }
+        OnboardingRoute(onboardingViewModel, onFinished = requestPostSignInPermissions)
       }
       composable(Routes.Home) {
         val homeViewModel: HomeViewModel = viewModel {
