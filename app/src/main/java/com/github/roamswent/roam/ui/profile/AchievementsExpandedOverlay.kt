@@ -230,51 +230,20 @@ fun AchievementsExpandedOverlay(
 
 @Composable
 private fun ObtainedAchievementRow(item: AchievementProgress, locale: Locale) {
-  Row(
+  AchievementSummaryRow(
+      item = item,
+      badgeContainerColor = MaterialTheme.achievementUnlockedBadgeContainer,
+      badgeIconTint = MaterialTheme.achievementUnlockedBadgeIcon,
       modifier =
-          Modifier.fillMaxWidth()
-              .testTag(C.Tag.profile_achievement_obtained_item_prefix + item.definition.id),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
+          Modifier.testTag(C.Tag.profile_achievement_obtained_item_prefix + item.definition.id),
   ) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.achievementUnlockedBadgeContainer,
-        modifier = Modifier.size(44.dp),
-    ) {
-      Box(contentAlignment = Alignment.Center) {
-        Icon(
-            imageVector = achievementIconFor(item.definition.id),
-            contentDescription = null,
-            tint = MaterialTheme.achievementUnlockedBadgeIcon,
-            modifier = Modifier.size(22.dp),
-        )
-      }
-    }
-    Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    item.unlockedAtMillis?.let { millis ->
+      val formattedDate = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
       Text(
-          text = stringResource(item.definition.titleRes),
-          style = MaterialTheme.typography.bodyLarge,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-          text = stringResource(item.definition.descriptionRes),
-          style = MaterialTheme.typography.bodySmall,
+          text = stringResource(R.string.profile_achievements_unlocked_on, formattedDate),
+          style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.secondaryText,
       )
-      item.unlockedAtMillis?.let { millis ->
-        val formattedDate =
-            DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
-        Text(
-            text = stringResource(R.string.profile_achievements_unlocked_on, formattedDate),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.secondaryText,
-        )
-      }
     }
   }
 }
@@ -287,41 +256,11 @@ private fun InProgressAchievementRow(item: AchievementProgress) {
               .testTag(C.Tag.profile_achievement_in_progress_item_prefix + item.definition.id),
       verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Surface(
-          shape = CircleShape,
-          color = MaterialTheme.achievementLockedBadgeContainer,
-          modifier = Modifier.size(44.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-              imageVector = achievementIconFor(item.definition.id),
-              contentDescription = null,
-              tint = MaterialTheme.achievementLockedBadgeIcon,
-              modifier = Modifier.size(22.dp),
-          )
-        }
-      }
-      Column(
-          modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Text(
-            text = stringResource(item.definition.titleRes),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(item.definition.descriptionRes),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.secondaryText,
-        )
-      }
-    }
+    AchievementSummaryRow(
+        item = item,
+        badgeContainerColor = MaterialTheme.achievementLockedBadgeContainer,
+        badgeIconTint = MaterialTheme.achievementLockedBadgeIcon,
+    )
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
