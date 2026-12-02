@@ -1130,9 +1130,7 @@ internal fun GuideSharingDialog(
         }
         else -> {
           val friendListState = rememberLazyListState()
-          val friendListNestedScrollConnection = remember {
-            friendListNestedScrollConnection()
-          }
+          val friendListNestedScrollConnection = remember { friendListNestedScrollConnection() }
           LazyColumn(
               modifier =
                   Modifier.weight(1f, fill = false)
