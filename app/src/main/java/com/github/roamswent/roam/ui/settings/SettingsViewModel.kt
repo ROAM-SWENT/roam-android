@@ -106,13 +106,7 @@ class SettingsViewModel(
     }
 
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(
-            isPasswordChanging = true,
-            passwordChangeErrorMsg = null,
-            passwordChangeSucceeded = false,
-        )
-      }
+      startPasswordOperation()
       authRepository
           .changePassword(currentPassword, newPassword)
           .fold(
@@ -125,20 +119,7 @@ class SettingsViewModel(
                 _uiState.update {
                   it.copy(
                       isPasswordChanging = false,
-                      passwordChangeErrorMsg =
-                          when ((failure as? PasswordChangeException)?.reason) {
-                            PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD ->
-                                R.string.settings_password_change_incorrect
-                            PasswordChangeFailureReason.WEAK_PASSWORD ->
-                                R.string.settings_password_change_weak
-                            PasswordChangeFailureReason.TOO_MANY_REQUESTS ->
-                                R.string.settings_password_change_rate_limited
-                            PasswordChangeFailureReason.NETWORK ->
-                                R.string.settings_password_change_network
-                            PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED ->
-                                R.string.settings_password_change_recent_login
-                            null -> R.string.settings_password_change_error
-                          },
+                      passwordChangeErrorMsg = passwordErrorMessage(failure),
                   )
                 }
               },
@@ -167,13 +148,7 @@ class SettingsViewModel(
     }
 
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(
-            isPasswordChanging = true,
-            passwordChangeErrorMsg = null,
-            passwordChangeSucceeded = false,
-        )
-      }
+      startPasswordOperation()
       try {
         val googleOption =
             GetSignInWithGoogleOption.Builder(
@@ -198,7 +173,7 @@ class SettingsViewModel(
                   _uiState.update {
                     it.copy(
                         isPasswordChanging = false,
-                        passwordChangeErrorMsg = passwordSetupErrorMessage(failure),
+                        passwordChangeErrorMsg = passwordErrorMessage(failure),
                     )
                   }
                 },
@@ -225,15 +200,29 @@ class SettingsViewModel(
   }
 
   @StringRes
-  private fun passwordSetupErrorMessage(error: Throwable): Int =
-      when ((error as? PasswordSetupException)?.reason) {
-        PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED ->
-            R.string.settings_password_google_error
-        PasswordSetupFailureReason.WEAK_PASSWORD -> R.string.settings_password_change_weak
-        PasswordSetupFailureReason.TOO_MANY_REQUESTS ->
-            R.string.settings_password_change_rate_limited
-        PasswordSetupFailureReason.NETWORK -> R.string.settings_password_change_network
-        null -> R.string.settings_password_change_error
+  private fun passwordErrorMessage(error: Throwable): Int =
+      when (error) {
+        is PasswordChangeException ->
+            when (error.reason) {
+              PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD ->
+                  R.string.settings_password_change_incorrect
+              PasswordChangeFailureReason.WEAK_PASSWORD -> R.string.settings_password_change_weak
+              PasswordChangeFailureReason.TOO_MANY_REQUESTS ->
+                  R.string.settings_password_change_rate_limited
+              PasswordChangeFailureReason.NETWORK -> R.string.settings_password_change_network
+              PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED ->
+                  R.string.settings_password_change_recent_login
+            }
+        is PasswordSetupException ->
+            when (error.reason) {
+              PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED ->
+                  R.string.settings_password_google_error
+              PasswordSetupFailureReason.WEAK_PASSWORD -> R.string.settings_password_change_weak
+              PasswordSetupFailureReason.TOO_MANY_REQUESTS ->
+                  R.string.settings_password_change_rate_limited
+              PasswordSetupFailureReason.NETWORK -> R.string.settings_password_change_network
+            }
+        else -> R.string.settings_password_change_error
       }
 
   fun setAvatarError(exception: Throwable? = null) {
@@ -420,6 +409,16 @@ class SettingsViewModel(
           )
         }
       }
+    }
+  }
+
+  private fun startPasswordOperation() {
+    _uiState.update {
+      it.copy(
+          isPasswordChanging = true,
+          passwordChangeErrorMsg = null,
+          passwordChangeSucceeded = false,
+      )
     }
   }
 
