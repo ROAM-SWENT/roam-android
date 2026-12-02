@@ -2,6 +2,7 @@
 package com.github.roamswent.roam.model.nearby
 
 import com.github.roamswent.roam.model.location.Coordinates
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -133,12 +134,24 @@ class WikidataNearbyLandmarkRepositoryTest {
   }
 
   @Test
-  fun publicConstructorDoesNotTouchTheNetwork() {
-    // Requests only happen in landmarksAround, so creating the repository is always safe.
-    val repository: NearbyLandmarkRepository =
-        WikidataNearbyLandmarkRepository(WikidataNearbyLandmarkRepository.userAgent("1.0"))
+  fun opensAConnectionOnlyWhenSearching() = runTest {
+    // Same HTTP transport as the public constructor, with only the connection counted.
+    var openedConnections = 0
+    val repository =
+        WikidataNearbyLandmarkRepository(
+            HttpSparqlTransport(
+                userAgent = WikidataNearbyLandmarkRepository.userAgent("1.0"),
+                openConnection = {
+                  openedConnections++
+                  throw IOException("offline")
+                },
+            )
+        )
 
-    assertTrue(repository is WikidataNearbyLandmarkRepository)
+    assertEquals(0, openedConnections)
+
+    assertTrue(failureOf { repository.landmarksAround(center) } is NearbyLandmarkException.Network)
+    assertEquals(1, openedConnections)
   }
 
   private suspend fun failureOf(block: suspend () -> Unit): NearbyLandmarkException {
