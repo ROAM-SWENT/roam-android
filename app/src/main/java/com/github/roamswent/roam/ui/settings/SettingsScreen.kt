@@ -162,6 +162,8 @@ fun SettingsScreen(
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
+  val passwordChangeSuccessMessage = stringResource(R.string.settings_password_change_success)
+  val passwordSetSuccessMessage = stringResource(R.string.settings_password_set_success)
   val errorMessage = uiState.errorMsg?.let { stringResource(it) }
   val usernameError = uiState.usernameErrorMsg?.let { stringResource(it) }
   val avatarError = uiState.avatarErrorMsg?.let { stringResource(it) }
@@ -200,6 +202,16 @@ fun SettingsScreen(
     errorMessage?.let { message ->
       Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
       resolvedSettingsViewModel.clearErrorMsg()
+    }
+  }
+
+  LaunchedEffect(uiState.passwordChangeSucceeded) {
+    if (uiState.passwordChangeSucceeded) {
+      val message =
+          if (isSettingPassword) passwordSetSuccessMessage else passwordChangeSuccessMessage
+      Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+      showChangePasswordDialog = false
+      resolvedSettingsViewModel.clearPasswordChangeFeedback()
     }
   }
 
@@ -280,7 +292,6 @@ fun SettingsScreen(
     ChangePasswordDialog(
         isLoading = uiState.isPasswordChanging,
         errorMessageRes = uiState.passwordChangeErrorMsg,
-        succeeded = uiState.passwordChangeSucceeded,
         isSettingPassword = isSettingPassword,
         onChangePassword = resolvedSettingsViewModel::changePassword,
         onSetPassword = { newPassword, confirmation ->
@@ -674,7 +685,6 @@ private fun ProfileCard(
 private fun ChangePasswordDialog(
     isLoading: Boolean,
     errorMessageRes: Int?,
-    succeeded: Boolean,
     isSettingPassword: Boolean,
     onChangePassword: (String, String, String) -> Unit,
     onSetPassword: (String, String) -> Unit,
@@ -686,14 +696,6 @@ private fun ChangePasswordDialog(
   var showCurrentPassword by remember { mutableStateOf(false) }
   var showNewPassword by remember { mutableStateOf(false) }
   var showConfirmation by remember { mutableStateOf(false) }
-
-  LaunchedEffect(succeeded) {
-    if (succeeded) {
-      currentPassword = ""
-      newPassword = ""
-      confirmation = ""
-    }
-  }
 
   AlertDialog(
       onDismissRequest = { if (!isLoading) onDismiss() },
@@ -717,7 +719,7 @@ private fun ChangePasswordDialog(
                 isVisible = showCurrentPassword,
                 onVisibilityChange = { showCurrentPassword = !showCurrentPassword },
                 visibilityTag = C.Tag.settings_password_current_visibility,
-                enabled = !isLoading && !succeeded,
+                enabled = !isLoading,
             )
           }
           SettingsPasswordField(
@@ -728,7 +730,7 @@ private fun ChangePasswordDialog(
               isVisible = showNewPassword,
               onVisibilityChange = { showNewPassword = !showNewPassword },
               visibilityTag = C.Tag.settings_password_new_visibility,
-              enabled = !isLoading && !succeeded,
+              enabled = !isLoading,
           )
           SettingsPasswordField(
               value = confirmation,
@@ -738,22 +740,12 @@ private fun ChangePasswordDialog(
               isVisible = showConfirmation,
               onVisibilityChange = { showConfirmation = !showConfirmation },
               visibilityTag = C.Tag.settings_password_confirmation_visibility,
-              enabled = !isLoading && !succeeded,
+              enabled = !isLoading,
           )
           errorMessageRes?.let { messageRes ->
             Text(
                 text = stringResource(messageRes),
                 color = MaterialTheme.colorScheme.error,
-            )
-          }
-          if (succeeded) {
-            Text(
-                text =
-                    stringResource(
-                        if (isSettingPassword) R.string.settings_password_set_success
-                        else R.string.settings_password_change_success
-                    ),
-                color = MaterialTheme.colorScheme.primary,
             )
           }
         }
@@ -767,7 +759,7 @@ private fun ChangePasswordDialog(
                 onChangePassword(currentPassword, newPassword, confirmation)
               }
             },
-            enabled = !isLoading && !succeeded,
+            enabled = !isLoading,
             modifier = Modifier.testTag(C.Tag.settings_password_submit),
         ) {
           if (isLoading) {
