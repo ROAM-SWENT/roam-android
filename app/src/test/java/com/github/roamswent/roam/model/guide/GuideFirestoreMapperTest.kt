@@ -15,6 +15,7 @@ import java.util.Date
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +79,60 @@ class GuideFirestoreMapperTest {
     assertFalse(fields.containsKey("overview"))
     assertFalse(fields.containsKey("timeline"))
     assertEquals(legacy, GuideFirestoreMapper.fromFields(guide.id, fields))
+  }
+
+  @Test
+  fun wikidataIdRoundTripsExactly() {
+    val withQid = guide.copy(wikidataId = "Q243")
+
+    val fields = GuideFirestoreMapper.toFields(withQid)
+    val restored = GuideFirestoreMapper.fromFields(guide.id, fields)
+
+    assertEquals("Q243", fields[GuideFirestoreMapper.WIKIDATA_ID_FIELD])
+    assertEquals(withQid, restored)
+    assertEquals(withQid.hashCode(), restored.hashCode())
+  }
+
+  @Test
+  fun missingWikidataIdIsNotWrittenAndReadsAsNull() {
+    val fields = GuideFirestoreMapper.toFields(guide)
+
+    assertFalse(fields.containsKey(GuideFirestoreMapper.WIKIDATA_ID_FIELD))
+    assertNull(GuideFirestoreMapper.fromFields(guide.id, fields).wikidataId)
+  }
+
+  @Test
+  fun legacyGuideWithOnlyTheOriginalFieldsLoadsWithoutWikidataId() {
+    val legacyFields =
+        mapOf<String, Any>(
+            "photo" to Blob.fromBytes(byteArrayOf(1, 2, 3)),
+            "monumentName" to "Eiffel Tower",
+            "confidence" to 0.92,
+            "history" to "Built in 1889.",
+            "facts" to listOf("330 meters tall"),
+            "culture" to "A symbol of Paris.",
+        )
+
+    val restored = GuideFirestoreMapper.fromFields(guide.id, legacyFields)
+
+    assertEquals("Eiffel Tower", restored.monumentName)
+    assertNull(restored.wikidataId)
+  }
+
+  @Test
+  fun unusableStoredWikidataIdReadsAsNullAndKeepsTheGuide() {
+    listOf<Any>("", "Q0", "Q012", "q243", " Q243 ", "Q24a", "https://www.wikidata.org/wiki/Q243")
+        .plus(listOf(243L, 243.0, true, listOf("Q243"), mapOf("id" to "Q243")))
+        .forEach { stored ->
+          val fields =
+              GuideFirestoreMapper.toFields(guide) +
+                  (GuideFirestoreMapper.WIKIDATA_ID_FIELD to stored)
+
+          val restored = GuideFirestoreMapper.fromFields(guide.id, fields)
+
+          assertNull("expected null for $stored", restored.wikidataId)
+          assertEquals("guide changed for $stored", guide, restored)
+        }
   }
 
   @Test
