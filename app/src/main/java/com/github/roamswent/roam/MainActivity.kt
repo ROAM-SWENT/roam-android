@@ -473,6 +473,7 @@ internal fun RoamApp(
       when (currentBackStackEntry?.destination?.route) {
         Routes.Friends -> DockDestination.FRIENDS
         Routes.Settings -> null
+        Routes.FriendProfilePattern -> null
         Routes.FriendCollectionPattern -> null
         Routes.Collection -> DockDestination.COLLECTION
         Routes.Explore -> DockDestination.EXPLORE
@@ -488,6 +489,9 @@ internal fun RoamApp(
     val navigate = {
       if (navController.currentDestination?.route == Routes.Settings) {
         navController.popBackStack()
+      }
+      if (navController.currentDestination?.route == Routes.FriendProfilePattern) {
+        navController.popBackStack(Routes.Friends, inclusive = false)
       }
 
       if (destination.route != navController.currentDestination?.route) {

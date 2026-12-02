@@ -2349,8 +2349,11 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
 
-    composeTestRule.onNodeWithTag(C.Tag.friend_profile_back_button).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
     waitAndAssertDisplayed(C.Tag.friends_screen_container)
+    assertEquals(Routes.Friends, navController[0]?.currentDestination?.route)
   }
 
   @Test

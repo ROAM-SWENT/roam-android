@@ -9,10 +9,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +26,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -34,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -169,7 +176,7 @@ fun FriendProfileScreen(
         }
         Row(
             modifier =
-                Modifier.fillMaxWidth().padding(top = 16.dp).semantics {
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(top = 16.dp).semantics {
                   testTag = C.Tag.friend_profile_stats
                 },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -177,17 +184,20 @@ fun FriendProfileScreen(
           FriendStatCard(
               value = stats.monumentsScanned,
               label = stringResource(R.string.friend_profile_scanned),
-              modifier = Modifier.weight(1f),
+              icon = Icons.Outlined.AccountBalance,
+              modifier = Modifier.weight(1f).fillMaxHeight(),
           )
           FriendStatCard(
               value = stats.citiesVisited,
               label = stringResource(R.string.friend_profile_cities_visited),
-              modifier = Modifier.weight(1f),
+              icon = Icons.Outlined.LocationOn,
+              modifier = Modifier.weight(1f).fillMaxHeight(),
           )
           FriendStatCard(
               value = stats.friendsCount,
               label = stringResource(R.string.friend_profile_friends_count),
-              modifier = Modifier.weight(1f),
+              icon = Icons.Outlined.Groups,
+              modifier = Modifier.weight(1f).fillMaxHeight(),
           )
         }
       }
@@ -248,6 +258,7 @@ fun FriendProfileScreen(
 private fun FriendStatCard(
     value: Int,
     label: String,
+    icon: ImageVector,
     modifier: Modifier = Modifier,
 ) {
   Card(
@@ -260,12 +271,23 @@ private fun FriendStatCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-      Text(
-          text = value.toString(),
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
-      )
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.accentIcon,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = value.toString(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
       Text(
           text = label,
           style = MaterialTheme.typography.labelMedium,
