@@ -87,7 +87,6 @@ object C {
     const val home_greeting_subtitle = "home_greeting_subtitle"
     const val home_greeting_title = "home_greeting_title"
     const val home_profile_button = "home_profile_button"
-    const val home_edit_showcase_button = "home_edit_showcase_button"
     const val collection_profile_button = "collection_profile_button"
     const val home_scan_card = "home_scan_card"
     const val home_scan_card_title = "home_scan_card_title"
