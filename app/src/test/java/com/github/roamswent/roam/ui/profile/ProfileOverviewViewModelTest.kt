@@ -1,0 +1,503 @@
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
+
+package com.github.roamswent.roam.ui.profile
+
+import androidx.lifecycle.ViewModelStore
+import com.github.roamswent.roam.model.achievement.AchievementCatalog
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementMetric
+import com.github.roamswent.roam.model.achievement.AchievementProgress
+import com.github.roamswent.roam.model.follow.Follow
+import com.github.roamswent.roam.model.follow.FollowRepository
+import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.friend.Friendship
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.WishlistItem
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProfileOverviewViewModelTest {
+  private val dispatcher = StandardTestDispatcher()
+  private val store = ViewModelStore()
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(dispatcher)
+  }
+
+  @After
+  fun tearDown() {
+    store.clear()
+    Dispatchers.resetMain()
+  }
+
+  @Test
+  fun loadOnline_populatesAllStatsWishlistMatchingAndRecentAchievements() =
+      runTest(dispatcher) {
+        val eiffelCoords = Coordinates(48.8584, 2.2945)
+        val guides =
+            listOf(
+                guide("g1", "Eiffel Tower", location = eiffelCoords),
+                guide("g2", "  Colosseum  ", location = null),
+                guide("g3", "   ", location = null),
+            )
+        val wishlist =
+            listOf(
+                // Matches by coordinate key even though name differs
+                wishlistItem(
+                    key = WishlistMonumentKey.fromCoordinates(eiffelCoords),
+                    name = "Tour Eiffel",
+                ),
+                // Matches by normalized monument name
+                wishlistItem(key = "ref_other~g2", name = "colosseum"),
+                // Non-matching item
+                wishlistItem(key = "ref_other~g9", name = "Big Ben"),
+                // Blank name must not falsely match blank guide name
+                wishlistItem(key = "ref_other~g10", name = "   "),
+            )
+        val progress =
+            sampleProgress(
+                citiesCount = 4,
+                unlockedById =
+                    mapOf(
+                        AchievementCatalog.ID_FIRST_DISCOVERY to 1_000L,
+                        AchievementCatalog.ID_FRIENDS_5 to 3_000L,
+                        AchievementCatalog.ID_CITIES_3 to 3_000L,
+                        AchievementCatalog.ID_MONUMENTS_5 to 2_000L,
+                    ),
+            )
+        val evaluator = mockEvaluator(evaluateResult = progress)
+        val followRepo =
+            mockFollowRepository(
+                followers = listOf(Follow("me~u1", "me", "u1"), Follow("me~u2", "me", "u2")),
+                following = listOf(Follow("u3~me", "u3", "me")),
+            )
+        val viewModel =
+            createViewModel(
+                evaluator = evaluator,
+                guides = guides,
+                friends = listOf(Friendship("f1", "u1"), Friendship("f2", "u2")),
+                wishlist = wishlist,
+                followRepository = followRepo,
+                publicProfileRepository =
+                    mockPublicProfileRepository(PublicProfile("me", "roamer", isPublic = true)),
+            )
+
+        viewModel.load(isOnline = true)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertTrue(state.hasLoaded)
+        assertFalse(state.isOffline)
+        assertFalse(state.hasError)
+        assertEquals(
+            ProfileOverviewStats(
+                monumentsScanned = 3,
+                citiesVisited = 4,
+                wishlistCount = 4,
+                wishlistVisitedCount = 2,
+                friendsCount = 2,
+                isPublicAccount = true,
+                followersCount = 2,
+                followingCount = 1,
+            ),
+            state.stats,
+        )
+        assertEquals(4, state.unlockedCount)
+        assertEquals(AchievementCatalog.all.size, state.totalCount)
+        // Sorted by unlockedAtMillis desc, tie-broken by definition.id asc, capped at 3
+        assertEquals(
+            listOf(
+                AchievementCatalog.ID_CITIES_3,
+                AchievementCatalog.ID_FRIENDS_5,
+                AchievementCatalog.ID_MONUMENTS_5,
+            ),
+            state.recentUnlockedAchievements.map { it.definition.id },
+        )
+        coVerify(exactly = 1) { evaluator.evaluateAndUnlock() }
+        coVerify(exactly = 0) { evaluator.getProgress() }
+      }
+
+  @Test
+  fun load_privateOrNullPublicProfile_skipsFollowRepositoryAndKeepsZeroCounts() =
+      runTest(dispatcher) {
+        for (profile in listOf(PublicProfile("me", "roamer", isPublic = false), null)) {
+          val followRepo = mockk<FollowRepository>()
+          val viewModel =
+              createViewModel(
+                  followRepository = followRepo,
+                  publicProfileRepository = mockPublicProfileRepository(profile),
+              )
+
+          viewModel.load()
+          advanceUntilIdle()
+
+          val stats = viewModel.uiState.value.stats
+          assertFalse(stats.isPublicAccount)
+          assertEquals(0, stats.followersCount)
+          assertEquals(0, stats.followingCount)
+          coVerify(exactly = 0) { followRepo.getFollowers() }
+          coVerify(exactly = 0) { followRepo.getFollowing() }
+        }
+      }
+
+  @Test
+  fun load_publicAccountWithoutFollowRepository_keepsZeroFollowCounts() =
+      runTest(dispatcher) {
+        val viewModel =
+            createViewModel(
+                followRepository = null,
+                publicProfileRepository =
+                    mockPublicProfileRepository(PublicProfile("me", "roamer", isPublic = true)),
+            )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val stats = viewModel.uiState.value.stats
+        assertTrue(stats.isPublicAccount)
+        assertEquals(0, stats.followersCount)
+        assertEquals(0, stats.followingCount)
+      }
+
+  @Test
+  fun loadOffline_callsGetProgressDirectlyAndSetsOfflineFlag() =
+      runTest(dispatcher) {
+        val progress = sampleProgress(citiesCount = 2)
+        val evaluator = mockEvaluator(progressResult = progress)
+        val viewModel = createViewModel(evaluator = evaluator)
+
+        viewModel.load(isOnline = false)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.hasLoaded)
+        assertTrue(state.isOffline)
+        assertFalse(state.hasError)
+        assertEquals(2, state.stats.citiesVisited)
+        coVerify(exactly = 0) { evaluator.evaluateAndUnlock() }
+        coVerify(exactly = 1) { evaluator.getProgress() }
+      }
+
+  @Test
+  fun loadOnline_fallsBackToGetProgressWhenEvaluateAndUnlockFails() =
+      runTest(dispatcher) {
+        val fallbackProgress =
+            sampleProgress(
+                citiesCount = 3,
+                unlockedById = mapOf(AchievementCatalog.ID_FIRST_DISCOVERY to 500L),
+            )
+        val evaluator = mockk<AchievementEvaluator>()
+        coEvery { evaluator.evaluateAndUnlock() } throws IllegalStateException("write failed")
+        coEvery { evaluator.getProgress() } returns fallbackProgress
+        val viewModel = createViewModel(evaluator = evaluator)
+
+        viewModel.load(isOnline = true)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.hasLoaded)
+        assertFalse(state.hasError)
+        assertEquals(3, state.stats.citiesVisited)
+        assertEquals(1, state.unlockedCount)
+        coVerify(exactly = 1) { evaluator.evaluateAndUnlock() }
+        coVerify(exactly = 1) { evaluator.getProgress() }
+      }
+
+  @Test
+  fun load_whenCoreSourceFails_setsHasErrorAndPreservesLoadedDataOnRefresh() =
+      runTest(dispatcher) {
+        var shouldFail = false
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } answers
+            {
+              if (shouldFail) throw RuntimeException("network down")
+              listOf(guide("g1", "Louvre"))
+            }
+        val evaluator = mockEvaluator(evaluateResult = sampleProgress(citiesCount = 1))
+        val viewModel =
+            createViewModel(
+                evaluator = evaluator,
+                savedGuideRepository = savedGuideRepo,
+            )
+
+        viewModel.load()
+        advanceUntilIdle()
+        val loadedState = viewModel.uiState.value
+        assertTrue(loadedState.hasLoaded)
+        assertEquals(1, loadedState.stats.monumentsScanned)
+
+        shouldFail = true
+        viewModel.refresh(isOnline = false)
+        advanceUntilIdle()
+
+        val failedRefreshState = viewModel.uiState.value
+        assertFalse(failedRefreshState.isLoading)
+        assertTrue(failedRefreshState.hasLoaded)
+        assertTrue(failedRefreshState.hasError)
+        assertTrue(failedRefreshState.isOffline)
+        assertEquals(loadedState.stats, failedRefreshState.stats)
+        assertEquals(loadedState.achievements, failedRefreshState.achievements)
+      }
+
+  @Test
+  fun load_whenBothEvaluateAndGetProgressFail_setsHasError() =
+      runTest(dispatcher) {
+        val evaluator = mockk<AchievementEvaluator>()
+        coEvery { evaluator.evaluateAndUnlock() } throws RuntimeException("eval failed")
+        coEvery { evaluator.getProgress() } throws RuntimeException("read failed")
+        val viewModel = createViewModel(evaluator = evaluator)
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertFalse(state.hasLoaded)
+        assertTrue(state.hasError)
+      }
+
+  @Test
+  fun load_optionalSourceFailuresDegradeGracefullyWithoutError() =
+      runTest(dispatcher) {
+        val wishlistRepo = mockk<WishlistRepository>()
+        coEvery { wishlistRepo.getWishlist() } throws RuntimeException("wishlist down")
+        val publicProfileRepo = mockk<PublicProfileRepository>()
+        coEvery { publicProfileRepo.getCurrentProfile() } throws RuntimeException("profile down")
+
+        val viewModelA =
+            createViewModel(
+                guides = listOf(guide("g1", "Eiffel Tower")),
+                wishlistRepository = wishlistRepo,
+                publicProfileRepository = publicProfileRepo,
+            )
+        viewModelA.load()
+        advanceUntilIdle()
+
+        val stateA = viewModelA.uiState.value
+        assertTrue(stateA.hasLoaded)
+        assertFalse(stateA.hasError)
+        assertEquals(1, stateA.stats.monumentsScanned)
+        assertEquals(0, stateA.stats.wishlistCount)
+        assertFalse(stateA.stats.isPublicAccount)
+
+        val failingFollowRepo = mockk<FollowRepository>()
+        coEvery { failingFollowRepo.getFollowers() } throws RuntimeException("followers down")
+        coEvery { failingFollowRepo.getFollowing() } throws RuntimeException("following down")
+
+        val viewModelB =
+            createViewModel(
+                publicProfileRepository =
+                    mockPublicProfileRepository(PublicProfile("me", "roamer", isPublic = true)),
+                followRepository = failingFollowRepo,
+            )
+        viewModelB.load()
+        advanceUntilIdle()
+
+        val stateB = viewModelB.uiState.value
+        assertTrue(stateB.hasLoaded)
+        assertFalse(stateB.hasError)
+        assertTrue(stateB.stats.isPublicAccount)
+        assertEquals(0, stateB.stats.followersCount)
+        assertEquals(0, stateB.stats.followingCount)
+      }
+
+  @Test
+  fun load_emptyGuidesOrMissingCitiesMetric_yieldsZeroVisitedAndZeroCities() =
+      runTest(dispatcher) {
+        val evaluator = mockEvaluator(evaluateResult = emptyList())
+        val viewModel =
+            createViewModel(
+                evaluator = evaluator,
+                guides = emptyList(),
+                wishlist = listOf(wishlistItem("ref_u~g1", "Eiffel Tower")),
+            )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val stats = viewModel.uiState.value.stats
+        assertEquals(0, stats.citiesVisited)
+        assertEquals(1, stats.wishlistCount)
+        assertEquals(0, stats.wishlistVisitedCount)
+      }
+
+  @Test
+  fun load_propagatesCancellationExceptionWithoutSettingError() =
+      runTest(dispatcher) {
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } throws CancellationException("cancelled")
+        val viewModelCore = createViewModel(savedGuideRepository = savedGuideRepo)
+
+        viewModelCore.load()
+        advanceUntilIdle()
+        assertFalse(viewModelCore.uiState.value.hasError)
+
+        val evaluator = mockk<AchievementEvaluator>()
+        coEvery { evaluator.evaluateAndUnlock() } throws CancellationException("eval cancelled")
+        val viewModelEval = createViewModel(evaluator = evaluator)
+
+        viewModelEval.load()
+        advanceUntilIdle()
+        assertFalse(viewModelEval.uiState.value.hasError)
+        coVerify(exactly = 0) { evaluator.getProgress() }
+
+        val wishlistRepo = mockk<WishlistRepository>()
+        coEvery { wishlistRepo.getWishlist() } throws CancellationException("wishlist cancelled")
+        val viewModelOptional = createViewModel(wishlistRepository = wishlistRepo)
+
+        viewModelOptional.load()
+        advanceUntilIdle()
+        assertFalse(viewModelOptional.uiState.value.hasError)
+        assertFalse(viewModelOptional.uiState.value.hasLoaded)
+      }
+
+  @Test
+  fun loadAndRefresh_overlappingCallsCancelPreviousAndDoNotCorruptLoadedState() =
+      runTest(dispatcher) {
+        val firstGate = CompletableDeferred<List<Guide>>()
+        var callIndex = 0
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } coAnswers
+            {
+              when (callIndex++) {
+                0 -> firstGate.await()
+                else -> listOf(guide("g2", "Colosseum"), guide("g3", "Pantheon"))
+              }
+            }
+        val viewModel = createViewModel(savedGuideRepository = savedGuideRepo)
+
+        viewModel.load()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        // Trigger overlapping refresh while first load is suspended
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.hasLoaded)
+        assertEquals(2, viewModel.uiState.value.stats.monumentsScanned)
+
+        // Completing the stale gate afterwards must not overwrite the newer state
+        firstGate.complete(listOf(guide("g1", "Stale")))
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.stats.monumentsScanned)
+      }
+
+  private fun createViewModel(
+      evaluator: AchievementEvaluator = mockEvaluator(),
+      guides: List<Guide> = emptyList(),
+      savedGuideRepository: SavedGuideRepository = mockSavedGuideRepository(guides),
+      friends: List<Friendship> = emptyList(),
+      friendRepository: FriendRepository = mockFriendRepository(friends),
+      wishlist: List<WishlistItem> = emptyList(),
+      wishlistRepository: WishlistRepository = mockWishlistRepository(wishlist),
+      followRepository: FollowRepository? = null,
+      publicProfileRepository: PublicProfileRepository? = null,
+  ): ProfileOverviewViewModel =
+      ProfileOverviewViewModel(
+              achievementEvaluator = evaluator,
+              savedGuideRepository = savedGuideRepository,
+              friendRepository = friendRepository,
+              wishlistRepository = wishlistRepository,
+              followRepository = followRepository,
+              publicProfileRepository = publicProfileRepository,
+          )
+          .also { store.put("overview-${System.identityHashCode(it)}", it) }
+
+  private fun mockEvaluator(
+      evaluateResult: List<AchievementProgress> = sampleProgress(),
+      progressResult: List<AchievementProgress> = evaluateResult,
+  ): AchievementEvaluator =
+      mockk<AchievementEvaluator>().also { evaluator ->
+        coEvery { evaluator.evaluateAndUnlock() } returns
+            AchievementEvaluationResult(emptyList(), evaluateResult)
+        coEvery { evaluator.getProgress() } returns progressResult
+      }
+
+  private fun mockSavedGuideRepository(guides: List<Guide>): SavedGuideRepository =
+      mockk<SavedGuideRepository>().also { repo ->
+        coEvery { repo.getSavedGuides() } returns guides
+      }
+
+  private fun mockFriendRepository(friends: List<Friendship>): FriendRepository =
+      mockk<FriendRepository>().also { repo -> coEvery { repo.getFriends() } returns friends }
+
+  private fun mockWishlistRepository(items: List<WishlistItem>): WishlistRepository =
+      mockk<WishlistRepository>().also { repo -> coEvery { repo.getWishlist() } returns items }
+
+  private fun mockFollowRepository(
+      followers: List<Follow>,
+      following: List<Follow>,
+  ): FollowRepository =
+      mockk<FollowRepository>().also { repo ->
+        coEvery { repo.getFollowers() } returns followers
+        coEvery { repo.getFollowing() } returns following
+      }
+
+  private fun mockPublicProfileRepository(profile: PublicProfile?): PublicProfileRepository =
+      mockk<PublicProfileRepository>().also { repo ->
+        coEvery { repo.getCurrentProfile() } returns profile
+      }
+
+  private fun sampleProgress(
+      citiesCount: Int = 0,
+      unlockedById: Map<String, Long> = emptyMap(),
+  ): List<AchievementProgress> =
+      AchievementCatalog.all.map { def ->
+        AchievementProgress(
+            definition = def,
+            currentCount =
+                if (def.condition.metric == AchievementMetric.DISTINCT_CITIES) citiesCount else 0,
+            unlockedAtMillis = unlockedById[def.id],
+        )
+      }
+
+  private fun guide(id: String, name: String, location: Coordinates? = null): Guide =
+      Guide(
+          id = id,
+          photoBytes = byteArrayOf(1),
+          monumentName = name,
+          confidence = 0.9,
+          history = "History",
+          facts = emptyList(),
+          culture = "Culture",
+          location = location,
+      )
+
+  private fun wishlistItem(key: String, name: String): WishlistItem =
+      WishlistItem(
+          monumentKey = key,
+          sourceOwnerUid = "owner-1",
+          sourceGuideId = "guide-1",
+          monumentName = name,
+          addedAt = 1_000L,
+      )
+}
