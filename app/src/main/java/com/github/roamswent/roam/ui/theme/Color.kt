@@ -104,6 +104,10 @@ val MaterialTheme.guideText: Color
 val MaterialTheme.guideCalloutContainer: Color
   @Composable get() = if (isDark) colorScheme.surfaceVariant else Color(0xFFE5EFE6)
 
+/** Soft green container for an empty-state icon or a tonal button. */
+val MaterialTheme.softAccentContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else Color(0xFFE5EFE6)
+
 /** Lighter green eyebrow in light mode; the subtitle accent in dark mode. */
 val MaterialTheme.guideEyebrow: Color
   @Composable get() = if (isDark) MaterialTheme.accentIcon else Color(0xFF347568)

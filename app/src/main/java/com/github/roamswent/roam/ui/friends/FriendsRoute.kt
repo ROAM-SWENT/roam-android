@@ -9,23 +9,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.guide.FirestoreMonumentSharingRepository
+import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.leaderboard.FirestoreLeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
+import com.github.roamswent.roam.model.location.geocoderLocalityResolver
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
 
 private val NO_PROFILE_CLICK: () -> Unit = {}
 private val NO_FRIEND_CLICK: (FriendUser) -> Unit = {}
+private val NO_SHARED_GUIDE_CLICK: (ownerUid: String, guideId: String) -> Unit = { _, _ -> }
 
 /**
  * Friends tab: builds the repositories that were not injected and connects [FriendsViewModel] to
  * [FriendsScreen]. The default leaderboard repository reuses the route's friend and profile
  * repositories rather than building its own.
+ *
+ * The Shared with you segment is only set up, and its monuments only loaded, once it is first
+ * shown. [onSharedGuideClicked] receives the owner and the id of the guide to open.
  */
 @Composable
 fun FriendsRoute(
@@ -38,6 +53,9 @@ fun FriendsRoute(
     friendRepository: FriendRepository? = null,
     publicProfileRepository: PublicProfileRepository? = null,
     leaderboardRepository: LeaderboardRepository? = null,
+    monumentSharingRepository: MonumentSharingRepository? = null,
+    wishlistRepository: WishlistRepository? = null,
+    onSharedGuideClicked: (ownerUid: String, guideId: String) -> Unit = NO_SHARED_GUIDE_CLICK,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -61,6 +79,35 @@ fun FriendsRoute(
     )
   }
   val state by viewModel.uiState.collectAsState()
+
+  var isSharedRequested by rememberSaveable { mutableStateOf(false) }
+  val context = LocalContext.current
+  val sharedViewModel: SharedMonumentsViewModel? =
+      if (isSharedRequested) {
+        viewModel {
+          SharedMonumentsViewModel(
+              resolvedFriendRepository,
+              resolvedProfileRepository,
+              monumentSharingRepository ?: FirestoreMonumentSharingRepository(),
+              wishlistRepository ?: FirestoreWishlistRepository(),
+              geocoderLocalityResolver(context),
+          )
+        }
+      } else {
+        null
+      }
+  val sharedState = sharedViewModel?.uiState?.collectAsState()?.value ?: SharedMonumentsUiState()
+  val sharedActions =
+      SharedMonumentsActions(
+          onVisibilityChanged = { if (it) isSharedRequested = true },
+          onRefresh = { sharedViewModel?.refresh() },
+          onPageSelected = { sharedViewModel?.goToPage(it) },
+          onToggleWishlist = { sharedViewModel?.toggleWishlist(it) },
+          onReadGuide = { onSharedGuideClicked(it.ownerUid, it.guideId) },
+      )
+  val wishlistErrorMessage =
+      if (sharedState.wishlistError) stringResource(R.string.friends_shared_wishlist_error)
+      else null
 
   LaunchedEffect(viewModel) { viewModel.loadFriends() }
 
@@ -86,13 +133,18 @@ fun FriendsRoute(
       hasLoaded = state.hasLoaded,
       onRefresh = viewModel::refresh,
       errorMessage = state.error?.localizedMessage,
-      message = state.message,
-      onMessageDismiss = viewModel::clearMessage,
+      message = state.message ?: wishlistErrorMessage,
+      onMessageDismiss = {
+        viewModel.clearMessage()
+        sharedViewModel?.clearWishlistError()
+      },
       leaderboard = state.leaderboard,
       currentUserUid = state.currentUserUid,
       hasLeaderboardError = state.leaderboardError != null,
       isLeaderboardLoading = state.isLeaderboardLoading,
       hasLoadedLeaderboard = state.hasLoadedLeaderboard,
       onLeaderboardVisibilityChanged = viewModel::setLeaderboardVisible,
+      sharedMonuments = sharedState,
+      sharedMonumentsActions = sharedActions,
   )
 }

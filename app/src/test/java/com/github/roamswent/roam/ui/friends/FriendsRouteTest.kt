@@ -23,11 +23,14 @@ import androidx.compose.ui.test.performClick
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardException
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.google.firebase.auth.FirebaseAuth
@@ -41,6 +44,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -409,5 +413,116 @@ class FriendsRouteTest {
       unmockkStatic(FirebaseAuth::class)
       unmockkStatic(FirebaseFirestore::class)
     }
+  }
+
+  @Test
+  fun sharedTabLoadsMonumentsOnFirstShowAndConnectsActions() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile("friend") } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                discoveryDate = 1_000L,
+            )
+        )
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { wishlist.addToWishlist(any()) } answers { firstArg() }
+    var opened: Pair<String, String>? = null
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+            onSharedGuideClicked = { owner, guide -> opened = owner to guide },
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    coVerify(exactly = 0) { sharing.getSharedGuidesFrom(any()) }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Panthéon").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("Ada").assertIsDisplayed()
+
+    composeTestRule.onNodeWithText("Read the guide").performClick()
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("friend" to "guide-1", opened)
+    coVerify { wishlist.addToWishlist(any()) }
+  }
+
+  @Test
+  fun sharedTabShowsWishlistFailureAsMessage() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile(any()) } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                discoveryDate = 1_000L,
+            )
+        )
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { wishlist.addToWishlist(any()) } throws IllegalStateException("offline")
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Panthéon").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule
+          .onAllNodesWithText("Couldn’t update your wishlist. Try again.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertDoesNotExist()
   }
 }

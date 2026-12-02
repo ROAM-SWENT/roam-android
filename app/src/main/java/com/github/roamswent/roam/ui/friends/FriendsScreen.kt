@@ -56,6 +56,8 @@ import com.github.roamswent.roam.resources.C
  * @param onLeaderboardVisibilityChanged Called with whether the Leaderboard segment is shown: on
  *   first composition, on every segment change, and with `false` when the screen leaves the
  *   composition, so the leaderboard is only loaded while it is shown.
+ * @param sharedMonuments The cards of the Shared with you segment and their paging.
+ * @param sharedMonumentsActions What the Shared with you segment can ask of its owner.
  */
 @Composable
 fun FriendsScreen(
@@ -89,6 +91,8 @@ fun FriendsScreen(
     isLeaderboardLoading: Boolean = false,
     hasLoadedLeaderboard: Boolean = false,
     onLeaderboardVisibilityChanged: (Boolean) -> Unit = {},
+    sharedMonuments: SharedMonumentsUiState = SharedMonumentsUiState(isLoading = false),
+    sharedMonumentsActions: SharedMonumentsActions = SharedMonumentsActions(),
 ) {
   var selectedTab by rememberSaveable { mutableStateOf(FriendsTab.Friends) }
   val currentOnLeaderboardVisibilityChanged by rememberUpdatedState(onLeaderboardVisibilityChanged)
@@ -97,6 +101,9 @@ fun FriendsScreen(
     currentOnLeaderboardVisibilityChanged(selectedTab == FriendsTab.Leaderboard)
   }
   DisposableEffect(Unit) { onDispose { currentOnLeaderboardVisibilityChanged(false) } }
+  val currentOnSharedVisibilityChanged by
+      rememberUpdatedState(sharedMonumentsActions.onVisibilityChanged)
+  LaunchedEffect(selectedTab) { currentOnSharedVisibilityChanged(selectedTab == FriendsTab.Shared) }
   var friendsQuery by remember { mutableStateOf("") }
   var userQuery by remember { mutableStateOf("") }
   var isAddFriendsOpen by
@@ -144,6 +151,8 @@ fun FriendsScreen(
         hasLeaderboardError = hasLeaderboardError,
         isLeaderboardLoading = isLeaderboardLoading,
         hasLoadedLeaderboard = hasLoadedLeaderboard,
+        sharedMonuments = sharedMonuments,
+        sharedMonumentsActions = sharedMonumentsActions,
         modifier = Modifier.fillMaxSize().blur(if (isAddFriendsOpen) 8.dp else 0.dp),
     )
 
