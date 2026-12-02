@@ -283,6 +283,14 @@ class ExploreViewModel(
   private val nearbyLandmarkRetries = MutableStateFlow(0)
 
   /**
+   * The last successfully loaded nearby landmarks, or null if none were loaded since location
+   * permission was last granted. Kept here, not in the search flow, so that they survive when the
+   * UI stops collecting [nearbyLandmarks] and collects it again; forgotten when permission is
+   * revoked.
+   */
+  private var lastNearbyLandmarks: List<NearbyLandmark>? = null
+
+  /**
    * Real-world landmarks around the user, recommended as places to visit, independent of ROAM user
    * data.
    *
@@ -293,7 +301,8 @@ class ExploreViewModel(
    * collecting, and immediately when permission is revoked.
    *
    * Once landmarks are loaded, they stay in the state while later searches run, so markers do not
-   * flicker as the user moves; a later failure keeps them in [NearbyLandmarksState.Failed].
+   * flicker as the user moves; a later failure keeps them in [NearbyLandmarksState.Failed]. They
+   * also stay when the UI collects this flow again after it stopped, until permission is revoked.
    */
   @OptIn(ExperimentalCoroutinesApi::class)
   val nearbyLandmarks: StateFlow<NearbyLandmarksState> =
@@ -318,11 +327,13 @@ class ExploreViewModel(
   private fun nearbyLandmarkStates(
       repository: NearbyLandmarkRepository
   ): Flow<NearbyLandmarksState> = flow {
-    var shown: List<NearbyLandmark>? = null
+    // Landmarks loaded before permission was revoked must not be shown again.
+    if (lastNearbyLandmarks == null) emit(NearbyLandmarksState.Idle)
     combine(locationProvider.locationUpdates(), nearbyLandmarkRetries) { center, _ -> center }
         // A search in progress is never interrupted; only the latest position is searched next.
         .conflate()
         .collect { center ->
+          val shown = lastNearbyLandmarks
           if (center == null) {
             // Keep what is shown when the position is temporarily lost.
             if (shown == null) emit(NearbyLandmarksState.Idle)
@@ -331,7 +342,7 @@ class ExploreViewModel(
           if (shown == null) emit(NearbyLandmarksState.Loading)
           try {
             val landmarks = repository.landmarksAround(center)
-            shown = landmarks
+            lastNearbyLandmarks = landmarks
             emit(NearbyLandmarksState.Loaded(landmarks))
           } catch (exception: CancellationException) {
             throw exception
@@ -355,6 +366,7 @@ class ExploreViewModel(
       isGranted: Boolean,
       decision: LocationPermissionDecision,
   ) {
+    if (!isGranted) lastNearbyLandmarks = null
     locationPermissionGranted.value = isGranted
     if (!isGranted) {
       permissionGranted = false

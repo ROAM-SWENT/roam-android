@@ -13,6 +13,7 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emitAll
@@ -344,6 +345,75 @@ class ExploreViewModelNearbyTest {
       }
 
   @Test
+  fun keepsTheLandmarksWhenTheUiCollectsAgainAfterStopping() =
+      runTest(dispatcher) {
+        landmarks.result = listOf(cathedral)
+        val viewModel = createViewModel()
+        grant(viewModel)
+        stopCollecting(loadOnceAt(viewModel, lausanne))
+
+        val states = collect(viewModel)
+        runCurrent()
+        location.emit(null)
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        landmarks.gate = gate
+        landmarks.failure = NearbyLandmarkException.Network()
+        location.emit(ouchy)
+        runCurrent()
+        assertEquals(
+            NearbyLandmarksState.Loaded(listOf(cathedral)),
+            viewModel.nearbyLandmarks.value,
+        )
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                NearbyLandmarksState.Loaded(listOf(cathedral)),
+                NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK, listOf(cathedral)),
+            ),
+            states,
+        )
+      }
+
+  @Test
+  fun revokingPermissionForgetsTheLoadedLandmarks() =
+      runTest(dispatcher) {
+        landmarks.result = listOf(cathedral)
+        val viewModel = loadedViewModel()
+        viewModel.onPermissionStateChanged(false, LocationPermissionDecision.DENIED)
+        runCurrent()
+        grant(viewModel)
+        runCurrent()
+        landmarks.failure = NearbyLandmarkException.Network()
+
+        location.emit(ouchy)
+        runCurrent()
+
+        assertEquals(
+            NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK),
+            viewModel.nearbyLandmarks.value,
+        )
+      }
+
+  @Test
+  fun revokingPermissionWhileTheUiIsAwayForgetsTheLoadedLandmarks() =
+      runTest(dispatcher) {
+        landmarks.result = listOf(cathedral)
+        val viewModel = createViewModel()
+        grant(viewModel)
+        stopCollecting(loadOnceAt(viewModel, lausanne))
+        viewModel.onPermissionStateChanged(false, LocationPermissionDecision.DENIED)
+        grant(viewModel)
+
+        collect(viewModel)
+        runCurrent()
+
+        assertEquals(NearbyLandmarksState.Idle, viewModel.nearbyLandmarks.value)
+      }
+
+  @Test
   fun showsEveryLandmarkEvenWhereTheUserHasSavedMonuments() =
       runTest(dispatcher) {
         // Nearby landmarks are independent of ROAM data: a saved guide at the same place does not
@@ -408,6 +478,23 @@ class ExploreViewModelNearbyTest {
     location.emit(lausanne)
     runCurrent()
     return viewModel
+  }
+
+  /** Collects [viewModel] as a UI that can leave, and loads the landmarks around [position]. */
+  private fun TestScope.loadOnceAt(viewModel: ExploreViewModel, position: Coordinates): Job {
+    val collector = backgroundScope.launch { viewModel.nearbyLandmarks.collect {} }
+    runCurrent()
+    location.emit(position)
+    runCurrent()
+    assertTrue(viewModel.nearbyLandmarks.value is NearbyLandmarksState.Loaded)
+    return collector
+  }
+
+  /** Stops [collector] and waits until the view model stops following the user. */
+  private fun TestScope.stopCollecting(collector: Job) {
+    collector.cancel()
+    advanceTimeBy(5_001)
+    assertEquals(0, location.active)
   }
 
   /** Collects every nearby state from now on, as the UI would, until the test ends. */
