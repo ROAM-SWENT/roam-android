@@ -19,6 +19,8 @@ object Routes {
   const val Collection = "collection"
   const val EditShowcase = "edit_showcase"
   const val Friends = "friends"
+  const val FriendProfile = "friend_profile"
+  const val FriendProfileAvatarStateKey = "friend_profile_avatar"
   const val MonumentDetail = "monument_detail"
   const val MonumentDetailGuideIdArg = "guideId"
   /** Route pattern of the saved monument detail screen, registered in the nav graph. */
@@ -33,9 +35,16 @@ object Routes {
   const val FriendCollectionPattern =
       "$FriendCollection/{$FriendUidArg}?$FriendNameArg={$FriendNameArg}"
 
+  const val FriendProfilePattern = "$FriendProfile/{$FriendUidArg}?$FriendNameArg={$FriendNameArg}"
+
   /** Route that opens the monuments [friendUid] shares, titled with [friendName]. */
   fun friendCollection(friendUid: String, friendName: String): String =
       "$FriendCollection/${Uri.encode(friendUid)}" +
+          if (friendName.isEmpty()) "" else "?$FriendNameArg=${Uri.encode(friendName)}"
+
+  /** Route that opens the profile of [friendUid], titled with [friendName]. */
+  fun friendProfile(friendUid: String, friendName: String): String =
+      "$FriendProfile/${Uri.encode(friendUid)}" +
           if (friendName.isEmpty()) "" else "?$FriendNameArg=${Uri.encode(friendName)}"
 
   const val SharedMonumentDetail = "shared_monument_detail"
