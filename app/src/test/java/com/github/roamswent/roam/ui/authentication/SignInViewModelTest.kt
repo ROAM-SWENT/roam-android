@@ -465,10 +465,14 @@ class SignInViewModelTest {
     val viewModel = SignInViewModel(repository)
     viewModel.sendPasswordResetEmail("not-an-email")
 
+    val previousState = viewModel.uiState.value
+
     viewModel.clearPasswordResetState()
 
     assertNull(viewModel.uiState.value.passwordResetError)
     assertFalse(viewModel.uiState.value.passwordResetEmailSent)
+    assertEquals(previousState.errorMsg, viewModel.uiState.value.errorMsg)
+    assertEquals(previousState.isLoading, viewModel.uiState.value.isLoading)
   }
 
   @Test
