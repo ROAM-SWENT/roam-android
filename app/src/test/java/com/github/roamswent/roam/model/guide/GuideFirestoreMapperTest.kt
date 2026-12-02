@@ -9,7 +9,9 @@ package com.github.roamswent.roam.model.guide
 import com.github.roamswent.roam.model.ai.GuideMilestone
 import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.location.Coordinates
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
+import java.util.Date
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -188,6 +190,7 @@ class GuideFirestoreMapperTest {
                     audience = ShareAudience.SELECTED_FRIENDS,
                     sharedWithUids = setOf("uid-b", "uid-a"),
                     dismissedByUids = setOf("uid-z", "uid-y"),
+                    sharedAtMillis = 1_800_000_000_123,
                 ),
         )
 
@@ -199,6 +202,7 @@ class GuideFirestoreMapperTest {
     )
     assertEquals(listOf("uid-a", "uid-b"), fields[GuideFirestoreMapper.SHARED_WITH_UIDS_FIELD])
     assertEquals(listOf("uid-y", "uid-z"), fields[GuideFirestoreMapper.DISMISSED_BY_UIDS_FIELD])
+    assertEquals(Timestamp(Date(1_800_000_000_123)), fields[GuideFirestoreMapper.SHARED_AT_FIELD])
 
     val restored = GuideFirestoreMapper.fromFields(customSharingGuide.id, fields)
     assertEquals(customSharingGuide, restored)
@@ -211,6 +215,27 @@ class GuideFirestoreMapperTest {
     assertEquals(ShareAudience.NONE.name, fields[GuideFirestoreMapper.SHARE_AUDIENCE_FIELD])
     assertFalse(fields.containsKey(GuideFirestoreMapper.SHARED_WITH_UIDS_FIELD))
     assertFalse(fields.containsKey(GuideFirestoreMapper.DISMISSED_BY_UIDS_FIELD))
+    assertFalse(fields.containsKey(GuideFirestoreMapper.SHARED_AT_FIELD))
+  }
+
+  @Test
+  fun legacyOrInvalidShareDatesAreNullEvenWhenDiscoveryDateIsPresent() {
+    val fields =
+        GuideFirestoreMapper.toFields(
+                guide.copy(
+                    shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS)
+                )
+            )
+            .toMutableMap()
+    assertEquals(
+        null,
+        GuideFirestoreMapper.fromFields(guide.id, fields).shareSettings.sharedAtMillis,
+    )
+    fields[GuideFirestoreMapper.SHARED_AT_FIELD] = "invalid"
+    assertEquals(
+        null,
+        GuideFirestoreMapper.fromFields(guide.id, fields).shareSettings.sharedAtMillis,
+    )
   }
 
   @Test

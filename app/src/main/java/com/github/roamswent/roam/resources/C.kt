@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -11,6 +12,10 @@ object C {
   object Tag {
     const val main_screen_container = "main_screen_container"
     const val home_screen_container = "home_screen_container"
+    const val home_recent_scans = "home_recent_scans"
+    const val home_recent_scan_card = "home_recent_scan_card"
+    const val home_recent_scans_empty = "home_recent_scans_empty"
+    const val home_recent_scans_error = "home_recent_scans_error"
     const val dock_container = "dock_container"
     const val dock_tab_home = "dock_tab_home"
     const val dock_tab_friends = "dock_tab_friends"
@@ -35,6 +40,11 @@ object C {
     const val register_profile_screen_container = "register_profile_screen_container"
     const val register_profile_username = "register_profile_username"
     const val register_profile_submit = "register_profile_submit"
+    const val onboarding_screen = "onboarding_screen"
+    const val onboarding_pager = "onboarding_pager"
+    const val onboarding_skip = "onboarding_skip"
+    const val onboarding_next = "onboarding_next"
+    const val onboarding_page_indicator = "onboarding_page_indicator"
     const val settings_home_button = "settings_home_button"
     const val settings_profile_card = "settings_profile_card"
     const val settings_permissions_card = "settings_permissions_card"
@@ -114,6 +124,7 @@ object C {
     const val monument_detail_confidence = "monument_detail_confidence"
     const val monument_detail_back_button = "monument_detail_back_button"
     const val monument_detail_favorite_button = "monument_detail_favorite_button"
+    const val monument_detail_wishlist_button = "monument_detail_wishlist_button"
     const val monument_detail_overview = "monument_detail_overview"
     const val monument_detail_history = "monument_detail_history"
     const val monument_detail_timeline = "monument_detail_timeline"
@@ -176,6 +187,10 @@ object C {
     const val collection_wishlist_photo = "collection_wishlist_photo"
     const val collection_wishlist_avatar = "collection_wishlist_avatar"
     const val collection_wishlist_more_friends = "collection_wishlist_more_friends"
+    const val collection_wishlist_friends_error = "collection_wishlist_friends_error"
+    const val collection_wishlist_friends_retry = "collection_wishlist_friends_retry"
+    const val collection_wishlist_guide_retry = "collection_wishlist_guide_retry"
+    const val collection_wishlist_guide_retry_progress = "collection_wishlist_guide_retry_progress"
     const val collection_gallery_button = "collection_gallery_button"
     const val collection_favorites_empty = "collection_favorites_empty"
     const val collection_empty_state = "collection_empty_state"
@@ -218,5 +233,11 @@ object C {
     const val friends_leaderboard_empty = "friends_leaderboard_empty"
     const val friends_leaderboard_add_friends = "friends_leaderboard_add_friends"
     const val friends_leaderboard_error = "friends_leaderboard_error"
+    const val profile_title = "profile_title"
+    const val profile_tab_overview = "profile_tab_overview"
+    const val profile_tab_settings = "profile_tab_settings"
+    const val profile_overview_container = "profile_overview_container"
+    const val profile_overview_header_card = "profile_overview_header_card"
+    const val profile_settings_container = "profile_settings_container"
   }
 }

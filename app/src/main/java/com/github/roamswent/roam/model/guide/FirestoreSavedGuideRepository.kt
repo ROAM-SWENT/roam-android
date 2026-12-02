@@ -11,11 +11,14 @@ import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.monument.WikidataId
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
+import java.util.Date
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -71,9 +74,25 @@ class FirestoreSavedGuideRepository(
         )
       }
 
-  override fun observeSavedGuides(): Flow<List<Guide>> = callbackFlow {
+  override fun observeSavedGuides(): Flow<List<Guide>> = observe { savedGuidesCollection() }
+
+  /**
+   * Lets Firestore sort and limit the guides, so only the newest [limit] documents and their photos
+   * are downloaded. Guides without a discovery date are not part of the result.
+   */
+  override fun observeRecentGuides(limit: Int): Flow<List<Guide>> = observe {
+    savedGuidesCollection()
+        .orderBy(DISCOVERY_DATE_FIELD, Query.Direction.DESCENDING)
+        .limit(limit.toLong())
+  }
+
+  /**
+   * Observes the query built by [query], cached results included, and closes the flow on any error.
+   * The query is built on collection, so a missing user fails the flow rather than the caller.
+   */
+  private fun observe(query: () -> Query): Flow<List<Guide>> = callbackFlow {
     val registration =
-        savedGuidesCollection().addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+        query().addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
           if (error != null) {
             close(error)
           } else {
@@ -122,6 +141,7 @@ class FirestoreSavedGuideRepository(
   private companion object {
     const val USERS_COLLECTION = "users"
     const val SAVED_GUIDES_COLLECTION = "savedGuides"
+    const val DISCOVERY_DATE_FIELD = "discoveryDate"
   }
 }
 
@@ -131,6 +151,7 @@ internal object GuideFirestoreMapper {
   const val SHARE_AUDIENCE_FIELD = "shareAudience"
   const val SHARED_WITH_UIDS_FIELD = "sharedWithUids"
   const val DISMISSED_BY_UIDS_FIELD = "dismissedByUids"
+  const val SHARED_AT_FIELD = "sharedAt"
   const val SHARING_ELIGIBILITY_FIELD = "sharingEligibility"
   const val WIKIDATA_ID_FIELD = "wikidataId"
 
@@ -155,6 +176,7 @@ internal object GuideFirestoreMapper {
     guide.wikidataId?.let { put(WIKIDATA_ID_FIELD, it) }
     put(FAVORITE_FIELD, guide.isFavorite)
     put(SHARE_AUDIENCE_FIELD, guide.shareSettings.audience.name)
+    guide.shareSettings.sharedAtMillis?.let { put(SHARED_AT_FIELD, Timestamp(Date(it))) }
     put(SHARING_ELIGIBILITY_FIELD, guide.sharingEligibility.name)
     if (guide.shareSettings.sharedWithUids.isNotEmpty()) {
       put(SHARED_WITH_UIDS_FIELD, guide.shareSettings.sharedWithUids.sorted())
@@ -206,6 +228,7 @@ internal object GuideFirestoreMapper {
                 audience = audience,
                 sharedWithUids = optionalStringSet(fields, SHARED_WITH_UIDS_FIELD),
                 dismissedByUids = optionalStringSet(fields, DISMISSED_BY_UIDS_FIELD),
+                sharedAtMillis = (fields[SHARED_AT_FIELD] as? Timestamp)?.toDate()?.time,
             ),
         sharingEligibility = sharingEligibility,
         // Unlike a broken location, a missing, malformed or non-string QID never makes the guide

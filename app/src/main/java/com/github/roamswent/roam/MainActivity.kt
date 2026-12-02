@@ -4,6 +4,7 @@
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  * Co-authored-by: Codex <codex@openai.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+ * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam
@@ -92,6 +93,7 @@ import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.friends.FriendsRoute
 import com.github.roamswent.roam.ui.home.HomeScreen
 import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.home.RecentScansViewModel
 import com.github.roamswent.roam.ui.home.rememberInternetConnectivity
 import com.github.roamswent.roam.ui.monumentDetail.SavedMonumentDetailRoute
 import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
@@ -102,6 +104,8 @@ import com.github.roamswent.roam.ui.notifications.NotificationCleanup
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationParser
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
+import com.github.roamswent.roam.ui.onboarding.OnboardingRoute
+import com.github.roamswent.roam.ui.onboarding.OnboardingViewModel
 import com.github.roamswent.roam.ui.permission.CameraPermissionDialog
 import com.github.roamswent.roam.ui.permission.CameraPermissionState
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
@@ -272,8 +276,9 @@ internal fun RoamApp(
       remember(context.applicationContext) {
         SharedPreferencesNotificationPermissionDecisionRepository(context.applicationContext)
       }
+  // Home becomes the navigation root, whether the user arrives from sign-in or from onboarding.
   val navigateToHome = {
-    navController.navigate(Routes.Home) { popUpTo(Routes.SignIn) { inclusive = true } }
+    navController.navigate(Routes.Home) { popUpTo(navController.graph.id) { inclusive = true } }
   }
   val notificationPermissionController =
       rememberNotificationPermissionController(notificationPermissionDecisionRepository) {
@@ -319,6 +324,14 @@ internal fun RoamApp(
       rememberLocationPermissionController(locationPermissionDecisionRepository) {
         requestNotificationPermission()
       }
+  // Asked once the user is signed in and has seen onboarding, then Home opens.
+  val requestPostSignInPermissions = {
+    if (locationPermissionController.state.value.decision == LocationPermissionDecision.NOT_ASKED) {
+      locationPermissionController.requestPermission()
+    } else {
+      requestNotificationPermission()
+    }
+  }
   val cameraAvailable = rememberCameraAvailability()
   var showPermissionDialog by remember { mutableStateOf(false) }
   val permissionController = rememberCameraPermissionController { granted ->
@@ -369,13 +382,14 @@ internal fun RoamApp(
                 currentBackStackEntry?.destination?.route == Routes.EmailVerification ||
                 currentBackStackEntry?.destination?.route == Routes.RegisterProfile
         ) {
-          if (
-              locationPermissionController.state.value.decision ==
-                  LocationPermissionDecision.NOT_ASKED
-          ) {
-            locationPermissionController.requestPermission()
+          // Only a new account passes through profile registration, so returning users who sign
+          // in, on any device, skip onboarding.
+          if (currentBackStackEntry?.destination?.route == Routes.RegisterProfile) {
+            navController.navigate(Routes.Onboarding) {
+              popUpTo(navController.graph.id) { inclusive = true }
+            }
           } else {
-            requestNotificationPermission()
+            requestPostSignInPermissions()
           }
         }
       }
@@ -405,6 +419,7 @@ internal fun RoamApp(
                     Routes.SignUp,
                     Routes.EmailVerification,
                     Routes.RegisterProfile,
+                    Routes.Onboarding,
                 ) &&
             pendingNotificationNavigation != null
     ) {
@@ -553,12 +568,22 @@ internal fun RoamApp(
       composable(Routes.RegisterProfile) {
         RegisterProfileScreen(registerProfileViewModel, onCancel = cancelProfileRegistration)
       }
+      composable(Routes.Onboarding) {
+        val onboardingViewModel: OnboardingViewModel = viewModel { OnboardingViewModel() }
+        OnboardingRoute(onboardingViewModel, onFinished = requestPostSignInPermissions)
+      }
       composable(Routes.Home) {
         val homeViewModel: HomeViewModel = viewModel {
           HomeViewModel(publicProfileRepository = publicProfileRepository)
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
+        val recentScansViewModel: RecentScansViewModel = viewModel {
+          RecentScansViewModel(savedGuideRepository.value)
+        }
+        val recentScans by recentScansViewModel.uiState.collectAsStateWithLifecycle()
+        // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
+        LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
         RefreshProfileOnResume(homeViewModel)
         // HomeScreen and the dock apply their own status/nav bar insets, so the
         // scaffold only contributes the ScreenBackground behind the status bar.
@@ -575,6 +600,10 @@ internal fun RoamApp(
               onDockDestinationSelected = onDockDestinationSelected,
               onProfileClicked = onProfileClicked,
               isConnectedToInternet = isOnline,
+              recentScans = recentScans,
+              onRecentScanClick = { guideId ->
+                navController.navigate(Routes.monumentDetail(guideId))
+              },
           )
         }
       }
@@ -669,6 +698,10 @@ internal fun RoamApp(
                       bottom = dockClearance,
                   ),
               onGuideClick = { guideId -> navController.navigate(Routes.monumentDetail(guideId)) },
+              onWishlistGuideClick = { ownerUid, guideId ->
+                navController.navigate(Routes.sharedMonumentDetail(ownerUid, guideId))
+              },
+              wishlistRepository = testOverrides?.wishlistRepository,
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
               monumentSharingProvider = monumentSharingProvider,
@@ -753,6 +786,7 @@ internal fun RoamApp(
                 onGuideClick = { guideId ->
                   navController.navigate(Routes.sharedMonumentDetail(friendUid, guideId))
                 },
+                wishlistRepository = testOverrides?.wishlistRepository,
             )
           }
         }
@@ -768,11 +802,18 @@ internal fun RoamApp(
         val friendUid = backStackEntry.arguments?.getString(Routes.FriendUidArg)
         val guideId = backStackEntry.arguments?.getString(Routes.MonumentDetailGuideIdArg)
         if (friendUid != null && guideId != null) {
+          val showBackArrow =
+              remember(backStackEntry) {
+                navController.previousBackStackEntry?.destination?.route in
+                    setOf(Routes.Collection, Routes.FriendCollectionPattern)
+              }
           SharedMonumentDetailRoute(
               ownerUid = friendUid,
               guideId = guideId,
               repository = monumentSharingRepository,
               onBackClick = { navController.popBackStack() },
+              showBackArrow = showBackArrow,
+              wishlistRepository = testOverrides?.wishlistRepository,
           )
         }
       }

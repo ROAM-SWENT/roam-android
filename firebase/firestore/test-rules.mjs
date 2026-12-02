@@ -2529,3 +2529,208 @@ for (const [audience, recipient] of [
     true,
   );
 }
+
+
+// --- PR #336: users/{ownerUid}/achievements/{achievementId} rules tests ---
+
+function achievementCreateWrite(ownerUid, achievementId, data = { id: achievementId }) {
+  return {
+    update: {
+      name: documentName(`users/${ownerUid}/achievements/${achievementId}`),
+      fields: fields(data),
+    },
+    updateTransforms: [{ fieldPath: "unlockedAt", setToServerValue: "REQUEST_TIME" }],
+  };
+}
+
+async function queryAchievements(token, ownerUid) {
+  return firestoreRequest(`users/${ownerUid}:runQuery`, token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "achievements" }],
+      },
+    }),
+  });
+}
+
+const achOwner = await createUser();
+const achFriend = await createUser();
+const achFollower = await createUser();
+const achStranger = await createUser();
+
+const achOwnerName = `AchOwn_${achOwner.uid.slice(0, 8)}`;
+const achFriendName = `AchFrd_${achFriend.uid.slice(0, 8)}`;
+const achFollowerName = `AchFol_${achFollower.uid.slice(0, 8)}`;
+
+await expectAllowed(
+  "register achOwner profile as public",
+  await commit(achOwner.token, [
+    profileWrite(achOwner.uid, achOwnerName, { isPublic: true, allowFriendRequests: true }),
+    claimWrite(achOwner.uid, achOwnerName),
+  ]),
+);
+await expectAllowed(
+  "register achFriend profile",
+  await commit(achFriend.token, [
+    profileWrite(achFriend.uid, achFriendName, { isPublic: false, allowFriendRequests: true }),
+    claimWrite(achFriend.uid, achFriendName),
+  ]),
+);
+await expectAllowed(
+  "register achFollower profile",
+  await commit(achFollower.token, [
+    profileWrite(achFollower.uid, achFollowerName, { isPublic: false, allowFriendRequests: true }),
+    claimWrite(achFollower.uid, achFollowerName),
+  ]),
+);
+await expectAllowed(
+  "set up achievements accepted friendship",
+  await commit("owner", [friendshipWrite(achOwner.uid, achFriend.uid, "ACCEPTED")]),
+);
+await expectAllowed(
+  "achFollower follows public achOwner",
+  await commit(achFollower.token, [followWrite(achOwner.uid, achFollower.uid)]),
+);
+
+const achFirstDiscoveryPath = `users/${achOwner.uid}/achievements/first_discovery`;
+
+// 1. Owner writes & immutability
+await expectAllowed(
+  "owner can create valid achievement with REQUEST_TIME",
+  await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "first_discovery")]),
+);
+await expectDenied(
+  "owner cannot create achievement with unknown catalog ID",
+  await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "unknown_badge")]),
+);
+await expectDenied(
+  "owner cannot create achievement with client-supplied timestamp",
+  await commit(achOwner.token, [
+    {
+      update: {
+        name: documentName(`users/${achOwner.uid}/achievements/monuments_5`),
+        fields: {
+          id: { stringValue: "monuments_5" },
+          unlockedAt: { timestampValue: "2026-01-01T00:00:00.000Z" },
+        },
+      },
+    },
+  ]),
+);
+await expectDenied(
+  "owner cannot create achievement with mismatched id field",
+  await commit(achOwner.token, [
+    achievementCreateWrite(achOwner.uid, "monuments_5", { id: "monuments_10" }),
+  ]),
+);
+await expectDenied(
+  "owner cannot create achievement with extra unexpected field",
+  await commit(achOwner.token, [
+    achievementCreateWrite(achOwner.uid, "monuments_5", {
+      id: "monuments_5",
+      extra: "unexpected",
+    }),
+  ]),
+);
+await expectDenied(
+  "owner cannot update an existing unlocked achievement",
+  await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "first_discovery")]),
+);
+await expectDenied(
+  "owner cannot delete an existing unlocked achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achOwner.token, { method: "DELETE" }),
+);
+await expectDenied(
+  "accepted friend cannot create achievement in owner's collection",
+  await commit(achFriend.token, [achievementCreateWrite(achOwner.uid, "monuments_5")]),
+);
+
+// 2. Reads (get & list)
+await expectAllowed(
+  "owner can get own achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achOwner.token),
+);
+await expectAllowed(
+  "owner can list own achievements",
+  await queryAchievements(achOwner.token, achOwner.uid),
+);
+await expectAllowed(
+  "accepted non-blocked friend can get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFriend.token),
+);
+await expectAllowed(
+  "accepted non-blocked friend can list owner's achievements",
+  await queryAchievements(achFriend.token, achOwner.uid),
+);
+await expectAllowed(
+  "unidirectional follower of public account can get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFollower.token),
+);
+await expectAllowed(
+  "unidirectional follower of public account can list owner's achievements",
+  await queryAchievements(achFollower.token, achOwner.uid),
+);
+await expectDenied(
+  "stranger cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achStranger.token),
+);
+await expectDenied(
+  "stranger cannot list owner's achievements",
+  await queryAchievements(achStranger.token, achOwner.uid),
+);
+await expectDenied(
+  "unauthenticated client cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, null),
+);
+await expectDenied(
+  "unauthenticated client cannot list owner's achievements",
+  await queryAchievements(null, achOwner.uid),
+);
+
+// Follower denied once account switches to private
+await expectAllowed(
+  "achOwner switches account to private",
+  await commit(achOwner.token, [
+    profileWrite(achOwner.uid, achOwnerName, { isPublic: false, allowFriendRequests: true }),
+  ]),
+);
+await expectDenied(
+  "follower cannot get achievement after owner switches private",
+  await firestoreRequest(achFirstDiscoveryPath, achFollower.token),
+);
+await expectDenied(
+  "follower cannot list achievements after owner switches private",
+  await queryAchievements(achFollower.token, achOwner.uid),
+);
+
+// Switch back to public, then block both friend and follower to verify block enforcement
+await expectAllowed(
+  "achOwner switches account back to public",
+  await commit(achOwner.token, [
+    profileWrite(achOwner.uid, achOwnerName, { isPublic: true, allowFriendRequests: true }),
+  ]),
+);
+await expectAllowed(
+  "achOwner blocks achFriend and achFollower",
+  await commit(achOwner.token, [
+    blockedUserWrite(achOwner.uid, achFriend.uid),
+    blockedUserWrite(achOwner.uid, achFollower.uid),
+  ]),
+);
+await expectDenied(
+  "blocked friend cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFriend.token),
+);
+await expectDenied(
+  "blocked friend cannot list owner's achievements",
+  await queryAchievements(achFriend.token, achOwner.uid),
+);
+await expectDenied(
+  "blocked follower cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFollower.token),
+);
+await expectDenied(
+  "blocked follower cannot list owner's achievements",
+  await queryAchievements(achFollower.token, achOwner.uid),
+);
