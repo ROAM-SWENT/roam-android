@@ -2,18 +2,25 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,5 +104,189 @@ class EditShowcaseScreenTest {
         .performTouchInput { swipeRight() }
 
     composeTestRule.onNodeWithTag("${C.Tag.edit_showcase_position_prefix}m1").assertTextEquals("2")
+  }
+
+  @Test
+  fun emptyRepository_showsEmptyState() {
+    val viewModel = EditShowcaseViewModel(TestRepository(monuments = emptyList()))
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_empty).assertIsDisplayed()
+  }
+
+  @Test
+  fun loadingRepository_showsLoadingState() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(
+                monuments = emptyList(),
+                blockLoading = true,
+            )
+        )
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(viewModel = viewModel, onBackClick = {})
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_loading).assertIsDisplayed()
+  }
+
+  @Test
+  fun repositoryError_canBeRetried() {
+    val repository = TestRepository(monuments = listOf(ShowcaseMonument("m1", "Monument 1")))
+    repository.failLoading = true
+    val viewModel = EditShowcaseViewModel(repository)
+    setContent(viewModel)
+
+    composeTestRule
+        .onNodeWithText("Couldn’t load your monuments. Please try again.")
+        .assertIsDisplayed()
+    repository.failLoading = false
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_retry_button).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Choose from your collection").assertIsDisplayed()
+  }
+
+  @Test
+  fun searchFiltersByNameAndLocation() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(
+                monuments =
+                    listOf(
+                        ShowcaseMonument("m1", "Tower", "Paris, France"),
+                        ShowcaseMonument("m2", "Bridge", "London, United Kingdom"),
+                    )
+            )
+        )
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_search).performTextInput("Paris")
+    composeTestRule.onNodeWithTag("${C.Tag.edit_showcase_monument_prefix}m1").assertIsDisplayed()
+    composeTestRule
+        .onAllNodesWithTag("${C.Tag.edit_showcase_monument_prefix}m2")
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun removingSelectedMonument_updatesSelection() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(
+                monuments = listOf(ShowcaseMonument("m1", "Monument 1")),
+                selectedIds = setOf("m1"),
+            )
+        )
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithContentDescription("Remove from showcase").performClick()
+
+    composeTestRule.onNodeWithText("0/3").assertIsDisplayed()
+  }
+
+  @Test
+  fun monumentPhotoBranches_renderAvailableImagesAndFallback() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(
+                monuments =
+                    listOf(
+                        ShowcaseMonument("missing", "Missing"),
+                        ShowcaseMonument("bytes", "Bytes", photoBytes = byteArrayOf(1, 2, 3)),
+                    )
+            )
+        )
+    setContent(viewModel)
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bytes").assertIsDisplayed()
+  }
+
+  @Test
+  fun save_navigatesBackAfterSuccessfulPersistence() {
+    var backClicked = false
+    val viewModel = EditShowcaseViewModel(TestRepository(monuments = emptyList()))
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(viewModel = viewModel, onBackClick = { backClicked = true })
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(backClicked)
+  }
+
+  @Test
+  fun saving_showsProgressIndicatorUntilPersistenceCompletes() {
+    val saveGate = CompletableDeferred<Unit>()
+    val repository = TestRepository(monuments = emptyList(), saveGate = saveGate)
+    val viewModel = EditShowcaseViewModel(repository)
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 1_000) { repository.saveStarted }
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_saving).assertIsDisplayed()
+
+    saveGate.complete(Unit)
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun previewImage_isUsedForCollectionPhotos() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(monuments = listOf(ShowcaseMonument("m1", "Monument 1")))
+        )
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(
+            viewModel = viewModel,
+            onBackClick = {},
+            previewImageRes = R.drawable.roam_logo,
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Monument 1").assertIsDisplayed()
+  }
+
+  private fun setContent(viewModel: EditShowcaseViewModel) {
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(viewModel = viewModel, onBackClick = {})
+      }
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  private class TestRepository(
+      private val monuments: List<ShowcaseMonument>,
+      private val selectedIds: Set<String> = emptySet(),
+      private val blockLoading: Boolean = false,
+      private val saveGate: CompletableDeferred<Unit>? = null,
+  ) : ShowcaseRepository {
+    var failLoading = false
+    var saveStarted = false
+
+    override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
+      if (blockLoading) kotlinx.coroutines.awaitCancellation()
+      if (failLoading) error("load failed")
+      return monuments
+    }
+
+    override suspend fun getSelectedMonumentIds(): Set<String> = selectedIds
+
+    override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
+      saveStarted = true
+      saveGate?.await()
+    }
   }
 }

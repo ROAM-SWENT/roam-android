@@ -235,6 +235,9 @@ object C {
     const val edit_showcase_missing_image = "edit_showcase_missing_image"
     const val edit_showcase_save_button = "edit_showcase_save_button"
     const val edit_showcase_empty = "edit_showcase_empty"
+    const val edit_showcase_loading = "edit_showcase_loading"
+    const val edit_showcase_search = "edit_showcase_search"
+    const val edit_showcase_saving = "edit_showcase_saving"
     const val edit_showcase_retry_button = "edit_showcase_retry_button"
   }
 }

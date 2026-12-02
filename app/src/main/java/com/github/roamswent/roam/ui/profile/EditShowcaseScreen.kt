@@ -204,7 +204,10 @@ fun EditShowcaseScreen(
                       MaterialTheme.typography.bodyMedium.copy(
                           color = MaterialTheme.colorScheme.onSurface
                       ),
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                  modifier =
+                      Modifier.fillMaxWidth()
+                          .heightIn(min = 44.dp)
+                          .testTag(C.Tag.edit_showcase_search),
                   decorationBox = { innerTextField ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -257,7 +260,7 @@ fun EditShowcaseScreen(
         ) {
           if (state.isSaving) {
             CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp).testTag(C.Tag.edit_showcase_saving),
                 strokeWidth = 2.dp,
             )
           } else {
@@ -539,7 +542,7 @@ private fun MonumentPhoto(
 @Composable
 private fun ShowcaseLoading(modifier: Modifier = Modifier) {
   Box(
-      modifier = modifier.fillMaxWidth(),
+      modifier = modifier.fillMaxWidth().testTag(C.Tag.edit_showcase_loading),
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator()

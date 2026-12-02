@@ -4,11 +4,13 @@ package com.github.roamswent.roam.ui.profile
 
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -67,6 +69,34 @@ class EditShowcaseViewModelTest {
   }
 
   @Test
+  fun toggleSelection_ignoresUnknownMonument() = runTest {
+    val viewModel = EditShowcaseViewModel(FakeShowcaseRepository(monuments = monuments(1)))
+    advanceUntilIdle()
+
+    viewModel.toggleSelection("unknown")
+
+    assertTrue(viewModel.uiState.value.selectedMonumentIds.isEmpty())
+  }
+
+  @Test
+  fun reorderSelectedMonument_ignoresInvalidAndUnchangedPositions() = runTest {
+    val viewModel =
+        EditShowcaseViewModel(
+            FakeShowcaseRepository(
+                monuments = monuments(3),
+                selectedIds = setOf("m1", "m2", "m3"),
+            )
+        )
+    advanceUntilIdle()
+
+    viewModel.reorderSelectedMonument(fromIndex = -1, toIndex = 0)
+    viewModel.reorderSelectedMonument(fromIndex = 0, toIndex = 3)
+    viewModel.reorderSelectedMonument(fromIndex = 1, toIndex = 1)
+
+    assertEquals(listOf("m1", "m2", "m3"), viewModel.uiState.value.selectedMonumentIds)
+  }
+
+  @Test
   fun reorderSelectedMonument_updatesSelectionOrder() = runTest {
     val repository =
         FakeShowcaseRepository(
@@ -99,6 +129,64 @@ class EditShowcaseViewModelTest {
     assertEquals(listOf("m1"), repository.savedIds)
     assertTrue(viewModel.uiState.value.saveCompleted)
     assertFalse(viewModel.uiState.value.isSaving)
+
+    viewModel.clearSaveCompleted()
+    assertFalse(viewModel.uiState.value.saveCompleted)
+  }
+
+  @Test
+  fun load_reportsRepositoryError() = runTest {
+    val viewModel =
+        EditShowcaseViewModel(
+            FakeShowcaseRepository(
+                monuments = emptyList(),
+                loadException = IllegalStateException("load failed"),
+            )
+        )
+
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals("load failed", viewModel.uiState.value.error?.message)
+  }
+
+  @Test
+  fun save_reportsRepositoryError() = runTest {
+    val repository =
+        FakeShowcaseRepository(
+            monuments = monuments(1),
+            saveException = IllegalStateException("save failed"),
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    advanceUntilIdle()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertEquals("save failed", viewModel.uiState.value.error?.message)
+  }
+
+  @Test
+  fun save_ignoresSecondRequestWhileSaving() = runTest {
+    val saveGate = CompletableDeferred<Unit>()
+    val repository =
+        FakeShowcaseRepository(
+            monuments = monuments(1),
+            saveGate = saveGate,
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    advanceUntilIdle()
+
+    viewModel.save()
+    runCurrent()
+    viewModel.save()
+
+    assertTrue(viewModel.uiState.value.isSaving)
+    assertEquals(1, repository.saveCalls)
+
+    saveGate.complete(Unit)
+    advanceUntilIdle()
   }
 
   private fun monuments(count: Int): List<ShowcaseMonument> =
@@ -107,14 +195,24 @@ class EditShowcaseViewModelTest {
   private class FakeShowcaseRepository(
       private val monuments: List<ShowcaseMonument>,
       private val selectedIds: Set<String> = emptySet(),
+      private val loadException: Exception? = null,
+      private val saveException: Exception? = null,
+      private val saveGate: CompletableDeferred<Unit>? = null,
   ) : ShowcaseRepository {
     var savedIds: List<String> = emptyList()
+    var saveCalls = 0
 
-    override suspend fun getAvailableMonuments(): List<ShowcaseMonument> = monuments
+    override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
+      loadException?.let { throw it }
+      return monuments
+    }
 
     override suspend fun getSelectedMonumentIds(): Set<String> = selectedIds
 
     override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
+      saveCalls++
+      saveException?.let { throw it }
+      saveGate?.await()
       savedIds = monumentIds
     }
   }
