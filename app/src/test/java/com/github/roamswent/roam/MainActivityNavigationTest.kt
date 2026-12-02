@@ -470,6 +470,31 @@ class MainActivityNavigationTest {
     assertEquals(Routes.Home, navController[0]?.currentDestination?.route)
   }
 
+  @Test
+  fun sharedMonumentOpenedFromFriendsShowsBackArrow() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        monumentSharingRepository = FakeMonumentSharingRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+
+    composeTestRule.runOnIdle {
+      checkNotNull(navController[0]).navigate(Routes.sharedMonumentDetail("friend", "guide"))
+    }
+    waitAndAssertDisplayed(C.Tag.shared_monument_detail_not_found)
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_back_button)
+        .assertContentDescriptionEquals("Back")
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_back_button).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+  }
+
   /** Existing server tokens are removed when notification permission is not granted. */
   @Test
   fun notificationPermissionDenialUnregistersTheDeviceToken() {
