@@ -22,6 +22,12 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GetTokenResult
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserInfo
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableReference
+import com.google.firebase.functions.HttpsCallableResult
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -36,6 +42,7 @@ import org.mockito.Mockito.CALLS_REAL_METHODS
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -49,12 +56,18 @@ class AuthRepositoryFirebaseTest {
   private lateinit var repository: AuthRepositoryFirebase
   private lateinit var credential: CustomCredential
   private lateinit var user: FirebaseUser
+  private lateinit var functions: FirebaseFunctions
+  private lateinit var callable: HttpsCallableReference
 
   @Before
   fun setUp() {
     auth = mock()
     helper = mock()
-    repository = AuthRepositoryFirebase(auth, helper)
+    functions = mock()
+    callable = mock()
+    whenever(functions.getHttpsCallable("deleteAccount")).thenReturn(callable)
+    whenever(callable.withTimeout(550, TimeUnit.SECONDS)).thenReturn(callable)
+    repository = AuthRepositoryFirebase(auth, helper, functions)
     credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
     user = mock()
   }
@@ -557,6 +570,272 @@ class AuthRepositoryFirebaseTest {
 
     verify(auth).removeAuthStateListener(listenerCaptor.firstValue)
   }
+
+  @Test
+  fun deleteAccount_emailReauthenticatesRefreshesTokenAndCallsFunction() = runTest {
+    stubEmailDeletion()
+
+    val result = repository.deleteAccount("current-password")
+
+    assertTrue(result.isSuccess)
+    verify(user).reauthenticate(any())
+    verify(user).getIdToken(true)
+    verify(callable).withTimeout(550, TimeUnit.SECONDS)
+    verify(callable).call(mapOf("expectedUid" to "account-uid"))
+    verify(auth).signOut()
+  }
+
+  @Test
+  fun deleteAccount_emailRejectsMissingUserAndEmail() = runTest {
+    val missingUserAuth = mock<FirebaseAuth>()
+    val missingUserRepository = AuthRepositoryFirebase(missingUserAuth, helper)
+    whenever(missingUserAuth.currentUser).thenReturn(null)
+    val missingUser = missingUserRepository.deleteAccount("password")
+
+    assertTrue(missingUser.exceptionOrNull() is IllegalStateException)
+    val userWithoutEmail = mock<FirebaseUser>()
+    val missingEmailAuth = mock<FirebaseAuth>()
+    whenever(missingEmailAuth.currentUser).thenReturn(userWithoutEmail)
+    whenever(userWithoutEmail.uid).thenReturn("account-uid")
+    doAnswer { null }.whenever(userWithoutEmail).email
+    val missingEmailRepository = AuthRepositoryFirebase(missingEmailAuth, helper, functions)
+
+    val missingEmail = missingEmailRepository.deleteAccount("password")
+
+    assertEquals(
+        "Account deletion failed: User email is unavailable",
+        missingEmail.exceptionOrNull()?.message,
+    )
+    verify(userWithoutEmail, never()).reauthenticate(any())
+    verify(functions, never()).getHttpsCallable(any())
+  }
+
+  @Test
+  fun deleteAccount_emailMapsReauthenticationFailures() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.email).thenReturn("roam@example.com")
+    val failures =
+        listOf(
+            FirebaseAuthException("ERROR_WRONG_PASSWORD", "bad password") to
+                AccountDeletionFailureReason.INCORRECT_CREDENTIAL,
+            FirebaseAuthException("ERROR_INVALID_CREDENTIAL", "bad credential") to
+                AccountDeletionFailureReason.INCORRECT_CREDENTIAL,
+            FirebaseAuthException("ERROR_USER_MISMATCH", "wrong user") to
+                AccountDeletionFailureReason.INCORRECT_CREDENTIAL,
+            FirebaseAuthException("ERROR_REQUIRES_RECENT_LOGIN", "reauthenticate") to
+                AccountDeletionFailureReason.RECENT_LOGIN_REQUIRED,
+            FirebaseAuthException("ERROR_NETWORK_REQUEST_FAILED", "offline") to
+                AccountDeletionFailureReason.NETWORK,
+            FirebaseNetworkException("offline") to AccountDeletionFailureReason.NETWORK,
+            IllegalStateException("unknown") to AccountDeletionFailureReason.FAILED,
+        )
+
+    failures.forEach { (failure, reason) ->
+      whenever(user.reauthenticate(any())).thenReturn(Tasks.forException(failure))
+
+      val result = repository.deleteAccount("password")
+
+      assertEquals(reason, (result.exceptionOrNull() as AccountDeletionException).reason)
+    }
+    verify(functions, never()).getHttpsCallable(any())
+  }
+
+  @Test
+  fun deleteAccount_rejectsChangedAuthenticatedUserBeforeAndAfterTokenRefresh() = runTest {
+    stubEmailDeletion()
+    val otherUser = mock<FirebaseUser>()
+    whenever(otherUser.uid).thenReturn("other-uid")
+    whenever(auth.currentUser).thenReturn(user, otherUser)
+
+    val changedBeforeRefresh = repository.deleteAccount("password")
+
+    assertEquals(
+        AccountDeletionFailureReason.FAILED,
+        (changedBeforeRefresh.exceptionOrNull() as AccountDeletionException).reason,
+    )
+    verify(user, never()).getIdToken(true)
+
+    whenever(auth.currentUser).thenReturn(user, user, otherUser)
+    val changedAfterRefresh = repository.deleteAccount("password")
+
+    assertEquals(
+        AccountDeletionFailureReason.FAILED,
+        (changedAfterRefresh.exceptionOrNull() as AccountDeletionException).reason,
+    )
+    verify(user).getIdToken(true)
+    verify(functions, never()).getHttpsCallable(any())
+
+    whenever(auth.currentUser).thenReturn(user, null)
+    val signedOutBeforeRefresh = repository.deleteAccount("password")
+    assertEquals(
+        AccountDeletionFailureReason.FAILED,
+        (signedOutBeforeRefresh.exceptionOrNull() as AccountDeletionException).reason,
+    )
+
+    whenever(auth.currentUser).thenReturn(user, user, null)
+    val signedOutAfterRefresh = repository.deleteAccount("password")
+    assertEquals(
+        AccountDeletionFailureReason.FAILED,
+        (signedOutAfterRefresh.exceptionOrNull() as AccountDeletionException).reason,
+    )
+  }
+
+  @Test
+  fun deleteAccount_googleReauthenticatesAndCallsFunction() = runTest {
+    stubGoogleDeletion()
+    val firebaseCredential = stubGoogleCredential()
+
+    val result = repository.deleteAccount(credential)
+
+    assertTrue(result.isSuccess)
+    verify(user).reauthenticate(firebaseCredential)
+    verify(user).getIdToken(true)
+    verify(callable).call(mapOf("expectedUid" to "account-uid"))
+    verify(auth).signOut()
+  }
+
+  @Test
+  fun deleteAccount_googleRejectsUnlinkedProviderAndInvalidCredentials() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.providerData).thenReturn(emptyList())
+
+    assertTrue(repository.deleteAccount(credential).isFailure)
+
+    val googleProvider = mock<UserInfo>()
+    whenever(googleProvider.providerId).thenReturn(GoogleAuthProvider.PROVIDER_ID)
+    whenever(user.providerData).thenReturn(listOf(googleProvider))
+    assertTrue(repository.deleteAccount(mock<Credential>()).isFailure)
+    assertTrue(repository.deleteAccount(CustomCredential("wrong.type", Bundle())).isFailure)
+
+    verify(user, never()).reauthenticate(any())
+    verify(functions, never()).getHttpsCallable(any())
+  }
+
+  @Test
+  fun deleteAccount_googleRejectsSignedOutUserAndMapsCredentialFailure() = runTest {
+    val signedOutAuth = mock<FirebaseAuth>()
+    whenever(signedOutAuth.currentUser).thenReturn(null)
+
+    assertTrue(
+        AuthRepositoryFirebase(signedOutAuth, helper, functions).deleteAccount(credential).isFailure
+    )
+
+    val provider = googleProvider()
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.providerData).thenReturn(listOf(provider))
+    whenever(helper.extractIdTokenCredential(credential.data))
+        .thenThrow(IllegalStateException("invalid Google token"))
+
+    val result = repository.deleteAccount(credential)
+
+    assertEquals(
+        AccountDeletionFailureReason.FAILED,
+        (result.exceptionOrNull() as AccountDeletionException).reason,
+    )
+    verify(user, never()).reauthenticate(any())
+    verify(functions, never()).getHttpsCallable(any())
+  }
+
+  @Test
+  fun deleteAccount_mapsCallableFailures() = runTest {
+    stubEmailDeletion()
+    FirebaseFunctionsException.Code.values().forEach { code ->
+      val failure = mock<FirebaseFunctionsException>()
+      whenever(failure.code).thenReturn(code)
+      whenever(callable.call(mapOf("expectedUid" to "account-uid")))
+          .thenReturn(Tasks.forException(failure))
+
+      val result = repository.deleteAccount("password")
+
+      val reason =
+          when (code) {
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+            FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+                AccountDeletionFailureReason.RECENT_LOGIN_REQUIRED
+            FirebaseFunctionsException.Code.UNAVAILABLE,
+            FirebaseFunctionsException.Code.DEADLINE_EXCEEDED ->
+                AccountDeletionFailureReason.NETWORK
+            else -> AccountDeletionFailureReason.FAILED
+          }
+      assertEquals(reason, (result.exceptionOrNull() as AccountDeletionException).reason)
+    }
+    verify(auth, never()).signOut()
+  }
+
+  @Test
+  fun deleteAccount_emailRethrowsCancellation() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.email).thenReturn("roam@example.com")
+    whenever(user.reauthenticate(any()))
+        .thenReturn(Tasks.forException(CancellationException("cancelled")))
+
+    var cancelled = false
+    try {
+      repository.deleteAccount("password")
+    } catch (_: CancellationException) {
+      cancelled = true
+    }
+    assertTrue(cancelled)
+    verify(functions, never()).getHttpsCallable(any())
+  }
+
+  @Test
+  fun deleteAccount_googleRethrowsCancellation() = runTest {
+    val googleCredential = stubGoogleCredential()
+    val provider = googleProvider()
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.providerData).thenReturn(listOf(provider))
+    whenever(user.reauthenticate(any()))
+        .thenReturn(Tasks.forException(CancellationException("cancelled")))
+
+    var cancelled = false
+    try {
+      repository.deleteAccount(credential)
+    } catch (_: CancellationException) {
+      cancelled = true
+    }
+    assertTrue(cancelled)
+    verify(user).reauthenticate(googleCredential)
+    verify(functions, never()).getHttpsCallable(any())
+  }
+
+  private fun stubEmailDeletion() {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.email).thenReturn("roam@example.com")
+    whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+    whenever(user.getIdToken(true)).thenReturn(Tasks.forResult(mock<GetTokenResult>()))
+    whenever(callable.call(mapOf("expectedUid" to "account-uid")))
+        .thenReturn(Tasks.forResult(mock<HttpsCallableResult>()))
+  }
+
+  private fun stubGoogleDeletion() {
+    val provider = googleProvider()
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("account-uid")
+    whenever(user.providerData).thenReturn(listOf(provider))
+    whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+    whenever(user.getIdToken(true)).thenReturn(Tasks.forResult(mock<GetTokenResult>()))
+    whenever(callable.call(mapOf("expectedUid" to "account-uid")))
+        .thenReturn(Tasks.forResult(mock<HttpsCallableResult>()))
+  }
+
+  private fun stubGoogleCredential(): AuthCredential {
+    val tokenCredential = mock<GoogleIdTokenCredential>()
+    val firebaseCredential = mock<AuthCredential>()
+    whenever(tokenCredential.idToken).thenReturn("google-token")
+    whenever(helper.extractIdTokenCredential(credential.data)).thenReturn(tokenCredential)
+    whenever(helper.toFirebaseCredential("google-token")).thenReturn(firebaseCredential)
+    return firebaseCredential
+  }
+
+  private fun googleProvider(): UserInfo =
+      mock<UserInfo>().also { whenever(it.providerId).thenReturn(GoogleAuthProvider.PROVIDER_ID) }
 
   private fun mapError(
       operation: String,

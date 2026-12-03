@@ -18,6 +18,9 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.authentication.AccountDeletionException
+import com.github.roamswent.roam.model.authentication.AccountDeletionFailureReason
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.authentication.PasswordChangeException
@@ -60,6 +63,8 @@ data class SettingsUIState(
     val isPasswordChanging: Boolean = false,
     @param:StringRes val passwordChangeErrorMsg: Int? = null,
     val passwordChangeSucceeded: Boolean = false,
+    val isAccountDeleting: Boolean = false,
+    @param:StringRes val accountDeletionErrorMsg: Int? = null,
 )
 
 class SettingsViewModel(
@@ -88,6 +93,104 @@ class SettingsViewModel(
   fun clearPasswordChangeFeedback() {
     _uiState.update { it.copy(passwordChangeErrorMsg = null, passwordChangeSucceeded = false) }
   }
+
+  fun clearAccountDeletionFeedback() {
+    _uiState.update { it.copy(accountDeletionErrorMsg = null) }
+  }
+
+  fun deleteAccount(
+      context: Context,
+      credentialManager: CredentialManager,
+      currentPassword: String,
+  ) {
+    if (_uiState.value.isAccountDeleting) return
+    if (_uiState.value.hasEmailPasswordProvider && currentPassword.isEmpty()) {
+      _uiState.update {
+        it.copy(accountDeletionErrorMsg = R.string.settings_delete_account_password_required)
+      }
+      return
+    }
+
+    viewModelScope.launch {
+      _uiState.update { it.copy(isAccountDeleting = true, accountDeletionErrorMsg = null) }
+      try {
+        val result =
+            if (_uiState.value.hasEmailPasswordProvider) {
+              authRepository.deleteAccount(currentPassword)
+            } else {
+              val googleOption =
+                  GetSignInWithGoogleOption.Builder(
+                          serverClientId = context.getString(R.string.default_web_client_id)
+                      )
+                      .build()
+              val request = GetCredentialRequest.Builder().addCredentialOption(googleOption).build()
+              val credential = credentialManager.getCredential(context, request).credential
+              authRepository.deleteAccount(credential)
+            }
+
+        result.fold(
+            onSuccess = {
+              userInterestsRepository.clear()
+              SharedPreferencesPendingAchievementEvaluationStore(context).clearPending()
+              _uiState.update { it.copy(isAccountDeleting = false, signedOut = true) }
+              try {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+              } catch (exception: ClearCredentialException) {
+                Log.w(
+                    "SettingsViewModel",
+                    "Failed to clear credentials after account deletion",
+                    exception,
+                )
+              }
+            },
+            onFailure = { failure ->
+              _uiState.update {
+                it.copy(
+                    isAccountDeleting = false,
+                    accountDeletionErrorMsg = accountDeletionErrorMessage(failure),
+                )
+              }
+            },
+        )
+      } catch (_: GetCredentialCancellationException) {
+        _uiState.update {
+          it.copy(
+              isAccountDeleting = false,
+              accountDeletionErrorMsg = R.string.settings_delete_account_google_cancelled,
+          )
+        }
+      } catch (_: GetCredentialException) {
+        _uiState.update {
+          it.copy(
+              isAccountDeleting = false,
+              accountDeletionErrorMsg = R.string.settings_delete_account_google_error,
+          )
+        }
+      } catch (exception: CancellationException) {
+        _uiState.update { it.copy(isAccountDeleting = false) }
+        throw exception
+      } catch (exception: Exception) {
+        _uiState.update {
+          it.copy(
+              isAccountDeleting = false,
+              accountDeletionErrorMsg = accountDeletionErrorMessage(exception),
+          )
+        }
+      }
+    }
+  }
+
+  @StringRes
+  private fun accountDeletionErrorMessage(error: Throwable): Int =
+      when ((error as? AccountDeletionException)?.reason) {
+        AccountDeletionFailureReason.INCORRECT_CREDENTIAL ->
+            R.string.settings_delete_account_reauthentication_failed
+        AccountDeletionFailureReason.RECENT_LOGIN_REQUIRED ->
+            R.string.settings_delete_account_recent_login
+        AccountDeletionFailureReason.NETWORK -> R.string.settings_delete_account_network
+        AccountDeletionFailureReason.FAILED -> R.string.settings_delete_account_error
+        null -> R.string.settings_delete_account_error
+      }
 
   fun changePassword(currentPassword: String, newPassword: String, confirmation: String) {
     if (_uiState.value.isPasswordChanging) return

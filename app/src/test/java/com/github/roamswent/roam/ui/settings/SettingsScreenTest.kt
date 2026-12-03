@@ -1210,6 +1210,129 @@ class SettingsScreenTest {
 
   @Test
   @Config(qualifiers = "w320dp")
+  fun deleteAccountDialog_emailAccountSubmitsShowsFailureAndDismisses() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_button)
+        .performScrollTo()
+        .performClick()
+
+    verify(viewModel).clearAccountDeletionFeedback()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_password_field)
+        .performTextInput("current-password")
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_confirm).performClick()
+
+    verify(viewModel).deleteAccount(any(), any(), eq("current-password"))
+    state.value =
+        state.value.copy(accountDeletionErrorMsg = R.string.settings_delete_account_network)
+    composeTestRule.waitForIdle()
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_delete_account_network))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_cancel).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertDoesNotExist()
+    verify(viewModel, times(2)).clearAccountDeletionFeedback()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun deleteAccountDialog_googleAccountSubmitsWithoutPasswordAndCanDismiss() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
+    renderSettingsScreen(viewModel)
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_button)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_password_field).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_confirm).performClick()
+    verify(viewModel).deleteAccount(any(), any(), eq(""))
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_cancel).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertDoesNotExist()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun deleteAccountDialog_loadingDisablesPasswordAndActions() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(
+            MutableStateFlow(
+                SettingsUIState(hasEmailPasswordProvider = true, isAccountDeleting = true)
+            )
+        )
+    renderSettingsScreen(viewModel)
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_button)
+        .performScrollTo()
+        .performClick()
+
+    listOf(
+            C.Tag.settings_delete_account_password_field,
+            C.Tag.settings_delete_account_password_visibility,
+            C.Tag.settings_delete_account_confirm,
+            C.Tag.settings_delete_account_cancel,
+        )
+        .forEach { tag ->
+          composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsNotEnabled()
+        }
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun deleteAccountDialog_passwordVisibilityCanBeToggled() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true)))
+    renderSettingsScreen(viewModel)
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_button)
+        .performScrollTo()
+        .performClick()
+
+    val field =
+        composeTestRule.onNodeWithTag(
+            C.Tag.settings_delete_account_password_field,
+            useUnmergedTree = true,
+        )
+    val password = "password123"
+    val maskedPassword = "\u2022".repeat(password.length)
+
+    fun displayedText(): String {
+      val results = mutableListOf<TextLayoutResult>()
+      field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+      return results.first().layoutInput.text.text
+    }
+
+    field.performTextInput(password)
+    assertEquals(maskedPassword, displayedText())
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_password_visibility, useUnmergedTree = true)
+        .performSemanticsAction(SemanticsActions.OnClick)
+    assertEquals(password, displayedText())
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_password_visibility, useUnmergedTree = true)
+        .performSemanticsAction(SemanticsActions.OnClick)
+    assertEquals(maskedPassword, displayedText())
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
   fun changePasswordDialog_passwordVisibilityCanBeToggled() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState)

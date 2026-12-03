@@ -44,6 +44,20 @@ class AuthRepositoryDefaultTest {
   }
 
   @Test
+  fun accountDeletion_defaultsReportUnsupportedOperations() = runTest {
+    val repository: AuthRepository = UnsupportedAuthRepository()
+
+    assertEquals(
+        "Account deletion is not supported",
+        repository.deleteAccount("password").exceptionOrNull()?.message,
+    )
+    assertEquals(
+        "Account deletion is not supported",
+        repository.deleteAccount(mock<Credential>()).exceptionOrNull()?.message,
+    )
+  }
+
+  @Test
   fun emailAuth_aliasesDelegateToPrimaryMethods() = runTest {
     var signedUp = false
     var signedIn = false

@@ -17,6 +17,10 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -35,7 +39,12 @@ import kotlinx.coroutines.tasks.await
 class AuthRepositoryFirebase(
     private val auth: FirebaseAuth = Firebase.auth,
     private val helper: GoogleSignInHelper = DefaultGoogleSignInHelper(),
+    functions: FirebaseFunctions? = null,
 ) : AuthRepository {
+
+  private val functionsInstance by lazy {
+    functions ?: FirebaseFunctions.getInstance(auth.app, "europe-west1")
+  }
 
   override suspend fun signUpWithEmail(email: String, password: String): Result<FirebaseUser> =
       try {
@@ -155,7 +164,6 @@ class AuthRepositoryFirebase(
               IllegalArgumentException("Password setup failed: Credential is not a Google ID")
           )
         }
-
         val idTokenCredential = helper.extractIdTokenCredential(credential.data)
         val googleCredential = helper.toFirebaseCredential(idTokenCredential.idToken)
         user.reauthenticate(googleCredential).await()
@@ -181,6 +189,106 @@ class AuthRepositoryFirebase(
       } catch (error: Exception) {
         Result.failure(mapPasswordSetupError(error))
       }
+
+  override suspend fun deleteAccount(currentPassword: String): Result<Unit> =
+      try {
+        val user =
+            auth.currentUser
+                ?: return Result.failure(
+                    IllegalStateException("Account deletion failed: No user is signed in")
+                )
+        val uid = user.uid
+        val email =
+            user.email
+                ?: return Result.failure(
+                    IllegalStateException("Account deletion failed: User email is unavailable")
+                )
+        user.reauthenticate(EmailAuthProvider.getCredential(email, currentPassword)).await()
+        requestAccountDeletion(user, uid)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        Result.failure(mapAccountDeletionError(error))
+      }
+
+  override suspend fun deleteAccount(credential: Credential): Result<Unit> =
+      try {
+        val user =
+            auth.currentUser
+                ?: return Result.failure(
+                    IllegalStateException("Account deletion failed: No user is signed in")
+                )
+        val uid = user.uid
+        if (user.providerData.none { it.providerId == GoogleAuthProvider.PROVIDER_ID }) {
+          return Result.failure(
+              IllegalStateException("Account deletion failed: Google provider is not linked")
+          )
+        }
+        if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+          return Result.failure(
+              IllegalArgumentException("Account deletion failed: Credential is not a Google ID")
+          )
+        }
+
+        val idTokenCredential = helper.extractIdTokenCredential(credential.data)
+        user.reauthenticate(helper.toFirebaseCredential(idTokenCredential.idToken)).await()
+        requestAccountDeletion(user, uid)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        Result.failure(mapAccountDeletionError(error))
+      }
+
+  private suspend fun requestAccountDeletion(user: FirebaseUser, uid: String): Result<Unit> {
+    if (auth.currentUser?.uid != uid) {
+      return Result.failure(
+          AccountDeletionException(
+              AccountDeletionFailureReason.FAILED,
+              IllegalStateException("Authenticated user changed"),
+          )
+      )
+    }
+    user.getIdToken(true).await()
+    if (auth.currentUser?.uid != uid) {
+      return Result.failure(
+          AccountDeletionException(
+              AccountDeletionFailureReason.FAILED,
+              IllegalStateException("Authenticated user changed"),
+          )
+      )
+    }
+    functionsInstance
+        .getHttpsCallable("deleteAccount")
+        .withTimeout(550, TimeUnit.SECONDS)
+        .call(mapOf("expectedUid" to uid))
+        .await()
+    auth.signOut()
+    return Result.success(Unit)
+  }
+
+  private fun mapAccountDeletionError(error: Exception): Exception {
+    val reason =
+        when ((error as? FirebaseAuthException)?.errorCode) {
+          "ERROR_WRONG_PASSWORD",
+          "ERROR_INVALID_CREDENTIAL",
+          "ERROR_USER_MISMATCH" -> AccountDeletionFailureReason.INCORRECT_CREDENTIAL
+          "ERROR_REQUIRES_RECENT_LOGIN" -> AccountDeletionFailureReason.RECENT_LOGIN_REQUIRED
+          "ERROR_NETWORK_REQUEST_FAILED" -> AccountDeletionFailureReason.NETWORK
+          else -> null
+        }
+            ?: when ((error as? FirebaseFunctionsException)?.code) {
+              FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+              FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+                  AccountDeletionFailureReason.RECENT_LOGIN_REQUIRED
+              FirebaseFunctionsException.Code.UNAVAILABLE,
+              FirebaseFunctionsException.Code.DEADLINE_EXCEEDED ->
+                  AccountDeletionFailureReason.NETWORK
+              else -> null
+            }
+            ?: if (error is FirebaseNetworkException) AccountDeletionFailureReason.NETWORK else null
+
+    return AccountDeletionException(reason ?: AccountDeletionFailureReason.FAILED, error)
+  }
 
   private fun mapPasswordSetupError(error: Exception): Exception {
     val reason =

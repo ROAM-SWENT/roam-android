@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 import java.io.FileInputStream
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
@@ -165,6 +166,7 @@ dependencies {
   // Firebase: AI Logic for Gemini, App Check for attestation
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.ai)
+  implementation(libs.firebase.functions)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.installations)

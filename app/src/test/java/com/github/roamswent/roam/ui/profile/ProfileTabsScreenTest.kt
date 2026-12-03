@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.CameraPermissionState
@@ -153,6 +155,125 @@ class ProfileTabsScreenTest {
   }
 
   @Test
+  fun showcaseSection_rendersSelectedMonumentsAndEditAction() {
+    var editClicks = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState =
+                ProfileOverviewUiState(
+                    hasLoaded = true,
+                    showcase =
+                        listOf(
+                            ShowcaseMonument("eiffel", "Eiffel Tower"),
+                            ShowcaseMonument("colosseum", "Colosseum"),
+                        ),
+                ),
+            onEditClick = { editClicks++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_card).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Monument showcase").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Your best discoveries").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Colosseum").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performClick()
+    assertEquals(1, editClicks)
+  }
+
+  @Test
+  fun settingsScreen_forwardsShowcaseEditAction() {
+    val overviewViewModel = mock<ProfileOverviewViewModel>()
+    whenever(overviewViewModel.uiState)
+        .thenReturn(MutableStateFlow(ProfileOverviewUiState(hasLoaded = true)))
+    var editClicks = 0
+
+    renderProfileScreen(
+        profileOverviewViewModel = overviewViewModel,
+        onEditShowcaseClick = { editClicks++ },
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performClick()
+    assertEquals(1, editClicks)
+  }
+
+  @Test
+  fun showcaseSection_usesSquareThumbnailsAndCentersItems() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState =
+                ProfileOverviewUiState(
+                    hasLoaded = true,
+                    showcase =
+                        listOf(
+                            ShowcaseMonument("bytes", "Bytes", photoBytes = samplePngBytes()),
+                            ShowcaseMonument(
+                                "reference",
+                                "Reference",
+                                photoReference = "image",
+                            ),
+                            ShowcaseMonument("missing", "Missing"),
+                        ),
+                ),
+            onEditClick = {},
+        )
+      }
+    }
+
+    val cardBounds =
+        composeTestRule.onNodeWithTag(C.Tag.profile_showcase_card).getUnclippedBoundsInRoot()
+    val imageBounds =
+        listOf("bytes", "reference", "missing").map {
+          composeTestRule
+              .onNodeWithTag("${C.Tag.profile_showcase_image}$it")
+              .getUnclippedBoundsInRoot()
+        }
+
+    imageBounds.forEach { bounds ->
+      assertEquals(
+          bounds.right.value - bounds.left.value,
+          bounds.bottom.value - bounds.top.value,
+          0.1f,
+      )
+    }
+    val groupCenter = (imageBounds.first().left.value + imageBounds.last().right.value) / 2
+    val cardCenter = (cardBounds.left.value + cardBounds.right.value) / 2
+    assertEquals(cardCenter, groupCenter, 1f)
+  }
+
+  @Test
+  fun showcaseSection_rendersEmptyMessage() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState = ProfileOverviewUiState(hasLoaded = true),
+            onEditClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_empty).assertIsDisplayed()
+    composeTestRule.onNodeWithText("No discoveries to show yet.").assertIsDisplayed()
+  }
+
+  @Test
+  fun showcaseSection_staysHiddenBeforeInitialLoad() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState = ProfileOverviewUiState(isLoading = true),
+            onEditClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_showcase_card).assertCountEquals(0)
+  }
+
+  @Test
   fun overviewContent_rendersWithAvatarBytesAndLightDarkThemes() {
     val pngBytes = samplePngBytes()
     composeTestRule.setContent {
@@ -238,6 +359,8 @@ class ProfileTabsScreenTest {
       state: SettingsUIState = SettingsUIState(),
       initialTab: ProfileTab? = null,
       darkTheme: Boolean = false,
+      profileOverviewViewModel: ProfileOverviewViewModel? = null,
+      onEditShowcaseClick: () -> Unit = {},
   ) {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(state))
@@ -260,15 +383,19 @@ class ProfileTabsScreenTest {
         if (initialTab == null) {
           SettingsScreen(
               settingsViewModel = viewModel,
+              profileOverviewViewModel = profileOverviewViewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
+              onEditShowcaseClick = onEditShowcaseClick,
           )
         } else {
           SettingsScreen(
               settingsViewModel = viewModel,
+              profileOverviewViewModel = profileOverviewViewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
               initialTab = initialTab,
+              onEditShowcaseClick = onEditShowcaseClick,
           )
         }
       }
