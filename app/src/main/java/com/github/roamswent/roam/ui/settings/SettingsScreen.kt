@@ -218,6 +218,7 @@ fun SettingsScreen(
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
   val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
   var showChangePasswordDialog by remember { mutableStateOf(false) }
+  var showDeleteAccountDialog by remember { mutableStateOf(false) }
   var isSettingPassword by remember { mutableStateOf(false) }
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -331,6 +332,10 @@ fun SettingsScreen(
             ),
         onManagePermissionsClick = onManagePermissionsClick,
         onSignOutClick = { resolvedSettingsViewModel.signOut(credentialManager) },
+        onDeleteAccountClick = {
+          resolvedSettingsViewModel.clearAccountDeletionFeedback()
+          showDeleteAccountDialog = true
+        },
         onRenameUsername = resolvedSettingsViewModel::renameUsername,
         onAvatarSelected = pickAvatar,
         onRemoveAvatar = resolvedSettingsViewModel::removeAvatar,
@@ -374,6 +379,21 @@ fun SettingsScreen(
         },
     )
   }
+
+  if (showDeleteAccountDialog) {
+    DeleteAccountDialog(
+        hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
+        isLoading = uiState.isAccountDeleting,
+        errorMessageRes = uiState.accountDeletionErrorMsg,
+        onDeleteAccount = { currentPassword ->
+          resolvedSettingsViewModel.deleteAccount(context, credentialManager, currentPassword)
+        },
+        onDismiss = {
+          showDeleteAccountDialog = false
+          resolvedSettingsViewModel.clearAccountDeletionFeedback()
+        },
+    )
+  }
 }
 
 @Composable
@@ -384,6 +404,7 @@ private fun SettingsContent(
     profile: ProfileDisplayData,
     onManagePermissionsClick: () -> Unit,
     onSignOutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit,
     onRenameUsername: (String) -> Unit,
     onAvatarSelected: () -> Unit,
     onRemoveAvatar: () -> Unit,
@@ -486,6 +507,7 @@ private fun SettingsContent(
               ProfileCard(
                   profile = profile,
                   onSignOutClick = onSignOutClick,
+                  onDeleteAccountClick = onDeleteAccountClick,
                   onRenameUsername = onRenameUsername,
                   onAvatarSelected = onAvatarSelected,
                   onRemoveAvatar = onRemoveAvatar,
@@ -686,6 +708,7 @@ private fun LanguageCard() {
 private fun ProfileCard(
     profile: ProfileDisplayData,
     onSignOutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit,
     onRenameUsername: (String) -> Unit,
     onAvatarSelected: () -> Unit,
     onRemoveAvatar: () -> Unit,
@@ -814,8 +837,89 @@ private fun ProfileCard(
         Spacer(Modifier.size(8.dp))
         Text(stringResource(R.string.settings_sign_out))
       }
+      Button(
+          onClick = onDeleteAccountClick,
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_delete_account_button),
+          shape = RoundedCornerShape(14.dp),
+          colors =
+              ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.destructiveContainer,
+                  contentColor = MaterialTheme.destructiveContent,
+              ),
+      ) {
+        Icon(Icons.Default.Delete, contentDescription = null)
+        Spacer(Modifier.size(8.dp))
+        Text(stringResource(R.string.settings_delete_account))
+      }
     }
   }
+}
+
+@Composable
+private fun DeleteAccountDialog(
+    hasEmailPasswordProvider: Boolean,
+    isLoading: Boolean,
+    errorMessageRes: Int?,
+    onDeleteAccount: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  var currentPassword by remember { mutableStateOf("") }
+  var showPassword by remember { mutableStateOf(false) }
+
+  AlertDialog(
+      onDismissRequest = { if (!isLoading) onDismiss() },
+      modifier = Modifier.testTag(C.Tag.settings_delete_account_dialog),
+      title = { Text(stringResource(R.string.settings_delete_account_title)) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(stringResource(R.string.settings_delete_account_message))
+          if (hasEmailPasswordProvider) {
+            SettingsPasswordField(
+                value = currentPassword,
+                onValueChange = { currentPassword = it },
+                labelRes = R.string.settings_delete_account_password,
+                fieldTag = C.Tag.settings_delete_account_password_field,
+                isVisible = showPassword,
+                onVisibilityChange = { showPassword = !showPassword },
+                visibilityTag = C.Tag.settings_delete_account_password_visibility,
+                enabled = !isLoading,
+            )
+          }
+          errorMessageRes?.let { messageRes ->
+            Text(
+                text = stringResource(messageRes),
+                color = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+            onClick = {
+              val password = currentPassword
+              currentPassword = ""
+              onDeleteAccount(password)
+            },
+            enabled = !isLoading,
+            modifier = Modifier.testTag(C.Tag.settings_delete_account_confirm),
+        ) {
+          if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+          } else {
+            Text(stringResource(R.string.settings_delete_account_confirm))
+          }
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            enabled = !isLoading,
+            modifier = Modifier.testTag(C.Tag.settings_delete_account_cancel),
+        ) {
+          Text(stringResource(R.string.settings_cancel))
+        }
+      },
+  )
 }
 
 @Composable

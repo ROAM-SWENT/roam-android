@@ -49,6 +49,17 @@ function profileWrite(uid, username, extraFields = {}) {
   };
 }
 
+function accountDeletionLockWrite(uid, expiresAt) {
+  const lockFields = { createdAt: { timestampValue: new Date().toISOString() } };
+  if (expiresAt) lockFields.expiresAt = { timestampValue: expiresAt.toISOString() };
+  return {
+    update: {
+      name: documentName(`accountDeletionLocks/${uid}`),
+      fields: lockFields,
+    },
+  };
+}
+
 function claimWrite(uid, username) {
   return {
     update: {
@@ -214,8 +225,36 @@ const otherUser = await createUser();
 const stranger = await createUser();
 
 await expectAllowed(
-  "authenticated registration",
+  "registration allowed without a deletion lock",
   await commit(owner.token, [profileWrite(owner.uid, "Roamer"), claimWrite(owner.uid, "Roamer")]),
+);
+
+const lockedUser = await createUser();
+await expectAllowed(
+  "seed account deletion lock",
+  await commit("owner", [accountDeletionLockWrite(lockedUser.uid)]),
+);
+await expectDenied(
+  "active deletion lock denies registration",
+  await commit(lockedUser.token, [
+    profileWrite(lockedUser.uid, "LockedRoamer"),
+    claimWrite(lockedUser.uid, "LockedRoamer"),
+  ]),
+);
+
+const expiredLockUser = await createUser();
+await expectAllowed(
+  "seed expired account deletion lock",
+  await commit("owner", [
+    accountDeletionLockWrite(expiredLockUser.uid, new Date(Date.now() - 60_000)),
+  ]),
+);
+await expectAllowed(
+  "expired deletion lock allows registration",
+  await commit(expiredLockUser.token, [
+    profileWrite(expiredLockUser.uid, "ExpiredRoamer"),
+    claimWrite(expiredLockUser.uid, "ExpiredRoamer"),
+  ]),
 );
 
 await expectAllowed(

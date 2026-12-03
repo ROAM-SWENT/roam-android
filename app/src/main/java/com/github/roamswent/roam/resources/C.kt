@@ -59,6 +59,13 @@ object C {
     const val settings_language_card = "settings_language_card"
     const val settings_screen_container = "settings_screen_container"
     const val settings_sign_out_button = "settings_sign_out_button"
+    const val settings_delete_account_button = "settings_delete_account_button"
+    const val settings_delete_account_dialog = "settings_delete_account_dialog"
+    const val settings_delete_account_password_field = "settings_delete_account_password_field"
+    const val settings_delete_account_password_visibility =
+        "settings_delete_account_password_visibility"
+    const val settings_delete_account_confirm = "settings_delete_account_confirm"
+    const val settings_delete_account_cancel = "settings_delete_account_cancel"
     const val settings_change_password_button = "settings_change_password_button"
     const val settings_change_password_dialog = "settings_change_password_dialog"
     const val settings_password_current_field = "settings_password_current_field"

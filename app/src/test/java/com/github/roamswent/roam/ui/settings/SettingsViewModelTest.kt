@@ -7,15 +7,20 @@
 package com.github.roamswent.roam.ui.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.authentication.AccountDeletionException
+import com.github.roamswent.roam.model.authentication.AccountDeletionFailureReason
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.PasswordChangeException
 import com.github.roamswent.roam.model.authentication.PasswordChangeFailureReason
@@ -113,6 +118,190 @@ class SettingsViewModelTest {
 
     assertFalse(newViewModel().uiState.value.hasEmailPasswordProvider)
   }
+
+  @Test
+  fun deleteAccount_emptyPasswordIsRejectedWithoutCallingRepository() =
+      runTest(dispatcher) {
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        val viewModel = newViewModel()
+
+        viewModel.deleteAccount(mock(), credentialManager, "")
+
+        assertEquals(
+            R.string.settings_delete_account_password_required,
+            viewModel.uiState.value.accountDeletionErrorMsg,
+        )
+        assertFalse(viewModel.uiState.value.isAccountDeleting)
+        verify(repository, org.mockito.kotlin.never()).deleteAccount(any<String>())
+      }
+
+  @Test
+  fun deleteAccount_emailSuccessClearsAccountStateAndSignsOut() =
+      runTest(dispatcher) {
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        whenever(repository.deleteAccount("current-password")).thenReturn(Result.success(Unit))
+        userInterestsRepository.saveInterests(listOf("architecture"))
+        val (context, editor) = deletionContext()
+        doAnswer { throw mock<ClearCredentialException>() }
+            .whenever(credentialManager)
+            .clearCredentialState(any<ClearCredentialStateRequest>())
+        val viewModel = newViewModel()
+
+        viewModel.deleteAccount(context, credentialManager, "current-password")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.signedOut)
+        assertFalse(viewModel.uiState.value.isAccountDeleting)
+        assertNull(viewModel.uiState.value.accountDeletionErrorMsg)
+        assertEquals(
+            UserInterestsState(false, emptyList()),
+            userInterestsRepository.getUserInterests(),
+        )
+        verify(repository).deleteAccount("current-password")
+        verify(editor).putBoolean("pending_evaluation", false)
+        verify(credentialManager).clearCredentialState(any<ClearCredentialStateRequest>())
+      }
+
+  @Test
+  fun deleteAccount_mapsRepositoryFailuresAndCanClearFeedback() =
+      runTest(dispatcher) {
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        val cases =
+            mapOf(
+                AccountDeletionFailureReason.INCORRECT_CREDENTIAL to
+                    R.string.settings_delete_account_reauthentication_failed,
+                AccountDeletionFailureReason.RECENT_LOGIN_REQUIRED to
+                    R.string.settings_delete_account_recent_login,
+                AccountDeletionFailureReason.NETWORK to R.string.settings_delete_account_network,
+                AccountDeletionFailureReason.FAILED to R.string.settings_delete_account_error,
+            )
+
+        cases.forEach { (reason, message) ->
+          whenever(repository.deleteAccount("password"))
+              .thenReturn(Result.failure(AccountDeletionException(reason, IllegalStateException())))
+          val viewModel = newViewModel()
+
+          viewModel.deleteAccount(mock(), credentialManager, "password")
+          advanceUntilIdle()
+
+          assertEquals(message, viewModel.uiState.value.accountDeletionErrorMsg)
+          assertFalse(viewModel.uiState.value.isAccountDeleting)
+          viewModel.clearAccountDeletionFeedback()
+          assertNull(viewModel.uiState.value.accountDeletionErrorMsg)
+        }
+
+        doAnswer { throw IllegalStateException("unexpected failure") }
+            .whenever(repository)
+            .deleteAccount("password")
+        val viewModel = newViewModel()
+        viewModel.deleteAccount(mock(), credentialManager, "password")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.settings_delete_account_error,
+            viewModel.uiState.value.accountDeletionErrorMsg,
+        )
+      }
+
+  @Test
+  fun deleteAccount_googleSuccessUsesCredentialAndCleansUpLocalState() =
+      runTest(dispatcher) {
+        val credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+        whenever(credentialManager.getCredential(any<Context>(), any<GetCredentialRequest>()))
+            .thenReturn(GetCredentialResponse(credential))
+        whenever(repository.deleteAccount(credential)).thenReturn(Result.success(Unit))
+        userInterestsRepository.saveInterests(listOf("history"))
+        val (deletionContext, editor) = deletionContext()
+        whenever(deletionContext.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        val viewModel = newViewModel()
+
+        viewModel.deleteAccount(deletionContext, credentialManager, "")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.signedOut)
+        assertEquals(
+            UserInterestsState(false, emptyList()),
+            userInterestsRepository.getUserInterests(),
+        )
+        verify(repository).deleteAccount(credential)
+        verify(editor).putBoolean("pending_evaluation", false)
+      }
+
+  @Test
+  fun deleteAccount_googleCredentialCancellationAndFailureSetLocalizedErrors() =
+      runTest(dispatcher) {
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        val viewModel = newViewModel()
+        doAnswer { throw GetCredentialCancellationException("cancelled") }
+            .whenever(credentialManager)
+            .getCredential(any<Context>(), any<GetCredentialRequest>())
+
+        viewModel.deleteAccount(context, credentialManager, "")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.settings_delete_account_google_cancelled,
+            viewModel.uiState.value.accountDeletionErrorMsg,
+        )
+        assertFalse(viewModel.uiState.value.isAccountDeleting)
+
+        doAnswer { throw GetCredentialUnknownException("failed") }
+            .whenever(credentialManager)
+            .getCredential(any<Context>(), any<GetCredentialRequest>())
+        viewModel.deleteAccount(context, credentialManager, "")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.settings_delete_account_google_error,
+            viewModel.uiState.value.accountDeletionErrorMsg,
+        )
+        verify(repository, org.mockito.kotlin.never()).deleteAccount(any<Credential>())
+      }
+
+  @Test
+  fun deleteAccount_ignoresDuplicateSubmissionAndResetsLoadingOnCancellation() =
+      runTest(dispatcher) {
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        val result = CompletableDeferred<Result<Unit>>()
+        var deleteCalls = 0
+        val blockingRepository =
+            object : AuthRepository by repository {
+              override suspend fun deleteAccount(currentPassword: String): Result<Unit> {
+                deleteCalls++
+                return result.await()
+              }
+            }
+        val viewModel =
+            SettingsViewModel(
+                blockingRepository,
+                profileRepository,
+                userInterestsRepository,
+                publicProfileRepository,
+                notificationInstallationRepository,
+            )
+        val context = mock<Context>()
+
+        viewModel.deleteAccount(context, credentialManager, "password")
+        runCurrent()
+        viewModel.deleteAccount(context, credentialManager, "password")
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.isAccountDeleting)
+        assertEquals(1, deleteCalls)
+        result.complete(Result.failure(IllegalStateException("failed")))
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isAccountDeleting)
+
+        doAnswer { throw CancellationException("cancelled") }
+            .whenever(repository)
+            .deleteAccount("password")
+        val cancelledViewModel = newViewModel()
+        cancelledViewModel.deleteAccount(context, credentialManager, "password")
+        advanceUntilIdle()
+
+        assertFalse(cancelledViewModel.uiState.value.isAccountDeleting)
+        assertNull(cancelledViewModel.uiState.value.accountDeletionErrorMsg)
+      }
 
   @Test
   fun changePassword_successUpdatesState() =
@@ -1166,6 +1355,23 @@ class SettingsViewModelTest {
           notificationInstallationRepository,
       )
 
+  private fun deletionContext(): Pair<Context, SharedPreferences.Editor> {
+    val context = mock<Context>()
+    val preferences = mock<SharedPreferences>()
+    val editor = mock<SharedPreferences.Editor>()
+    whenever(context.applicationContext).thenReturn(context)
+    whenever(
+            context.getSharedPreferences(
+                "roam_pending_achievement_evaluation",
+                Context.MODE_PRIVATE,
+            )
+        )
+        .thenReturn(preferences)
+    whenever(preferences.edit()).thenReturn(editor)
+    whenever(editor.putBoolean("pending_evaluation", false)).thenReturn(editor)
+    return context to editor
+  }
+
   private class BlockingRenamePublicProfileRepository(
       private val renameResult: CompletableDeferred<PublicProfile>
   ) : PublicProfileRepository {
@@ -1213,6 +1419,11 @@ class SettingsViewModelTest {
 
     override fun skipInterests() {
       hasBeenAsked = true
+      interests = emptyList()
+    }
+
+    override fun clear() {
+      hasBeenAsked = false
       interests = emptyList()
     }
   }
