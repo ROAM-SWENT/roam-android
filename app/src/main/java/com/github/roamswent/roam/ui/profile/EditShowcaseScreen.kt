@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import coil.compose.rememberAsyncImagePainter
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
@@ -102,14 +103,6 @@ internal fun EditShowcaseScreen(
     @DrawableRes previewImageRes: Int?,
 ) {
   val state by viewModel.uiState.collectAsState()
-  var searchQuery by remember { mutableStateOf("") }
-  val filteredMonuments =
-      remember(state.monuments, searchQuery) {
-        state.monuments.filter { monument ->
-          monument.name.contains(searchQuery, ignoreCase = true) ||
-              monument.location.contains(searchQuery, ignoreCase = true)
-        }
-      }
 
   LaunchedEffect(state.saveCompleted) {
     if (state.saveCompleted) {
@@ -186,10 +179,12 @@ internal fun EditShowcaseScreen(
               }
             }
             EditShowcaseSearchField(
-                query = searchQuery,
-                onQueryChanged = { searchQuery = it },
+                query = state.searchQuery,
+                onQueryChanged = viewModel::onSearchQueryChange,
             )
             Spacer(Modifier.height(16.dp))
+            val filteredMonuments =
+                remember(state.monuments, state.searchQuery) { state.filteredMonuments }
             if (state.monuments.isEmpty()) {
               ShowcaseEmpty(modifier = Modifier.weight(1f))
             } else if (filteredMonuments.isEmpty()) {
@@ -607,6 +602,14 @@ private fun MonumentPhoto(
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
     )
+  } else if (monument.photoBytes?.isNotEmpty() == true) {
+    SubcomposeAsyncImage(
+        model = monument.photoBytes,
+        contentDescription = monument.name,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+        error = { MissingMonumentPhoto(Modifier.fillMaxSize()) },
+    )
   } else if (!monument.photoReference.isNullOrBlank()) {
     Image(
         painter = rememberAsyncImagePainter(monument.photoReference),
@@ -615,17 +618,22 @@ private fun MonumentPhoto(
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
     )
   } else {
-    Box(
-        modifier =
-            modifier.clip(RoundedCornerShape(12.dp)).testTag(C.Tag.edit_showcase_missing_image),
-        contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-          imageVector = Icons.Default.Image,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
+    MissingMonumentPhoto(modifier)
+  }
+}
+
+@Composable
+private fun MissingMonumentPhoto(modifier: Modifier) {
+  Box(
+      modifier =
+          modifier.clip(RoundedCornerShape(12.dp)).testTag(C.Tag.edit_showcase_missing_image),
+      contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+        imageVector = Icons.Default.Image,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }
 

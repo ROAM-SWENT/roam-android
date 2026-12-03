@@ -22,6 +22,7 @@ import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -277,9 +278,44 @@ class EditShowcaseScreenTest {
     setContent(viewModel)
 
     composeTestRule
-        .onNodeWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
-        .assertIsDisplayed()
+        .onAllNodesWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
+        .assertCountEquals(1)
     composeTestRule.onNodeWithText("Reference").assertIsDisplayed()
+  }
+
+  @Test
+  fun monumentPhotoBytes_renderValidImageAndFallbackForInvalidBytes() {
+    val viewModel =
+        EditShowcaseViewModel(
+            TestRepository(
+                monuments =
+                    listOf(
+                        ShowcaseMonument(
+                            "valid-bytes",
+                            "Valid bytes",
+                            photoBytes = validPhotoBytes(),
+                        ),
+                        ShowcaseMonument(
+                            "invalid-bytes",
+                            "Invalid bytes",
+                            photoBytes = byteArrayOf(),
+                        ),
+                    )
+            )
+        )
+    setContent(viewModel)
+
+    composeTestRule.onNodeWithText("Valid bytes").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Invalid bytes").assertIsDisplayed()
+    composeTestRule.waitUntil(timeoutMillis = 2_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .size == 1
+    }
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
+        .assertCountEquals(1)
   }
 
   @Test
@@ -406,6 +442,14 @@ class EditShowcaseScreenTest {
       }
     }
     composeTestRule.waitForIdle()
+  }
+
+  private fun validPhotoBytes(): ByteArray {
+    return Base64.getDecoder()
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk" +
+                "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
   }
 
   private class TestRepository(

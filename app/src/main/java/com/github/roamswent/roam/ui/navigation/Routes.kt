@@ -21,6 +21,7 @@ object Routes {
   const val ScanReview = "scan_review"
   const val Settings = "settings"
   const val Collection = "collection"
+  const val EditShowcase = "edit_showcase"
   const val Friends = "friends"
   const val FriendProfile = "friend_profile"
   const val FriendProfileAvatarStateKey = "friend_profile_avatar"

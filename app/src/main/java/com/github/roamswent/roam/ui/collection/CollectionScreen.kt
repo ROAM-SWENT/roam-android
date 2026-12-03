@@ -148,7 +148,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
-import org.apache.commons.text.similarity.LevenshteinDistance
 
 /**
  * Shows the user's saved guides as a two-column grid of cards, newest first. Guides already loaded
@@ -1776,32 +1775,11 @@ internal fun formatDiscoveryDate(
 ): String =
     discoveryDateFormatter.withLocale(locale).format(Instant.ofEpochMilli(epochMillis).atZone(zone))
 
-private val levenshtein = LevenshteinDistance.getDefaultInstance()
-
-internal fun matchesTier2Word(query: String, word: String): Boolean {
-  val cleanQuery = query.trim().lowercase()
-  if (cleanQuery.length < 3) return false
-  if (cleanQuery.any { it.isDigit() }) return false
-  val maxDistance = if (cleanQuery.length <= 4) 1 else 2
-  val cleanWord = word.trim { !it.isLetterOrDigit() }.lowercase()
-  if (cleanWord.isEmpty()) return false
-  val distance = levenshtein.apply(cleanQuery, cleanWord)
-  return distance in 0..maxDistance
-}
-
 private fun guideSearchableText(guide: Guide): String {
   val formattedDate = guide.discoveryDate?.let { formatDiscoveryDate(it) }.orEmpty()
   val joinedFacts = guide.facts.joinToString(" ")
   return listOf(guide.monumentName, formattedDate, guide.history, guide.culture, joinedFacts)
       .joinToString(" ")
-}
-
-/** Whether [text] contains [query], or a word of it is within typo distance of [query]. */
-internal fun matchesText(text: String, query: String): Boolean {
-  if (query.isBlank()) return true
-  val trimmedQuery = query.trim()
-  if (text.contains(trimmedQuery, ignoreCase = true)) return true
-  return text.split("\\s+".toRegex()).any { matchesTier2Word(trimmedQuery, it) }
 }
 
 private fun matchesGuide(guide: Guide, query: String): Boolean =

@@ -26,4 +26,15 @@ class ShowcaseModelsTest {
     assertEquals("", monument.location)
     assertEquals(null, monument.photoReference)
   }
+
+  @Test
+  fun equalityUsesPhotoByteContents() {
+    val first = ShowcaseMonument("id", "Name", photoBytes = byteArrayOf(1, 2, 3))
+    val same = ShowcaseMonument("id", "Name", photoBytes = byteArrayOf(1, 2, 3))
+    val different = ShowcaseMonument("id", "Name", photoBytes = byteArrayOf(1, 2, 4))
+
+    assertEquals(first, same)
+    assertEquals(first.hashCode(), same.hashCode())
+    assertNotEquals(first, different)
+  }
 }

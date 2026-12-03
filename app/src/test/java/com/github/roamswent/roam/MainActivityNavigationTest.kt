@@ -900,6 +900,20 @@ class MainActivityNavigationTest {
   }
 
   @Test
+  fun editShowcaseDestinationRendersAndBackReturnsHome() {
+    lateinit var navController: NavHostController
+    showAuthenticatedHome(onNavControllerReady = { navController = it })
+
+    composeTestRule.runOnIdle { navController.navigate(Routes.EditShowcase) }
+
+    waitAndAssertDisplayed(C.Tag.edit_showcase_screen)
+    assertEquals(Routes.EditShowcase, navController.currentDestination?.route)
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_back_button).performClick()
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertEquals(Routes.Home, navController.currentDestination?.route)
+  }
+
+  @Test
   fun selectingGalleryImageFromCollectionNavigatesToGalleryReview() {
     val registry = RecordingActivityResultRegistry()
     val registryOwner =
