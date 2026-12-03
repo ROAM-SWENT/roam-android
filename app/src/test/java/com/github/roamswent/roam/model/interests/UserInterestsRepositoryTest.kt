@@ -123,4 +123,36 @@ class UserInterestsRepositoryTest {
         repository.getUserInterests(),
     )
   }
+
+  @Test
+  fun clear_removesSavedInterestsAndAskedState() {
+    val repository = SharedPreferencesUserInterestsRepository(context)
+    repository.saveInterests(listOf("art", "history"))
+
+    repository.clear()
+
+    assertEquals(
+        UserInterestsState(hasBeenAsked = false, interests = emptyList()),
+        repository.getUserInterests(),
+    )
+  }
+
+  @Test
+  fun clear_defaultIsNoOpForExistingImplementations() {
+    val state = UserInterestsState(hasBeenAsked = true, interests = listOf("art"))
+    val repository =
+        object : UserInterestsRepository {
+          override fun getUserInterests() = state
+
+          override fun updateInterests(interests: List<String>) {}
+
+          override fun saveInterests(interests: List<String>) {}
+
+          override fun skipInterests() {}
+        }
+
+    repository.clear()
+
+    assertEquals(state, repository.getUserInterests())
+  }
 }
