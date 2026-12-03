@@ -423,6 +423,10 @@
     <string name="profile_stats_friends">Friends</string>
     <string name="profile_stats_followers">Followers</string>
     <string name="profile_stats_following">Following</string>
+    <string name="profile_achievements_title">Achievements</string>
+    <string name="profile_achievements_count_format">%1$d / %2$d</string>
+    <string name="profile_achievements_see_all">See all ›</string>
+    <string name="profile_achievements_empty">You haven\'t unlocked any achievements yet. Tap "See all" to see how to earn them.</string>
     <string name="profile_overview_error_message">Could not load your profile overview.</string>
     <string name="profile_overview_retry">Retry</string>
     <string name="profile_overview_offline_notice">You are offline. Some stats may be out of date.</string>

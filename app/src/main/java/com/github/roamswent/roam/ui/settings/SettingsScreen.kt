@@ -102,6 +102,7 @@ import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
 import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
@@ -152,6 +153,7 @@ fun SettingsScreen(
     initialTab: ProfileTab = ProfileTab.Overview,
     profileOverviewViewModel: ProfileOverviewViewModel? = null,
     isOnline: Boolean = true,
+    onSeeAllAchievementsClick: () -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -309,6 +311,7 @@ fun SettingsScreen(
         isOnline = isOnline,
         overviewUiState = overviewUiState,
         onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
+        onSeeAllAchievementsClick = onSeeAllAchievementsClick,
     )
   }
 }
@@ -334,6 +337,7 @@ private fun SettingsContent(
     isOnline: Boolean,
     overviewUiState: ProfileOverviewUiState,
     onRefreshOverview: () -> Unit,
+    onSeeAllAchievementsClick: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -384,6 +388,12 @@ private fun SettingsContent(
                   ProfileOverviewStatsSection(
                       uiState = overviewUiState,
                       onRetry = onRefreshOverview,
+                  )
+                },
+                achievementsSection = {
+                  ProfileOverviewAchievementsSection(
+                      uiState = overviewUiState,
+                      onSeeAllClick = onSeeAllAchievementsClick,
                   )
                 },
             )
