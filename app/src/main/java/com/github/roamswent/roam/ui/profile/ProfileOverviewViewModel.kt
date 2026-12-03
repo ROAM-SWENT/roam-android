@@ -231,17 +231,39 @@ class ProfileOverviewViewModel(
       guides: List<Guide>,
   ): Int {
     if (wishlist.isEmpty() || guides.isEmpty()) return 0
-    val guideCoordinateKeys =
+    val guideCoordKeys =
         guides.mapNotNull { it.location?.let(WishlistMonumentKey::fromCoordinates) }.toSet()
-    val guideNames =
+    val allGuideNames =
         guides
             .map { it.monumentName.trim().lowercase(Locale.ROOT) }
             .filter(String::isNotEmpty)
             .toSet()
+    val unlocatedGuideNames =
+        guides
+            .filter { it.location == null }
+            .map { it.monumentName.trim().lowercase(Locale.ROOT) }
+            .filter(String::isNotEmpty)
+            .toSet()
     return wishlist.count { item ->
+      val itemCoordKey = item.geographicKey()
       val normalizedName = item.monumentName.trim().lowercase(Locale.ROOT)
-      item.monumentKey in guideCoordinateKeys ||
-          (normalizedName.isNotEmpty() && normalizedName in guideNames)
+      if (itemCoordKey != null) {
+        itemCoordKey in guideCoordKeys ||
+            (normalizedName.isNotEmpty() && normalizedName in unlocatedGuideNames)
+      } else {
+        normalizedName.isNotEmpty() && normalizedName in allGuideNames
+      }
     }
+  }
+
+  private fun WishlistItem.geographicKey(): String? =
+      location?.let(WishlistMonumentKey::fromCoordinates)
+          ?: monumentKey.takeUnless {
+            it.startsWith(FALLBACK_KEY_PREFIX) || it.startsWith(SHARED_GUIDE_KEY_PREFIX)
+          }
+
+  private companion object {
+    const val FALLBACK_KEY_PREFIX = "ref_"
+    const val SHARED_GUIDE_KEY_PREFIX = "guide_"
   }
 }

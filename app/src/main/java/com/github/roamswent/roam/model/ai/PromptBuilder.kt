@@ -78,6 +78,11 @@ object PromptBuilder {
         "Give the monument's coordinates from your knowledge of the monument itself, never the " +
             "place where the photo was taken."
     )
+    appendLine(
+        "- wikidataId: the Wikidata QID of the identified monument itself, such as Q243, or null " +
+            "if you are not certain of it. Never invent or guess an identifier, and never derive " +
+            "it from the place where the photo was taken."
+    )
     appendLine("Write the text fields in ${sanitizeLanguage(preferences.language)}.")
     appendLine("Keep topic identifiers exactly as provided.")
     val interests = sanitizeInterests(preferences.interests)

@@ -31,6 +31,7 @@ class PromptBuilderTest {
             "language",
             "monumentLatitude",
             "monumentLongitude",
+            "wikidataId",
         )
         .forEach { assertTrue("missing field $it", prompt.contains(it)) }
   }
@@ -60,6 +61,34 @@ class PromptBuilderTest {
   fun guidePromptForbidsReusingTheUserLocationAsMonumentCoordinates() {
     val prompt = PromptBuilder.guidePrompt(french, Coordinates(45.76543, 4.85678))
     assertTrue(prompt.contains("never as the monument's coordinates"))
+  }
+
+  @Test
+  fun guidePromptAsksForTheMonumentsWikidataIdOrNullWhenUncertain() {
+    val prompt = PromptBuilder.guidePrompt(french, Coordinates(45.76543, 4.85678))
+    val line = prompt.lines().single { it.startsWith("- wikidataId:") }
+    assertTrue(line.contains("Wikidata QID of the identified monument"))
+    assertTrue(line.contains("Q243"))
+    assertTrue(line.contains("null if you are not certain"))
+    assertTrue(line.contains("Never invent or guess an identifier"))
+    assertTrue(line.contains("never derive it from the place where the photo was taken"))
+  }
+
+  @Test
+  fun guidePromptKeepsMonumentCoordinateInstructionsUnchanged() {
+    val prompt = PromptBuilder.guidePrompt(french, null)
+    assertTrue(
+        prompt.contains(
+            "- monumentLatitude: the monument's own latitude in decimal degrees (WGS84), or null " +
+                "if you are not sure"
+        )
+    )
+    assertTrue(
+        prompt.contains(
+            "- monumentLongitude: the monument's own longitude in decimal degrees (WGS84), or " +
+                "null if you are not sure"
+        )
+    )
   }
 
   @Test

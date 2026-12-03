@@ -35,6 +35,7 @@ fun MonumentGuide.toSavedGuide(
         location = location,
         discoveryDate = discoveryDate,
         sharingEligibility = sharingEligibility,
+        wikidataId = wikidataId,
     )
 
 /**
@@ -55,4 +56,5 @@ fun Guide.toMonumentGuide(): MonumentGuide =
         overview = overview,
         timeline = timeline,
         location = location,
+        wikidataId = wikidataId,
     )

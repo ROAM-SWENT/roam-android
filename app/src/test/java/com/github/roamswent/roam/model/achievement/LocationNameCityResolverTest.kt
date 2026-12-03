@@ -56,7 +56,7 @@ class LocationNameCityResolverTest {
             )
         )
 
-    assertEquals(setOf("paris", "rome"), cities)
+    assertEquals(setOf("paris|france", "rome|italy"), cities)
     assertEquals(listOf(parisA.coarsened(), rome.coarsened()), calls)
   }
 
@@ -81,7 +81,7 @@ class LocationNameCityResolverTest {
             )
         )
 
-    assertEquals(setOf("paris"), cities)
+    assertEquals(setOf("paris|france"), cities)
     assertEquals(listOf(paris.coarsened()), calls)
   }
 
@@ -111,7 +111,7 @@ class LocationNameCityResolverTest {
             )
         )
 
-    assertEquals(setOf("paris", "lausanne"), cities)
+    assertEquals(setOf("paris|france", "lausanne|switzerland"), cities)
   }
 
   @Test
@@ -143,7 +143,85 @@ class LocationNameCityResolverTest {
             )
         )
 
-    assertEquals(setOf("madrid"), cities)
+    assertEquals(setOf("madrid|spain"), cities)
+  }
+
+  @Test
+  fun distinguishesSameCityNameInDifferentCountries() = runTest {
+    val parisFrance = Coordinates(48.8566, 2.3522)
+    val parisTexas = Coordinates(33.6609, -95.5555)
+    val resolver =
+        LocationNameCityResolver(
+            LocationNameResolver { coords ->
+              when (coords) {
+                parisFrance.coarsened() -> LocationName("Paris", "France")
+                parisTexas.coarsened() -> LocationName("Paris", "United States")
+                else -> null
+              }
+            }
+        )
+
+    val cities =
+        resolver.resolveDistinctCities(
+            listOf(
+                guide("g1", location = parisFrance),
+                guide("g2", location = parisTexas),
+            )
+        )
+
+    assertEquals(setOf("paris|france", "paris|united states"), cities)
+  }
+
+  @Test
+  fun collapsesSameCityAndCountryWithDifferentCaseAndWhitespace() = runTest {
+    val coord1 = Coordinates(48.858, 2.294)
+    val coord2 = Coordinates(48.860, 2.337)
+    val resolver =
+        LocationNameCityResolver(
+            LocationNameResolver { coords ->
+              when (coords) {
+                coord1.coarsened() -> LocationName("  Paris  ", "  FRANCE ")
+                coord2.coarsened() -> LocationName("pArIs", "\tfrance\n")
+                else -> null
+              }
+            }
+        )
+
+    val cities =
+        resolver.resolveDistinctCities(
+            listOf(
+                guide("g1", location = coord1),
+                guide("g2", location = coord2),
+            )
+        )
+
+    assertEquals(setOf("paris|france"), cities)
+  }
+
+  @Test
+  fun omitsSeparatorWhenCountryIsEmptyOrBlank() = runTest {
+    val emptyCountryCoord = Coordinates(48.858, 2.294)
+    val blankCountryCoord = Coordinates(48.860, 2.337)
+    val resolver =
+        LocationNameCityResolver(
+            LocationNameResolver { coords ->
+              when (coords) {
+                emptyCountryCoord.coarsened() -> LocationName("Paris", "")
+                blankCountryCoord.coarsened() -> LocationName("Paris", "   ")
+                else -> null
+              }
+            }
+        )
+
+    val cities =
+        resolver.resolveDistinctCities(
+            listOf(
+                guide("g1", location = emptyCountryCoord),
+                guide("g2", location = blankCountryCoord),
+            )
+        )
+
+    assertEquals(setOf("paris"), cities)
   }
 
   private fun guide(id: String, location: Coordinates?): Guide =

@@ -388,13 +388,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The Wikidata QID is optional, so guides without it, such as legacy ones, stay valid. When
+    // present it must be a well-formed QID. The check is only syntactic: it cannot tell whether
+    // the QID names the right monument.
+    function validOptionalWikidataId(data) {
+      return !('wikidataId' in data)
+        || (data.wikidataId is string && data.wikidataId.matches('^Q[1-9][0-9]*$'));
+    }
+
     match /users/{ownerUid}/savedGuides/{guideId} {
       allow get: if request.auth != null
         && (request.auth.uid == ownerUid || canReadSharedGuide(ownerUid));
       allow list: if request.auth != null
         && (request.auth.uid == ownerUid || canListSharedGuides(ownerUid));
-      allow create, delete: if request.auth != null && request.auth.uid == ownerUid;
-      allow update: if (request.auth != null && request.auth.uid == ownerUid)
+      allow create: if request.auth != null
+        && request.auth.uid == ownerUid
+        && validOptionalWikidataId(request.resource.data);
+      allow delete: if request.auth != null && request.auth.uid == ownerUid;
+      // A recipient dismissal can only change dismissedByUids and sharedWithUids, so it can
+      // never add or change the QID.
+      allow update: if (request.auth != null
+          && request.auth.uid == ownerUid
+          && validOptionalWikidataId(request.resource.data))
         || isValidRecipientDismissal(ownerUid);
     }
 

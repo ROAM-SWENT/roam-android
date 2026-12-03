@@ -90,4 +90,22 @@ class GuideMappingTest {
 
     assertEquals(monumentGuide.copy(language = ""), saved.toMonumentGuide())
   }
+
+  @Test
+  fun wikidataIdSurvivesSavingAndMappingBack() {
+    val withQid = monumentGuide.copy(wikidataId = "Q243")
+
+    val saved = withQid.toSavedGuide("guide-id", byteArrayOf(1), 0L, location = null)
+
+    assertEquals("Q243", saved.wikidataId)
+    assertEquals("Q243", saved.toMonumentGuide().wikidataId)
+  }
+
+  @Test
+  fun guidesWithoutWikidataIdStayWithoutOne() {
+    val saved = monumentGuide.toSavedGuide("guide-id", byteArrayOf(1), 0L, location = null)
+
+    assertNull(saved.wikidataId)
+    assertNull(saved.toMonumentGuide().wikidataId)
+  }
 }
