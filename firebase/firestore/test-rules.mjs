@@ -1647,6 +1647,10 @@ await expectAllowed(
   ]),
 );
 await expectAllowed(
+  "wishlist owner can create item keyed by Wikidata QID",
+  await commit(wlOwner.token, [wishlistWrite(wlOwner.uid, "Q243", wlBaseItem("Q243"))]),
+);
+await expectAllowed(
   "wishlist owner can update item",
   await commit(wlOwner.token, [
     wishlistWrite(

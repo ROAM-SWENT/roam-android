@@ -37,6 +37,7 @@ import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.ProximityPolicy
 import com.github.roamswent.roam.model.location.ProximityResult
+import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -117,6 +118,7 @@ class LoadingViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val newGuideId: () -> String = { UUID.randomUUID().toString() },
     private val achievementEvaluator: AchievementEvaluator? = null,
+    private val wishlistScanCleaner: WishlistScanCleaner? = null,
 ) : ViewModel() {
   private val _showLoading = MutableStateFlow(false)
   val showLoading: StateFlow<Boolean> = _showLoading.asStateFlow()
@@ -412,8 +414,21 @@ class LoadingViewModel(
           }
       if (saved) {
         if (verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
+        removeFromWishlist(guide)
         launchAchievementEvaluation()
       }
+    }
+  }
+
+  /** A scanned monument leaves the wishlist; a failure here must never affect the saved guide. */
+  private suspend fun removeFromWishlist(guide: MonumentGuide) {
+    val cleaner = wishlistScanCleaner ?: return
+    try {
+      cleaner.removeScanned(guide.wikidataId, guide.monumentLocation)
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (_: Exception) {
+      // The entry stays in the wishlist, where the user can remove it by hand.
     }
   }
 

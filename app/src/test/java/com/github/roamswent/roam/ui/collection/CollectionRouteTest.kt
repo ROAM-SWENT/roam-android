@@ -25,6 +25,7 @@ import com.github.roamswent.roam.model.location.LocationName
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FriendScannedMonumentsSource
+import com.github.roamswent.roam.model.wishlist.FriendWishlistEntry
 import com.github.roamswent.roam.model.wishlist.FriendWishlistRepository
 import com.github.roamswent.roam.model.wishlist.FriendWishlistedMonumentsSource
 import com.github.roamswent.roam.model.wishlist.WishlistItem
@@ -37,6 +38,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -178,7 +180,8 @@ class CollectionRouteTest {
     val liveWishlist = MutableStateFlow(listOf("  COLOSSEUM "))
     coEvery { friends.getFriends() } returns listOf(Friendship("a", "alice"))
     coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
-    every { friendWishlists.observeWishlistedMonumentNames("alice") } returns liveWishlist
+    every { friendWishlists.observeWishlistedMonuments("alice") } returns
+        liveWishlist.map { names -> names.map(::FriendWishlistEntry) }
     val sharedGuide =
         colosseum.copy(shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS))
     val sharing = FakeMonumentSharingRepository(mapOf("alice" to listOf(sharedGuide)))

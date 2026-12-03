@@ -5,11 +5,16 @@ package com.github.roamswent.roam.model.wishlist
 
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.monument.WikidataId
 import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 /**
  * Deterministic canonical monument key generator and validator for wishlist entries.
+ *
+ * A monument with a Wikidata QID is keyed by that QID (`Q243`), so every user who scans it shares
+ * one key wherever they stood. Entries saved before QIDs existed keep their coordinate or reference
+ * keys and stay valid; [wikidataIdOf] tells the two formats apart.
  *
  * Coordinate-backed keys match the coarsened grid cell representation used across monument records,
  * while guides without coordinates fall back to a reference key derived from their owner UID and
@@ -31,6 +36,19 @@ object WishlistMonumentKey {
   private const val FULL_TURN_E3 = 360_000
   private val SEGMENT_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
   private val VALID_KEY_REGEX = Regex("^[A-Za-z0-9_~-]{1,$MAX_KEY_LENGTH}$")
+
+  /**
+   * Computes the canonical monument key of a Wikidata [wikidataId], which is the QID itself.
+   *
+   * @throws IllegalArgumentException if [wikidataId] is not a well-formed QID.
+   */
+  fun fromWikidataId(wikidataId: String): String {
+    require(WikidataId.isValid(wikidataId)) { "Invalid Wikidata QID for monument key: $wikidataId" }
+    return wikidataId
+  }
+
+  /** Returns the QID that [key] stands for, or null for coordinate, reference and guide keys. */
+  fun wikidataIdOf(key: String): String? = key.takeIf(WikidataId::isValid)
 
   /**
    * Computes a canonical coordinate-based monument key from [location].
@@ -82,15 +100,25 @@ object WishlistMonumentKey {
   }
 
   /**
-   * Derives the canonical monument key for [guide], using [fromCoordinates] when [Guide.location]
-   * is present and [fromFallback] otherwise.
+   * Identifies the monument of a guide shared by [sourceOwnerUid]: its QID when [guide] has one,
+   * otherwise the per-guide key of [forSharedGuide].
+   */
+  fun forSharedGuide(sourceOwnerUid: String, guide: Guide): String =
+      WikidataId.parseOrNull(guide.wikidataId)?.let(::fromWikidataId)
+          ?: forSharedGuide(sourceOwnerUid, guide.id)
+
+  /**
+   * Derives the canonical monument key for [guide]: its QID when it has one, else [fromCoordinates]
+   * when [Guide.location] is present, else [fromFallback].
    *
    * @param sourceOwnerUid The UID of the user who owns [guide].
    * @param guide The guide being wishlisted.
    * @return The canonical monument key for [guide].
    */
   fun forGuide(sourceOwnerUid: String, guide: Guide): String =
-      if (guide.location != null) {
+      if (WikidataId.parseOrNull(guide.wikidataId) != null) {
+        fromWikidataId(checkNotNull(guide.wikidataId))
+      } else if (guide.location != null) {
         fromCoordinates(guide.location)
       } else {
         fromFallback(sourceOwnerUid, guide.id)

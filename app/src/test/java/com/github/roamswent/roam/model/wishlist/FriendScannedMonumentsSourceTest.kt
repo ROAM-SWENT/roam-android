@@ -223,4 +223,22 @@ class FriendScannedMonumentsSourceTest {
         assertEquals(1, count)
         assertFalse(job.isActive)
       }
+
+  @Test
+  fun matchesScansByQidAndKeepsLegacyGuidesByName() = runTest {
+    friend("a", "b", "c")
+    every("a", MutableStateFlow(listOf(guide("Eiffel Tower").copy(id = "ga", wikidataId = "Q243"))))
+    every("b", MutableStateFlow(listOf(guide("Tour Eiffel").copy(id = "gb", wikidataId = "Q243"))))
+    every("c", MutableStateFlow(listOf(guide("eiffel tower").copy(id = "gc"))))
+    profile("a")
+    profile("b")
+    profile("c")
+
+    val result = source.observe().first().single()
+
+    assertEquals("Q243", result.key)
+    assertEquals("Q243", result.wikidataId)
+    assertEquals(listOf("a", "b", "c"), result.friends.map { it.uid })
+    assertEquals(setOf("gb"), result.friends[1].guideIds)
+  }
 }
