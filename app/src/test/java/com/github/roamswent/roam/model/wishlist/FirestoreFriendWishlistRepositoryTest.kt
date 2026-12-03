@@ -148,4 +148,18 @@ class FirestoreFriendWishlistRepositoryTest {
             emissions,
         )
       }
+
+  @Test
+  fun defaultMonumentObservationWrapsTheNamesWithoutQid() = runTest {
+    val namesOnly =
+        object : FriendWishlistRepository {
+          override fun observeWishlistedMonumentNames(friendUid: String) =
+              kotlinx.coroutines.flow.flowOf(listOf("Louvre", "Big Ben"))
+        }
+
+    assertEquals(
+        listOf(listOf(FriendWishlistEntry("Louvre"), FriendWishlistEntry("Big Ben"))),
+        namesOnly.observeWishlistedMonuments("friend").toList(),
+    )
+  }
 }

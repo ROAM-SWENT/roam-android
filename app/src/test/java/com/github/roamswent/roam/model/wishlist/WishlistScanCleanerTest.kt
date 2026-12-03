@@ -79,4 +79,14 @@ class WishlistScanCleanerTest {
 
     assertEquals(1, cleaner.removeScanned("bad", eiffel))
   }
+
+  @Test
+  fun withoutLocationOnlyTheMatchingQidIsRemoved() = runTest {
+    wishlist(item("48858_2294"), item("Q243"), item("Q1"))
+
+    assertEquals(1, cleaner.removeScanned("Q243", null))
+
+    coVerify(exactly = 1) { repository.removeFromWishlist("Q243") }
+    coVerify(exactly = 0) { repository.removeFromWishlist("48858_2294") }
+  }
 }

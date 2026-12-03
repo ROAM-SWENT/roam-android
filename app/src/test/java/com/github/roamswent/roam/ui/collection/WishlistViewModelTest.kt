@@ -350,6 +350,35 @@ class WishlistViewModelTest {
       }
 
   @Test
+  fun qidKeyedEntryKeepsItsQidAndIsMatchedToFriendsByQid() =
+      runTest(dispatcher) {
+        val friends = mockk<FriendRepository>()
+        val wishlists = mockk<FriendWishlistRepository>()
+        val profiles = mockk<PublicProfileRepository>()
+        coEvery { friends.getFriends() } returns listOf(Friendship("a", "alice"))
+        every { wishlists.observeWishlistedMonuments("alice") } returns
+            MutableStateFlow(listOf(FriendWishlistEntry("Tour Eiffel", "Q243")))
+        coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+        val qidItem = WishlistItem("Q243", "friend", "guide", "Louvre", 10)
+        repository.items.value = listOf(qidItem)
+        repository.guides["Q243"] = guide.copy(location = null)
+        val viewModel =
+            WishlistViewModel(
+                repository,
+                friendWishlistsSource =
+                    FriendWishlistedMonumentsSource(friends, wishlists, profiles),
+            )
+
+        viewModel.loadWishlist()
+        viewModel.retryLoadingFriends()
+        advanceUntilIdle()
+
+        val monument = viewModel.uiState.value.monuments.single()
+        assertEquals("Q243", monument.wikidataId)
+        assertEquals(listOf("Alice"), monument.wishlistedBy.map { it.name })
+      }
+
+  @Test
   fun wishlistFriendsErrorCanBeRetried() =
       runTest(dispatcher) {
         val friends = mockk<FriendRepository>()

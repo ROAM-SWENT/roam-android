@@ -1642,6 +1642,20 @@ class LoadingViewModelTest {
       }
 
   @Test
+  fun cancellationWhileCleaningTheWishlistIsNotSwallowed() =
+      runTest(dispatcher) {
+        val wishlist = mockk<WishlistRepository>(relaxed = true)
+        coEvery { wishlist.getWishlist() } throws CancellationException("stop")
+        coEvery { repository.guideFor(request) } returns guide().copy(wikidataId = "Q243")
+        val viewModel = viewModelWithCleaner(wishlist)
+
+        viewModel.startDiscovery()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
+      }
+
+  @Test
   fun wishlistFailureDoesNotAffectTheSavedGuide() =
       runTest(dispatcher) {
         val wishlist = mockk<WishlistRepository>(relaxed = true)

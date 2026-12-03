@@ -269,4 +269,20 @@ class FriendWishlistedMonumentsSourceTest {
     assertEquals("louvre", result.key)
     assertEquals(null, result.wikidataId)
   }
+
+  @Test
+  fun blankNamedQidEntryIsIgnoredAndRepeatedQidStillMatchesLegacyName() = runTest {
+    friend("a", "b", "c")
+    wishEntries("a", FriendWishlistEntry("  ", "Q9"), FriendWishlistEntry("Eiffel Tower", "Q243"))
+    wishEntries("b", FriendWishlistEntry("eiffel tower", "Q243"))
+    wishEntries("c", FriendWishlistEntry("Eiffel  Tower"))
+    profile("a")
+    profile("b")
+    profile("c")
+
+    val result = source.observe().first().single()
+
+    assertEquals("Q243", result.key)
+    assertEquals(listOf("a", "b", "c"), result.friends.map { it.uid })
+  }
 }
