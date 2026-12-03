@@ -31,6 +31,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,6 +43,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
@@ -820,8 +823,14 @@ class MainActivityNavigationTest {
     navigateToSettings(navController)
     waitAndAssertDisplayed(C.Tag.profile_tab_settings)
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
-    composeTestRule.onNodeWithTag(C.Tag.settings_manage_permissions_button).performClick()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_manage_permissions_button)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performSemanticsAction(SemanticsActions.OnClick)
+
+    composeTestRule.waitForIdle()
 
     val intent = shadowOf(composeTestRule.activity).nextStartedActivity
     assertNotNull(intent)
