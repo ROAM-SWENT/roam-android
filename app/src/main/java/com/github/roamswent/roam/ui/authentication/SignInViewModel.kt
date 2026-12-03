@@ -44,6 +44,9 @@ data class AuthUIState(
     val errorMsg: AuthError? = null,
     val signOutCompleted: Boolean = false,
     val verificationEmailSent: Boolean = false,
+    val isPasswordResetLoading: Boolean = false,
+    val passwordResetEmailSent: Boolean = false,
+    val passwordResetError: AuthError? = null,
 )
 
 fun isUnverifiedEmailPasswordUser(user: FirebaseUser?): Boolean =
@@ -75,6 +78,49 @@ class SignInViewModel(private val repository: AuthRepository = AuthRepositoryFir
   /** Clears the error message in the UI state. */
   fun clearErrorMsg() {
     _uiState.update { it.copy(errorMsg = null) }
+  }
+
+  fun clearPasswordResetState() {
+    _uiState.update { it.copy(passwordResetEmailSent = false, passwordResetError = null) }
+  }
+
+  fun sendPasswordResetEmail(email: String) {
+    if (_uiState.value.isPasswordResetLoading) return
+    val validationError = validateEmail(email)
+    if (validationError != null) {
+      _uiState.update {
+        it.copy(passwordResetEmailSent = false, passwordResetError = validationError)
+      }
+      return
+    }
+
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+            isPasswordResetLoading = true,
+            passwordResetEmailSent = false,
+            passwordResetError = null,
+        )
+      }
+      repository
+          .sendPasswordResetEmail(email.trim())
+          .fold(
+              {
+                _uiState.update {
+                  it.copy(isPasswordResetLoading = false, passwordResetEmailSent = true)
+                }
+              },
+              {
+                _uiState.update {
+                  it.copy(
+                      isPasswordResetLoading = false,
+                      passwordResetEmailSent = false,
+                      passwordResetError = AuthError(R.string.password_reset_error),
+                  )
+                }
+              },
+          )
+    }
   }
 
   fun signInWithEmail(email: String, password: String) {
@@ -195,11 +241,18 @@ class SignInViewModel(private val repository: AuthRepository = AuthRepositoryFir
   }
 
   private fun validateEmailPassword(email: String, password: String): AuthError? {
+    validateEmail(email)?.let {
+      return it
+    }
+    if (password.length < 6) return AuthError(R.string.auth_validation_password)
+    return null
+  }
+
+  private fun validateEmail(email: String): AuthError? {
     val emailPattern = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     if (!emailPattern.matches(email.trim())) {
       return AuthError(R.string.auth_validation_email)
     }
-    if (password.length < 6) return AuthError(R.string.auth_validation_password)
     return null
   }
 

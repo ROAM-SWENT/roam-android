@@ -30,6 +30,10 @@ interface AuthRepository {
   suspend fun sendEmailVerification(): Result<Unit> =
       Result.failure(UnsupportedOperationException("Email verification is not supported"))
 
+  /** Sends a password reset email to the given address. */
+  suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Password reset is not supported"))
+
   /** Resends a verification email to the currently signed-in user. */
   suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
 
