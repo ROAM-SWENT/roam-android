@@ -432,6 +432,97 @@ class ExploreFriendMonumentsTest {
   }
 
   @Test
+  fun wishlistKeyIsTheQidWhenTheMonumentHasOne() {
+    val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+    val pin = ExploreSharedPin("alice", monument)
+
+    assertEquals("Q243", pin.wishlistKey())
+    assertEquals(
+        WishlistMonumentKey.forSharedGuide("alice", monument.guideId),
+        pin.guideWishlistKey(),
+    )
+  }
+
+  @Test
+  fun wishlistKeyIgnoresAMalformedQid() {
+    val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "not-a-qid")
+    val pin = ExploreSharedPin("alice", monument)
+
+    assertEquals(pin.guideWishlistKey(), pin.wishlistKey())
+  }
+
+  @Test
+  fun qidKeyMatchesTheWishlistAndSharedGuideKeyOfTheSameGuide() {
+    val guide = first.copy(wikidataId = "Q243")
+    val pin = ExploreSharedPin("alice", listOf(guide).toExploreMonuments().single())
+
+    assertEquals(WishlistMonumentKey.forSharedGuide("alice", guide), pin.wishlistKey())
+  }
+
+  @Test
+  fun qidMonumentSavedUnderItsQidShowsAsSavedAndIsNotDuplicated() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        whenever(repository.isWishlisted(any())).thenReturn(false)
+        whenever(repository.isWishlisted("Q243")).thenReturn(true)
+        viewModel = createViewModel(wishlist = repository)
+        val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+        val pin = ExploreSharedPin("alice", monument)
+
+        assertEquals(
+            ExploreWishlistStatus.SAVED,
+            viewModel.checkWishlist(pin.wishlistKey(), setOf(pin.guideWishlistKey())),
+        )
+        viewModel.addToWishlist(pin)
+        runCurrent()
+
+        assertEquals(
+            ExploreWishlistWrite("Q243", ExploreWishlistWrite.Status.SAVED),
+            viewModel.wishlistWrite.value,
+        )
+        verify(repository, never()).addToWishlist(any())
+      }
+
+  @Test
+  fun qidMonumentSavedUnderItsGuideKeyIsNotDuplicated() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+        val pin = ExploreSharedPin("alice", monument)
+        whenever(repository.isWishlisted(any())).thenReturn(false)
+        whenever(repository.isWishlisted(pin.guideWishlistKey())).thenReturn(true)
+        viewModel = createViewModel(wishlist = repository)
+
+        viewModel.addToWishlist(pin)
+        runCurrent()
+
+        verify(repository, never()).addToWishlist(any())
+      }
+
+  @Test
+  fun qidMonumentIsWrittenUnderItsQid() =
+      runTest(dispatcher) {
+        val items = mutableListOf<WishlistItem>()
+        val backend = mock<WishlistRepository>()
+        whenever(backend.isWishlisted(any())).thenReturn(false)
+        val repository =
+            object : WishlistRepository by backend {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                items += item
+                return item
+              }
+            }
+        viewModel = createViewModel(wishlist = repository)
+        val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+
+        viewModel.addToWishlist(ExploreSharedPin("alice", monument))
+        runCurrent()
+
+        assertEquals("Q243", items.single().monumentKey)
+        assertEquals(monument.guideId, items.single().sourceGuideId)
+      }
+
+  @Test
   fun legacyCoordinateEntryStillShowsAsSavedAndIsNotDuplicated() =
       runTest(dispatcher) {
         val repository = mock<WishlistRepository>()
@@ -483,12 +574,13 @@ class ExploreFriendMonumentsTest {
       }
 
   @Test
-  fun groupWishlistKeysCoverEveryPinInBothFormats() {
-    val a = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
-    val b = ExploreSharedPin("bob", listOf(first).toExploreMonuments().single())
+  fun groupWishlistKeysCoverEveryPinInEveryFormat() {
+    val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+    val a = ExploreSharedPin("alice", monument)
+    val b = ExploreSharedPin("bob", monument)
 
     assertEquals(
-        setOf(a.wishlistKey(), b.wishlistKey(), a.legacyWishlistKey()),
+        setOf("Q243", a.guideWishlistKey(), b.guideWishlistKey(), a.legacyWishlistKey()),
         ExploreFriendPinGroup(listOf(a, b)).wishlistKeys(),
     )
   }
