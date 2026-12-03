@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
@@ -525,6 +526,70 @@ class FriendsRouteTest {
           .isNotEmpty()
     }
 
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertDoesNotExist()
+  }
+
+  @Test
+  fun dismissingFriendFeedbackPreservesPendingWishlistFailure() {
+    val (friendsRepository, profilesRepository) = friendsWithAda()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { friendsRepository.sendFriendRequest("other") } returns
+        RepositoryFriendRequest("request-id", "self", "other")
+    coEvery { profilesRepository.searchProfiles("bad") } throws
+        IllegalStateException("profile search failed")
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                discoveryDate = 1_000L,
+            )
+        )
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { wishlist.addToWishlist(any()) } throws IllegalStateException("offline")
+    lateinit var friendsViewModel: FriendsViewModel
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+        )
+        friendsViewModel = viewModel()
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnIdle { friendsViewModel.sendRequest(FriendUser("other", "Other")) }
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Friend request sent.").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Panthéon").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+    composeTestRule.waitForIdle()
+    coVerify { wishlist.addToWishlist(any()) }
+    composeTestRule.onNodeWithText("Friend request sent.").assertIsDisplayed()
+    composeTestRule.runOnIdle { friendsViewModel.searchUsers("bad") }
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("profile search failed").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Friend request sent.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertIsDisplayed()
     composeTestRule.onNodeWithText("Dismiss").performClick()
     composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertDoesNotExist()
   }

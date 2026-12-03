@@ -150,8 +150,11 @@ fun FriendsRoute(
       errorMessage = state.error?.localizedMessage,
       message = state.message ?: wishlistErrorMessage,
       onMessageDismiss = {
-        viewModel.clearMessage()
-        sharedViewModel?.clearWishlistError()
+        when {
+          state.error?.localizedMessage != null -> viewModel.clearError()
+          state.message != null -> viewModel.clearMessage()
+          wishlistErrorMessage != null -> sharedViewModel?.clearWishlistError()
+        }
       },
       leaderboard = state.leaderboard,
       currentUserUid = state.currentUserUid,

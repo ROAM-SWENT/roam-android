@@ -275,7 +275,7 @@ class FriendsViewModelTest {
 
         assertEquals(error, viewModel.uiState.value.error)
         assertFalse(viewModel.uiState.value.isSearching)
-        viewModel.clearMessage()
+        viewModel.clearError()
         assertNull(viewModel.uiState.value.error)
       }
 
