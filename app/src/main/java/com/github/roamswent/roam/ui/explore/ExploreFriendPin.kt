@@ -1,12 +1,40 @@
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
+import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import java.text.Normalizer
 import java.util.Locale
 
 internal data class ExploreSharedPin(val ownerUid: String, val monument: ExploreMonument) {
   val key = ownerUid to monument.guideId
 }
+
+/**
+ * The single place where Explore derives a wishlist key, the one shared with the wishlist and
+ * shared-guide screens: the monument's Wikidata QID when it has one, else the per-guide key.
+ */
+internal fun ExploreSharedPin.wishlistKey(): String =
+    WikidataId.parseOrNull(monument.wikidataId)?.let(WishlistMonumentKey::fromWikidataId)
+        ?: guideWishlistKey()
+
+/** Per-guide key (`ref_`/`guide_`) used before QID keys, kept to recognise those entries. */
+internal fun ExploreSharedPin.guideWishlistKey(): String =
+    try {
+      WishlistMonumentKey.forSharedGuide(ownerUid, monument.guideId)
+    } catch (_: IllegalArgumentException) {
+      legacyWishlistKey()
+    }
+
+/** Coordinate-grid key under which entries saved before the key migration are stored. */
+internal fun ExploreSharedPin.legacyWishlistKey(): String =
+    WishlistMonumentKey.fromCoordinates(monument.coordinates)
+
+/** Every key one of [pins] may have been saved under, whatever the format. */
+internal fun ExploreFriendPinGroup.wishlistKeys(): Set<String> =
+    pins.flatMapTo(linkedSetOf()) {
+      listOf(it.wishlistKey(), it.guideWishlistKey(), it.legacyWishlistKey())
+    }
 
 /** Holds the shared guides represented by one pin and its ordered avatar stack. */
 internal data class ExploreFriendPinGroup(val pins: List<ExploreSharedPin>) {

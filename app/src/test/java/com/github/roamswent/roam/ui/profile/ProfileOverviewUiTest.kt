@@ -597,12 +597,15 @@ class ProfileOverviewUiTest {
 
     override suspend fun getResolvedWishlist(): List<ResolvedWishlistItem> = emptyList()
 
-    override suspend fun getFriendsWhoWishlisted(monumentKey: String): List<PublicProfile> =
-        emptyList()
+    override suspend fun getFriendsWhoWishlisted(
+        monumentKey: String,
+        alternateKeys: Set<String>,
+    ): List<PublicProfile> = emptyList()
 
     override suspend fun getUsersWhoWishlisted(
         monumentKey: String,
         candidateUids: Set<String>,
+        alternateKeys: Set<String>,
     ): List<PublicProfile> = emptyList()
   }
 

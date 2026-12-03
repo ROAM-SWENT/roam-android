@@ -24,7 +24,6 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
-import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -196,10 +195,15 @@ class ExploreViewModel(
         emit(Result.failure(exception))
       }
 
-  internal suspend fun checkWishlist(key: String): ExploreWishlistStatus {
+  /** Saved if [key] or any of the [alternateKeys] (e.g. legacy coordinate keys) is wishlisted. */
+  internal suspend fun checkWishlist(
+      key: String,
+      alternateKeys: Set<String> = emptySet(),
+  ): ExploreWishlistStatus {
     val repository = wishlistRepository ?: return ExploreWishlistStatus.UNAVAILABLE
     return try {
-      if (repository.isWishlisted(key)) ExploreWishlistStatus.SAVED
+      if ((setOf(key) + alternateKeys).any { repository.isWishlisted(it) })
+          ExploreWishlistStatus.SAVED
       else ExploreWishlistStatus.NOT_SAVED
     } catch (exception: CancellationException) {
       throw exception
@@ -214,7 +218,8 @@ class ExploreViewModel(
 
   internal fun addToWishlist(pin: ExploreSharedPin) {
     val repository = wishlistRepository ?: return
-    val key = WishlistMonumentKey.fromCoordinates(pin.monument.coordinates)
+    val key = pin.wishlistKey()
+    val savedKeys = setOf(key, pin.guideWishlistKey(), pin.legacyWishlistKey())
     val previous = _wishlistWrite.value
     if (
         previous?.status == ExploreWishlistWrite.Status.PENDING ||
@@ -224,6 +229,10 @@ class ExploreViewModel(
     _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.PENDING)
     viewModelScope.launch {
       try {
+        if (savedKeys.any { repository.isWishlisted(it) }) {
+          _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
+          return@launch
+        }
         repository.addToWishlist(
             WishlistItem(
                 monumentKey = key,
@@ -243,9 +252,12 @@ class ExploreViewModel(
     }
   }
 
-  internal suspend fun friendsWhoWishlisted(key: String): List<PublicProfile> =
+  internal suspend fun friendsWhoWishlisted(
+      key: String,
+      alternateKeys: Set<String> = emptySet(),
+  ): List<PublicProfile> =
       try {
-        wishlistRepository?.getFriendsWhoWishlisted(key).orEmpty()
+        wishlistRepository?.getFriendsWhoWishlisted(key, alternateKeys).orEmpty()
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
