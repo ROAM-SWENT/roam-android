@@ -19,7 +19,33 @@ data class FriendShowcaseEntry(
     val wishlistKey: String = "",
     val isWishlisted: Boolean = false,
     val isPrivate: Boolean = false,
-)
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is FriendShowcaseEntry) return false
+    return id == other.id &&
+        title == other.title &&
+        location == other.location &&
+        photoReference == other.photoReference &&
+        (photoBytes?.contentEquals(other.photoBytes ?: return false)
+            ?: (other.photoBytes == null)) &&
+        wishlistKey == other.wishlistKey &&
+        isWishlisted == other.isWishlisted &&
+        isPrivate == other.isPrivate
+  }
+
+  override fun hashCode(): Int {
+    var result = id.hashCode()
+    result = 31 * result + title.hashCode()
+    result = 31 * result + location.hashCode()
+    result = 31 * result + (photoReference?.hashCode() ?: 0)
+    result = 31 * result + (photoBytes?.contentHashCode() ?: 0)
+    result = 31 * result + wishlistKey.hashCode()
+    result = 31 * result + isWishlisted.hashCode()
+    result = 31 * result + isPrivate.hashCode()
+    return result
+  }
+}
 
 /** Public profile data available to the signed-in viewer. */
 data class FriendProfileData(

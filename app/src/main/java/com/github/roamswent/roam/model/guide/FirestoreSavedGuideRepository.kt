@@ -48,19 +48,19 @@ class FirestoreSavedGuideRepository(
           val selectionSnapshot = transaction.get(selectionDocument)
           transaction.delete(guideDocument)
           if (selectionSnapshot.exists()) {
-            val selectedIds =
-                selectionSnapshot.get(SHOWCASE_FIELD).asStringList().filterNot { it == guideId }
-            val metadata =
-                selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList().filterNot {
-                  it[METADATA_ID_FIELD] == guideId
-                }
-            transaction.update(
-                selectionDocument,
-                mapOf(
-                    SHOWCASE_FIELD to selectedIds,
-                    SHOWCASE_METADATA_FIELD to metadata,
-                ),
-            )
+            val originalSelectedIds = selectionSnapshot.get(SHOWCASE_FIELD).asStringList()
+            val originalMetadata = selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList()
+            val selectedIds = originalSelectedIds.filterNot { it == guideId }
+            val metadata = originalMetadata.filterNot { it[METADATA_ID_FIELD] == guideId }
+            if (selectedIds != originalSelectedIds || metadata != originalMetadata) {
+              transaction.update(
+                  selectionDocument,
+                  mapOf(
+                      SHOWCASE_FIELD to selectedIds,
+                      SHOWCASE_METADATA_FIELD to metadata,
+                  ),
+              )
+            }
           }
         }
         .await()

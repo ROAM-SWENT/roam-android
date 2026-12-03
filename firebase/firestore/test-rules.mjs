@@ -10,9 +10,9 @@ import { randomUUID } from "node:crypto";
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-roam-rules";
 const firestoreBase =
-  `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`;
+  `http://${process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080"}/v1/projects/${projectId}/databases/(default)/documents`;
 const authSignUpUrl =
-  "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator-key";
+  `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099"}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator-key`;
 
 function documentName(path) {
   return `projects/${projectId}/databases/(default)/documents/${path}`;
@@ -87,11 +87,13 @@ function savedGuideWrite(uid, guideId, data = { monumentName: "Test guide" }) {
   };
 }
 
-function showcaseWrite(uid, showcase) {
+function showcaseWrite(uid, showcase, showcaseMetadata) {
+  const data = { showcase };
+  if (showcaseMetadata !== undefined) data.showcaseMetadata = showcaseMetadata;
   return {
     update: {
       name: documentName(`publicProfiles/${uid}/showcase/selection`),
-      fields: fields({ showcase }),
+      fields: fields(data),
     },
   };
 }
@@ -221,6 +223,70 @@ await expectAllowed(
 await expectAllowed(
   "owner can create a valid protected showcase",
   await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three"])]),
+);
+await expectAllowed(
+  "owner can publish valid showcase metadata",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      {
+        id: "guide-one",
+        title: "Guide one",
+        location: "Paris, France",
+        photoReference: "thumb-1",
+        photo: new Uint8Array([1, 2, 3]),
+        wikidataId: "Q243",
+      },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects invalid Wikidata IDs",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", wikidataId: "Q01" },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects an invalid schema",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", unexpected: true },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects missing required fields",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [{ id: "guide-one", title: "Guide one" }]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects more than three entries",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "one", title: "One", location: "" },
+      { id: "two", title: "Two", location: "" },
+      { id: "three", title: "Three", location: "" },
+      { id: "four", title: "Four", location: "" },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects oversized photos",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", photo: new Uint8Array(204801) },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects oversized titles",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "T".repeat(257), location: "" },
+    ]),
+  ]),
 );
 await expectDenied(
   "showcase rejects non-string entries",

@@ -7,10 +7,13 @@ package com.github.roamswent.roam.model.profile
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.monument.WikidataId
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -33,13 +36,22 @@ class FirestoreFriendProfileRepository(
 
     val profile = publicProfileRepository.getProfile(friendUid) ?: return null
     val selection =
-        firestore
-            .collection(PUBLIC_PROFILES_COLLECTION)
-            .document(friendUid)
-            .collection(SHOWCASE_COLLECTION)
-            .document(SHOWCASE_DOCUMENT)
-            .get()
-            .await()
+        try {
+          firestore
+              .collection(PUBLIC_PROFILES_COLLECTION)
+              .document(friendUid)
+              .collection(SHOWCASE_COLLECTION)
+              .document(SHOWCASE_DOCUMENT)
+              .get()
+              .await()
+        } catch (exception: CancellationException) {
+          throw exception
+        } catch (exception: FirebaseFirestoreException) {
+          if (exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            return FriendProfileData(profile)
+          }
+          throw exception
+        }
     val selectedIds =
         selection.get(SHOWCASE_FIELD).asStringList().distinct().take(MAX_SHOWCASE_SIZE)
     val metadataById = selection.get(SHOWCASE_METADATA_FIELD).asMetadataById()
@@ -58,7 +70,7 @@ class FirestoreFriendProfileRepository(
             title = guide.monumentName,
             location = location,
             photoBytes = guide.photoBytes,
-            wishlistKey = WishlistMonumentKey.forGuide(friendUid, guide),
+            wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
         )
       } else {
         metadataById[guideId]?.let { metadata ->
@@ -68,7 +80,9 @@ class FirestoreFriendProfileRepository(
               location = metadata.location,
               photoReference = metadata.photoReference,
               photoBytes = metadata.photoBytes,
-              wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guideId),
+              wishlistKey =
+                  metadata.wikidataId?.let(WishlistMonumentKey::fromWikidataId)
+                      ?: WishlistMonumentKey.forSharedGuide(friendUid, guideId),
               isPrivate = true,
           )
         }
@@ -99,7 +113,8 @@ class FirestoreFriendProfileRepository(
                   is ByteArray -> photo
                   else -> null
                 }
-            id to ShowcaseMetadata(id, title, location, photoReference, photoBytes)
+            val wikidataId = WikidataId.parseOrNull(entry[METADATA_WIKIDATA_ID_FIELD])
+            id to ShowcaseMetadata(id, title, location, photoReference, photoBytes, wikidataId)
           }
           ?.toMap()
           .orEmpty()
@@ -110,6 +125,7 @@ class FirestoreFriendProfileRepository(
       val location: String,
       val photoReference: String?,
       val photoBytes: ByteArray?,
+      val wikidataId: String?,
   )
 
   private companion object {
@@ -123,6 +139,7 @@ class FirestoreFriendProfileRepository(
     const val METADATA_LOCATION_FIELD = "location"
     const val METADATA_PHOTO_REFERENCE_FIELD = "photoReference"
     const val METADATA_PHOTO_FIELD = "photo"
+    const val METADATA_WIKIDATA_ID_FIELD = "wikidataId"
     const val MAX_SHOWCASE_SIZE = 3
   }
 }

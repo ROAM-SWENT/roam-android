@@ -4,6 +4,8 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -16,11 +18,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class FriendProfileScreenTest {
@@ -132,7 +136,8 @@ class FriendProfileScreenTest {
   }
 
   @Test
-  fun rendersShowcasePhotoBytesWithoutNeedingAStoredReference() {
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun rendersValidShowcasePhotoBytes() {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendProfileScreen(
@@ -143,7 +148,7 @@ class FriendProfileScreenTest {
                         "guide",
                         "Tower",
                         "Geneva, Switzerland",
-                        photoBytes = byteArrayOf(),
+                        photoBytes = validPngBytes(),
                     )
                 ),
             onBackClick = {},
@@ -151,7 +156,54 @@ class FriendProfileScreenTest {
       }
     }
 
-    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_photo).assertIsDisplayed()
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_showcase_loaded_photo)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_loaded_photo).assertIsDisplayed()
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.friend_profile_showcase_missing_photo)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun showsFallbackForInvalidOrEmptyShowcasePhotoBytes() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase =
+                listOf(
+                    FriendShowcaseItem(
+                        "invalid",
+                        "Invalid",
+                        "Geneva, Switzerland",
+                        photoBytes = byteArrayOf(1, 2, 3),
+                    ),
+                    FriendShowcaseItem(
+                        "empty",
+                        "Empty",
+                        "Geneva, Switzerland",
+                        photoBytes = byteArrayOf(),
+                    ),
+                ),
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_showcase_photo_error, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.friend_profile_showcase_missing_photo)
+        .assertCountEquals(2)
   }
 
   @Test
@@ -186,5 +238,45 @@ class FriendProfileScreenTest {
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_screen).assertIsDisplayed()
     composeTestRule.onNodeWithText("Alice's profile").assertIsDisplayed()
     composeTestRule.onNodeWithText("Monument showcase").assertIsDisplayed()
+  }
+
+  @Test
+  fun showsProfileErrorAndInvokesRetry() {
+    var retries = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            errorMessage = "Could not load this profile. Try again.",
+            onRetry = { retries++ },
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_error).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_retry).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun comparesPhotoBytesByContent() {
+    val first = FriendShowcaseItem("id", "Name", "", photoBytes = byteArrayOf(1, 2))
+    val same = FriendShowcaseItem("id", "Name", "", photoBytes = byteArrayOf(1, 2))
+    val different = FriendShowcaseItem("id", "Name", "", photoBytes = byteArrayOf(1, 3))
+
+    assertEquals(first, same)
+    assertEquals(first.hashCode(), same.hashCode())
+    org.junit.Assert.assertNotEquals(first, different)
+  }
+
+  private fun validPngBytes(): ByteArray {
+    val bitmap = Bitmap.createBitmap(128, 96, Bitmap.Config.ARGB_8888)
+    return ByteArrayOutputStream().use { output ->
+      bitmap.eraseColor(Color.CYAN)
+      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+      bitmap.recycle()
+      output.toByteArray()
+    }
   }
 }

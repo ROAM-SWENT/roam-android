@@ -30,12 +30,17 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class FirestoreShowcaseRepositoryTest {
   @Test
   fun mapsSavedGuidesToShowcaseMonumentsWithResolvedLocations() = runTest {
-    val photo = byteArrayOf(1, 2, 3)
+    val photo = validPhoto()
     val repository =
         FirestoreShowcaseRepository(
             savedGuideRepository =
@@ -150,7 +155,7 @@ class FirestoreShowcaseRepositoryTest {
   }
 
   @Test
-  fun saveSelectedMonumentIdsWritesOnlyTheShowcaseFieldWithMerge() = runTest {
+  fun saveSelectedMonumentIdsClearsMetadataWhenNoSelectedGuidesResolve() = runTest {
     val document = configuredDocument()
     every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
     val repository = repositoryFor(document = document)
@@ -164,18 +169,20 @@ class FirestoreShowcaseRepositoryTest {
           any<SetOptions>(),
       )
     }
-    assertEquals(mapOf("showcase" to listOf("first", "second")), payload.captured)
+    assertEquals(
+        mapOf("showcase" to listOf("first", "second"), "showcaseMetadata" to emptyList<Any>()),
+        payload.captured,
+    )
   }
 
   @Test
   fun saveSelectedMonumentIdsPublishesMetadataForSelectedMonuments() = runTest {
     val document = configuredDocument()
     every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
-    val guide = guide("first", null)
+    val guide = guide("first", null).copy(photoBytes = validPhoto(), wikidataId = "Q243")
     val repository = repositoryFor(guides = listOf(guide), document = document)
     val payload = slot<Map<String, Any>>()
 
-    repository.getAvailableMonuments()
     repository.saveSelectedMonumentIds(listOf("first"))
 
     verify { document.set(capture(payload), any<SetOptions>()) }
@@ -184,7 +191,25 @@ class FirestoreShowcaseRepositoryTest {
     assertEquals("first", metadata["id"])
     assertEquals("first", metadata["title"])
     assertEquals("", metadata["location"])
-    assertTrue((metadata["photo"] as Blob).toBytes().contentEquals(guide.photoBytes))
+    assertEquals("Q243", metadata["wikidataId"])
+    val photo = (metadata["photo"] as Blob).toBytes()
+    assertTrue(photo.size <= 200 * 1024)
+    assertTrue(!photo.contentEquals(guide.photoBytes))
+  }
+
+  @Test
+  fun oversizedWikidataIdIsNotPublishedInMetadata() = runTest {
+    val document = configuredDocument()
+    every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
+    val guide = guide("first", null).copy(wikidataId = "Q" + "1".repeat(261))
+    val repository = repositoryFor(guides = listOf(guide), document = document)
+    val payload = slot<Map<String, Any>>()
+
+    repository.saveSelectedMonumentIds(listOf("first"))
+
+    verify { document.set(capture(payload), any<SetOptions>()) }
+    val metadata = (payload.captured["showcaseMetadata"] as List<*>).single() as Map<*, *>
+    assertTrue("wikidataId" !in metadata)
   }
 
   @Test
@@ -240,6 +265,10 @@ class FirestoreShowcaseRepositoryTest {
           culture = "",
           location = location,
       )
+
+  private fun validPhoto(): ByteArray {
+    return javaClass.getResourceAsStream("/fixtures/eiffel_landscape_2000x1333.jpg")!!.readBytes()
+  }
 
   private fun repositoryFor(
       guides: List<Guide> = emptyList(),

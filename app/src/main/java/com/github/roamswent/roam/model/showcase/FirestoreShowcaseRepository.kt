@@ -4,17 +4,22 @@
 
 package com.github.roamswent.roam.model.showcase
 
+import com.github.roamswent.roam.model.ai.ImagePreparer
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 /**
  * Loads showcase candidates from the signed-in user's saved guides and persists their selection.
@@ -49,6 +54,10 @@ class FirestoreShowcaseRepository(
                   name = guide.monumentName,
                   location = location,
                   photoBytes = guide.photoBytes,
+                  wikidataId =
+                      WikidataId.parseOrNull(guide.wikidataId)?.takeIf {
+                        it.length <= WishlistMonumentKey.MAX_KEY_LENGTH
+                      },
               )
             }
           }
@@ -62,23 +71,30 @@ class FirestoreShowcaseRepository(
       showcaseDocument().get().await().get(SHOWCASE_FIELD).asStringList()
 
   override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
-    val metadata = monumentIds.mapNotNull { id ->
-      availableMonuments
-          .firstOrNull { it.id == id }
-          ?.let { monument ->
-            buildMap<String, Any> {
-              put(METADATA_ID_FIELD, monument.id)
-              put(METADATA_TITLE_FIELD, monument.name)
-              put(METADATA_LOCATION_FIELD, monument.location)
-              monument.photoReference?.let { put(METADATA_PHOTO_REFERENCE_FIELD, it) }
-              monument.photoBytes?.let { put(METADATA_PHOTO_FIELD, Blob.fromBytes(it)) }
-            }
+    if (monumentIds.any { id -> availableMonuments.none { it.id == id } }) {
+      getAvailableMonuments()
+    }
+    val monuments = availableMonuments
+    val metadata =
+        withContext(Dispatchers.Default) {
+          monumentIds.mapNotNull { id ->
+            monuments
+                .firstOrNull { it.id == id }
+                ?.let { monument ->
+                  buildMap<String, Any> {
+                    put(METADATA_ID_FIELD, monument.id)
+                    put(METADATA_TITLE_FIELD, monument.name)
+                    put(METADATA_LOCATION_FIELD, monument.location)
+                    monument.photoReference?.let { put(METADATA_PHOTO_REFERENCE_FIELD, it) }
+                    monument.wikidataId?.let { put(METADATA_WIKIDATA_ID_FIELD, it) }
+                    preparePhoto(monument.photoBytes)?.let {
+                      put(METADATA_PHOTO_FIELD, Blob.fromBytes(it))
+                    }
+                  }
+                }
           }
-    }
-    val payload = mutableMapOf<String, Any>(SHOWCASE_FIELD to monumentIds)
-    if (metadata.isNotEmpty() || monumentIds.isEmpty()) {
-      payload[SHOWCASE_METADATA_FIELD] = metadata
-    }
+        }
+    val payload = mapOf(SHOWCASE_FIELD to monumentIds, SHOWCASE_METADATA_FIELD to metadata)
     showcaseDocument().set(payload, SetOptions.merge()).await()
   }
 
@@ -88,6 +104,17 @@ class FirestoreShowcaseRepository(
           .document(checkNotNull(auth.currentUser?.uid) { "A signed-in user is required." })
           .collection(SHOWCASE_COLLECTION)
           .document(SHOWCASE_DOCUMENT)
+
+  private fun preparePhoto(photoBytes: ByteArray?): ByteArray? =
+      photoBytes
+          ?.takeIf { it.isNotEmpty() }
+          ?.let {
+            runCatching {
+              ImagePreparer(maxSide = SHOWCASE_PHOTO_MAX_SIDE, jpegQuality = 80).prepare(it).bytes
+            }
+                .getOrNull()
+                ?.takeIf { bytes -> bytes.size <= SHOWCASE_PHOTO_MAX_BYTES }
+          }
 
   private fun Any?.asStringList(): List<String> =
       (this as? List<*>)?.filterIsInstance<String>().orEmpty()
@@ -103,5 +130,8 @@ class FirestoreShowcaseRepository(
     const val METADATA_LOCATION_FIELD = "location"
     const val METADATA_PHOTO_REFERENCE_FIELD = "photoReference"
     const val METADATA_PHOTO_FIELD = "photo"
+    const val METADATA_WIKIDATA_ID_FIELD = "wikidataId"
+    const val SHOWCASE_PHOTO_MAX_SIDE = 512
+    const val SHOWCASE_PHOTO_MAX_BYTES = 200 * 1024
   }
 }

@@ -903,6 +903,15 @@ internal fun RoamApp(
               },
               onWishlistClick = { item -> friendProfileViewModel.toggleWishlist(item.id) },
               onBackClick = { navController.popBackStack() },
+              isLoading = friendProfileState.isLoading,
+              errorMessage =
+                  friendProfileState.error?.let { stringResource(R.string.friend_profile_error) },
+              wishlistErrorMessage =
+                  friendProfileState.wishlistError?.let {
+                    stringResource(R.string.friend_profile_wishlist_error)
+                  },
+              pendingWishlistEntryIds = friendProfileState.pendingWishlistEntryIds,
+              onRetry = friendProfileViewModel::load,
               modifier =
                   Modifier.padding(
                       top = innerPadding.calculateTopPadding(),

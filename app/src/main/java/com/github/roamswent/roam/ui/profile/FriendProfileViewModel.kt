@@ -11,9 +11,11 @@ import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** State used by the friend profile route. */
@@ -21,6 +23,8 @@ data class FriendProfileUiState(
     val isLoading: Boolean = false,
     val profile: FriendProfileData? = null,
     val error: Exception? = null,
+    val wishlistError: Exception? = null,
+    val pendingWishlistEntryIds: Set<String> = emptySet(),
 )
 
 /** Loads and maps the friend profile backend data for the friend profile screen. */
@@ -31,6 +35,7 @@ class FriendProfileViewModel(
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(FriendProfileUiState(isLoading = true))
   val uiState: StateFlow<FriendProfileUiState> = _uiState.asStateFlow()
+  private var loadJob: Job? = null
 
   init {
     load()
@@ -38,19 +43,32 @@ class FriendProfileViewModel(
 
   /** Reloads the friend's profile and accessible showcase. */
   fun load() {
-    viewModelScope.launch {
+    loadJob?.cancel()
+    loadJob = viewModelScope.launch {
       _uiState.value = _uiState.value.copy(isLoading = true, error = null)
       try {
-        val profile = repository.getFriendProfile(friendUid)
+        val profile = checkNotNull(repository.getFriendProfile(friendUid)) { "Profile not found" }
+        var wishlistError: Exception? = null
         val showcase =
-            profile?.showcase?.map { entry ->
-              entry.copy(
-                  isWishlisted =
-                      wishlistRepository?.isWishlisted(entry.wishlistKey) ?: entry.isWishlisted
-              )
+            profile.showcase.map { entry ->
+              if (wishlistRepository == null) {
+                entry
+              } else {
+                try {
+                  entry.copy(isWishlisted = wishlistRepository.isWishlisted(entry.wishlistKey))
+                } catch (exception: CancellationException) {
+                  throw exception
+                } catch (exception: Exception) {
+                  wishlistError = wishlistError ?: exception
+                  entry
+                }
+              }
             }
         _uiState.value =
-            FriendProfileUiState(profile = profile?.copy(showcase = showcase.orEmpty()))
+            FriendProfileUiState(
+                profile = profile.copy(showcase = showcase),
+                wishlistError = wishlistError,
+            )
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -61,9 +79,18 @@ class FriendProfileViewModel(
 
   /** Adds or removes a showcase monument from the signed-in user's wishlist. */
   fun toggleWishlist(entryId: String) {
-    val current = _uiState.value.profile ?: return
+    val state = _uiState.value
+    val current = state.profile ?: return
     val entry = current.showcase.firstOrNull { it.id == entryId } ?: return
     val repository = wishlistRepository ?: return
+    val matchingIds = current.showcase.filter { it.wishlistKey == entry.wishlistKey }.map { it.id }
+    if (matchingIds.any { it in state.pendingWishlistEntryIds }) return
+    _uiState.update {
+      it.copy(
+          wishlistError = null,
+          pendingWishlistEntryIds = it.pendingWishlistEntryIds + matchingIds,
+      )
+    }
     viewModelScope.launch {
       try {
         if (entry.isWishlisted) {
@@ -79,22 +106,27 @@ class FriendProfileViewModel(
               )
           )
         }
-        _uiState.value =
-            _uiState.value.copy(
-                profile =
-                    current.copy(
-                        showcase =
-                            current.showcase.map {
-                              if (it.id == entryId) it.copy(isWishlisted = !entry.isWishlisted)
-                              else it
-                            }
-                    ),
-                error = null,
-            )
+        _uiState.update { latest ->
+          latest.copy(
+              profile =
+                  latest.profile?.copy(
+                      showcase =
+                          latest.profile.showcase.map {
+                            if (it.wishlistKey == entry.wishlistKey)
+                                it.copy(isWishlisted = !entry.isWishlisted)
+                            else it
+                          }
+                  ),
+          )
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.value = _uiState.value.copy(error = exception)
+        _uiState.update { it.copy(wishlistError = exception) }
+      } finally {
+        _uiState.update {
+          it.copy(pendingWishlistEntryIds = it.pendingWishlistEntryIds - matchingIds.toSet())
+        }
       }
     }
   }

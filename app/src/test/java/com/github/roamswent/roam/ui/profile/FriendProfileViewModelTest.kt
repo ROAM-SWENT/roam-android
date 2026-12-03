@@ -11,9 +11,11 @@ import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -63,6 +65,45 @@ class FriendProfileViewModelTest {
 
     assertTrue(viewModel.uiState.value.error is IllegalStateException)
     assertTrue(!viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun missingProfilePublishesErrorInsteadOfEmptyProfile() = runTest {
+    val viewModel = FriendProfileViewModel("friend-1", FakeRepository())
+
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.error is IllegalStateException)
+    assertEquals(null, viewModel.uiState.value.profile)
+  }
+
+  @Test
+  fun reloadCancelsInitialInFlightLoad() = runTest {
+    val started = CompletableDeferred<Unit>()
+    val cancelled = CompletableDeferred<Unit>()
+    val repository = mockk<FriendProfileRepository>()
+    var calls = 0
+    val data = FriendProfileData(PublicProfile("friend-1", "Alice"))
+    coEvery { repository.getFriendProfile("friend-1") } coAnswers
+        {
+          if (calls++ == 0) {
+            started.complete(Unit)
+            try {
+              CompletableDeferred<Unit>().await()
+            } finally {
+              cancelled.complete(Unit)
+            }
+          }
+          data
+        }
+    val viewModel = FriendProfileViewModel("friend-1", repository)
+    started.await()
+
+    viewModel.load()
+    advanceUntilIdle()
+
+    assertTrue(cancelled.isCompleted)
+    assertEquals(data, viewModel.uiState.value.profile)
   }
 
   @Test
@@ -193,7 +234,7 @@ class FriendProfileViewModelTest {
     viewModel.toggleWishlist(entry.id)
     advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.error is IllegalStateException)
+    assertTrue(viewModel.uiState.value.wishlistError is IllegalStateException)
     assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
   }
 
@@ -271,6 +312,129 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     assertEquals(entry, viewModel.uiState.value.profile!!.showcase.single())
+  }
+
+  @Test
+  fun toggleWishlistIgnoresDuplicateClicksWhileWriteIsPending() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val writeStarted = CompletableDeferred<Unit>()
+    val releaseWrite = CompletableDeferred<Unit>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } returns false
+    coEvery { wishlist.addToWishlist(any()) } coAnswers
+        {
+          writeStarted.complete(Unit)
+          releaseWrite.await()
+          firstArg()
+        }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
+    writeStarted.await()
+    viewModel.toggleWishlist(entry.id)
+    releaseWrite.complete(Unit)
+    advanceUntilIdle()
+
+    coVerify(exactly = 1) { wishlist.addToWishlist(any()) }
+    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+  }
+
+  @Test
+  fun concurrentTogglesPreserveBothResultsAndDoNotEraseFailures() = runTest {
+    val entries =
+        listOf(
+            FriendShowcaseEntry("first", "First", "", wishlistKey = "ref_friend-1~first"),
+            FriendShowcaseEntry("second", "Second", "", wishlistKey = "ref_friend-1~second"),
+        )
+    val releases = entries.associate { it.id to CompletableDeferred<Unit>() }
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } returns false
+    coEvery { wishlist.addToWishlist(any()) } coAnswers
+        {
+          val item = firstArg<WishlistItem>()
+          releases.getValue(item.sourceGuideId).await()
+          item
+        }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
+            wishlist,
+        )
+    advanceUntilIdle()
+    viewModel.toggleWishlist("first")
+    viewModel.toggleWishlist("second")
+    releases.getValue("first").complete(Unit)
+    advanceUntilIdle()
+    releases.getValue("second").complete(Unit)
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
+
+    val failure = IllegalStateException("failed")
+    val laterSuccess = CompletableDeferred<Unit>()
+    coEvery { wishlist.removeFromWishlist(entries[0].wishlistKey) } throws failure
+    coEvery { wishlist.removeFromWishlist(entries[1].wishlistKey) } coAnswers
+        {
+          laterSuccess.await()
+        }
+    viewModel.toggleWishlist("first")
+    viewModel.toggleWishlist("second")
+    advanceUntilIdle()
+    assertEquals(failure, viewModel.uiState.value.wishlistError)
+    laterSuccess.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(failure, viewModel.uiState.value.wishlistError)
+    assertEquals(
+        listOf(true, false),
+        viewModel.uiState.value.profile!!.showcase.map { it.isWishlisted },
+    )
+  }
+
+  @Test
+  fun entriesWithSameWishlistKeySharePendingAndMembershipState() = runTest {
+    val entries =
+        listOf(
+            FriendShowcaseEntry("first", "First", "", wishlistKey = "Q243"),
+            FriendShowcaseEntry("second", "Second", "", wishlistKey = "Q243"),
+        )
+    val started = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } returns false
+    coEvery { wishlist.addToWishlist(any()) } coAnswers
+        {
+          started.complete(Unit)
+          release.await()
+          firstArg()
+        }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
+            wishlist,
+        )
+    advanceUntilIdle()
+    viewModel.toggleWishlist("first")
+    started.await()
+    assertEquals(setOf("first", "second"), viewModel.uiState.value.pendingWishlistEntryIds)
+    viewModel.toggleWishlist("second")
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    coVerify(exactly = 1) { wishlist.addToWishlist(any()) }
+    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
   }
 
   private class FakeRepository(

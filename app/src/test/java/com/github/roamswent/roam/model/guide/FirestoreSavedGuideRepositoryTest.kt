@@ -157,7 +157,7 @@ class FirestoreSavedGuideRepositoryTest {
   }
 
   @Test
-  fun removeGuideHandlesNonListShowcaseFields() = runTest {
+  fun removeGuideSkipsUpdateWhenFilteredShowcaseDataIsUnchanged() = runTest {
     val document = mockk<DocumentReference>()
     val profilesCollection = mockk<CollectionReference>()
     val profileDocument = mockk<DocumentReference>()
@@ -183,11 +183,7 @@ class FirestoreSavedGuideRepositoryTest {
 
     repository.removeGuide("guide-id")
 
-    verify { transaction.update(selectionDocument, capture(updateSlot)) }
-    assertEquals(
-        mapOf("showcase" to emptyList<String>(), "showcaseMetadata" to emptyList()),
-        updateSlot.captured,
-    )
+    verify(exactly = 0) { transaction.update(any(), any<Map<String, Any>>()) }
   }
 
   @Test
