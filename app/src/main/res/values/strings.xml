@@ -409,4 +409,14 @@
     <string name="home_recent_scans_title">Recently scanned</string>
     <string name="home_recent_scans_empty">No monuments yet. Scan one to see it here.</string>
     <string name="home_recent_scans_error">Couldn’t load your recent monuments.</string>
+    <string name="profile_stats_title">Your stats</string>
+    <string name="profile_stats_monuments_scanned">Monuments scanned</string>
+    <string name="profile_stats_cities_visited">Cities visited</string>
+    <string name="profile_stats_wishlist_format">To visit · %1$d visited</string>
+    <string name="profile_stats_friends">Friends</string>
+    <string name="profile_stats_followers">Followers</string>
+    <string name="profile_stats_following">Following</string>
+    <string name="profile_overview_error_message">Could not load your profile overview.</string>
+    <string name="profile_overview_retry">Retry</string>
+    <string name="profile_overview_offline_notice">You are offline. Some stats may be out of date.</string>
 </resources>

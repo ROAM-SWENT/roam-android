@@ -5,6 +5,7 @@
  * Co-authored-by: Codex <codex@openai.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
  * Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam
@@ -682,6 +683,7 @@ internal fun RoamApp(
               notificationInstallationRepository = notificationInstallationRepository,
               themeMode = themeMode,
               onThemeModeSelected = onThemeModeSelected,
+              isOnline = isOnline,
               onManagePermissionsClick = { permissionController.openAppSettings() },
               onSignedOut = {
                 NotificationCleanup.cancelAccountNotifications(context)

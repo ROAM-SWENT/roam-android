@@ -78,15 +78,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
+import com.github.roamswent.roam.model.follow.FirestoreFollowRepository
+import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
+import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestCategories
+import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -96,6 +104,9 @@ import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
+import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.profile.ProfileTabSelector
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
@@ -139,6 +150,8 @@ fun SettingsScreen(
     themeMode: ThemeMode = ThemeMode.AUTO,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     initialTab: ProfileTab = ProfileTab.Overview,
+    profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    isOnline: Boolean = true,
 ) {
 
   val context = LocalContext.current
@@ -158,7 +171,32 @@ fun SettingsScreen(
                         ?: FirestoreNotificationInstallationRepository(),
             )
           }
+  val resolvedOverviewViewModel =
+      profileOverviewViewModel
+          ?: viewModel {
+            val savedGuideRepository = FirestoreSavedGuideRepository()
+            val friendRepository = FirestoreFriendRepository()
+            ProfileOverviewViewModel(
+                achievementEvaluator =
+                    DefaultAchievementEvaluatorProvider(
+                            savedGuideRepository = savedGuideRepository,
+                            friendRepository = friendRepository,
+                            cityResolver =
+                                LocationNameCityResolver(
+                                    AndroidLocationNameResolver(context.applicationContext)
+                                ),
+                        )
+                        .asLazyEvaluator(),
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = friendRepository,
+                wishlistRepository = FirestoreWishlistRepository(),
+                followRepository = FirestoreFollowRepository(),
+                publicProfileRepository =
+                    publicProfileRepository ?: FirestorePublicProfileRepository(),
+            )
+          }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
+  val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
@@ -268,6 +306,9 @@ fun SettingsScreen(
         onAddInterest = resolvedSettingsViewModel::addInterest,
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
         initialTab = initialTab,
+        isOnline = isOnline,
+        overviewUiState = overviewUiState,
+        onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
     )
   }
 }
@@ -290,9 +331,18 @@ private fun SettingsContent(
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialTab: ProfileTab,
+    isOnline: Boolean,
+    overviewUiState: ProfileOverviewUiState,
+    onRefreshOverview: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+
+  LaunchedEffect(selectedTab, isOnline) {
+    if (selectedTab == ProfileTab.Overview) {
+      onRefreshOverview()
+    }
+  }
 
   Box(
       modifier =
@@ -329,7 +379,13 @@ private fun SettingsContent(
                         email = profile.email,
                         provider = profile.provider,
                         avatarBytes = profile.avatarBytes,
-                    )
+                    ),
+                statsSection = {
+                  ProfileOverviewStatsSection(
+                      uiState = overviewUiState,
+                      onRetry = onRefreshOverview,
+                  )
+                },
             )
         ProfileTab.Settings ->
             Column(
