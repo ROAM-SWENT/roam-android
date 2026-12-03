@@ -49,8 +49,7 @@ service cloud.firestore {
           'verifiedMonumentCount',
           'avatar',
           'isPublic',
-          'allowFriendRequests',
-          'showcase'
+          'allowFriendRequests'
         ])
         && request.resource.data.uid == uid
         && validUsername(request.resource.data.username)
@@ -61,8 +60,6 @@ service cloud.firestore {
         && (!('isPublic' in request.resource.data) || request.resource.data.isPublic is bool)
         && (!('allowFriendRequests' in request.resource.data)
           || request.resource.data.allowFriendRequests is bool)
-        && (!('showcase' in request.resource.data)
-          || validShowcase(request.resource.data.showcase))
         && existsAfter(
           /databases/$(database)/documents/usernameClaims/$(request.resource.data.usernameLower)
         )
@@ -207,6 +204,22 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/follows/$(ownerUid + '~' + viewerUid));
     }
 
+    function canReadProfileShowcase(ownerUid) {
+      return request.auth != null
+        && validFriendUid(ownerUid)
+        && (
+          request.auth.uid == ownerUid
+          || (
+            !isBlockedBy(ownerUid, request.auth.uid)
+            && !isBlockedBy(request.auth.uid, ownerUid)
+            && (
+              isAcceptedBidirectionalFriend(ownerUid, request.auth.uid)
+              || isUnidirectionalFollower(ownerUid, request.auth.uid)
+            )
+          )
+        );
+    }
+
     // A guide without a shareAudience field is private, like NONE.
     function canReadSharedGuide(ownerUid) {
       return request.auth != null
@@ -283,6 +296,20 @@ service cloud.firestore {
           || (isVerifiedMonumentCountIncrement() && pointerNamesNewVerifiedMonumentAfter(uid))
         );
       allow delete: if false;
+    }
+
+    match /publicProfiles/{uid}/showcase/{showcaseId} {
+      allow get: if showcaseId == 'selection' && canReadProfileShowcase(uid);
+      allow list: if false;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && showcaseId == 'selection'
+        && request.resource.data.keys().hasAll(['showcase'])
+        && request.resource.data.keys().hasOnly(['showcase'])
+        && validShowcase(request.resource.data.showcase);
+      allow delete: if request.auth != null
+        && request.auth.uid == uid
+        && showcaseId == 'selection';
     }
 
     match /usernameClaims/{usernameLower} {

@@ -64,12 +64,16 @@ class FirestoreShowcaseRepository(
       firestore
           .collection(PUBLIC_PROFILES_COLLECTION)
           .document(checkNotNull(auth.currentUser?.uid) { "A signed-in user is required." })
+          .collection(SHOWCASE_COLLECTION)
+          .document(SHOWCASE_DOCUMENT)
 
   private fun Any?.asStringList(): List<String> =
       (this as? List<*>)?.filterIsInstance<String>().orEmpty()
 
   private companion object {
     const val PUBLIC_PROFILES_COLLECTION = "publicProfiles"
+    const val SHOWCASE_COLLECTION = "showcase"
+    const val SHOWCASE_DOCUMENT = "selection"
     const val SHOWCASE_FIELD = "showcase"
   }
 }

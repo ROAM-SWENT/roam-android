@@ -228,8 +228,12 @@ class FirestoreShowcaseRepositoryTest {
   ): FirestoreShowcaseRepository {
     val firestore = mockk<FirebaseFirestore>()
     val collection = mockk<CollectionReference>()
+    val profileDocument = mockk<DocumentReference>()
+    val showcaseCollection = mockk<CollectionReference>()
     every { firestore.collection("publicProfiles") } returns collection
-    every { collection.document("user-1") } returns document
+    every { collection.document("user-1") } returns profileDocument
+    every { profileDocument.collection("showcase") } returns showcaseCollection
+    every { showcaseCollection.document("selection") } returns document
     return FirestoreShowcaseRepository(
         savedGuideRepository = FakeSavedGuideRepository(guides),
         locationNameResolver = resolver,

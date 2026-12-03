@@ -87,6 +87,15 @@ function savedGuideWrite(uid, guideId, data = { monumentName: "Test guide" }) {
   };
 }
 
+function showcaseWrite(uid, showcase) {
+  return {
+    update: {
+      name: documentName(`publicProfiles/${uid}/showcase/selection`),
+      fields: fields({ showcase }),
+    },
+  };
+}
+
 async function createUser() {
   const response = await fetch(authSignUpUrl, {
     method: "POST",
@@ -210,28 +219,26 @@ await expectAllowed(
 );
 
 await expectAllowed(
-  "profile accepts a valid showcase",
+  "owner can create a valid protected showcase",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three"])]),
+);
+await expectDenied(
+  "showcase rejects non-string entries",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", 42])]),
+);
+await expectDenied(
+  "showcase rejects oversized entries",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["x".repeat(129)])]),
+);
+await expectDenied(
+  "showcase rejects more than three entries",
   await commit(owner.token, [
-    profileWrite(owner.uid, "Roamer", { showcase: ["guide-one", "guide-two", "guide-three"] }),
+    showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three", "guide-four"]),
   ]),
 );
 await expectDenied(
-  "profile rejects non-string showcase entries",
-  await commit(owner.token, [profileWrite(owner.uid, "Roamer", { showcase: ["guide-one", 42] })]),
-);
-await expectDenied(
-  "profile rejects oversized showcase entries",
-  await commit(owner.token, [
-    profileWrite(owner.uid, "Roamer", { showcase: ["x".repeat(129)] }),
-  ]),
-);
-await expectDenied(
-  "profile rejects more than three showcase entries",
-  await commit(owner.token, [
-    profileWrite(owner.uid, "Roamer", {
-      showcase: ["guide-one", "guide-two", "guide-three", "guide-four"],
-    }),
-  ]),
+  "non-friend cannot read a private showcase",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, stranger.token),
 );
 
 await expectAllowed(
@@ -389,6 +396,11 @@ await expectDenied(
 await expectAllowed(
   "recipient can accept a pending request",
   await commit(otherUser.token, [friendshipWrite(owner.uid, otherUser.uid, "ACCEPTED")]),
+);
+
+await expectAllowed(
+  "accepted friend can read a private showcase",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, otherUser.token),
 );
 
 await expectFriendshipQuery(
