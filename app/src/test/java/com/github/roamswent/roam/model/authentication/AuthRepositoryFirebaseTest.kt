@@ -808,6 +808,35 @@ class AuthRepositoryFirebaseTest {
     assertTrue(repository.changePassword("oldPassword", "newPassword").isFailure)
   }
 
+  @Test
+  fun changePassword_failsWhenNoUserIsSignedIn() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val result = repository.changePassword("current-password", "new-password")
+
+    assertFalse(result.isSuccess)
+    assertEquals(
+        "Password change failed: No user is signed in",
+        result.exceptionOrNull()?.message,
+    )
+  }
+
+  @Test
+  fun changePassword_failsWhenUserEmailIsUnavailable() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.email).thenReturn(null)
+
+    val result = repository.changePassword("current-password", "new-password")
+
+    assertFalse(result.isSuccess)
+    assertEquals(
+        "Password change failed: User email is unavailable",
+        result.exceptionOrNull()?.message,
+    )
+    verify(user, never()).reauthenticate(any())
+    verify(user, never()).updatePassword(any())
+  }
+
   private fun mockGooglePasswordSetup(): AuthCredential {
     val provider = mock<UserInfo>()
     val token = mock<GoogleIdTokenCredential>()
