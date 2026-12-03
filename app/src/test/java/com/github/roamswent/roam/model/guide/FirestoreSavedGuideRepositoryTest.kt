@@ -157,6 +157,82 @@ class FirestoreSavedGuideRepositoryTest {
   }
 
   @Test
+  fun removeGuideHandlesNonListShowcaseFields() = runTest {
+    val document = mockk<DocumentReference>()
+    val profilesCollection = mockk<CollectionReference>()
+    val profileDocument = mockk<DocumentReference>()
+    val showcaseCollection = mockk<CollectionReference>()
+    val selectionDocument = mockk<DocumentReference>()
+    val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
+    val transaction = mockk<Transaction>(relaxed = true)
+    val updateSlot = io.mockk.slot<Map<String, Any>>()
+    every { savedGuidesCollection.document("guide-id") } returns document
+    every { firestore.collection("publicProfiles") } returns profilesCollection
+    every { profilesCollection.document("user-id") } returns profileDocument
+    every { profileDocument.collection("showcase") } returns showcaseCollection
+    every { showcaseCollection.document("selection") } returns selectionDocument
+    every { transaction.get(selectionDocument) } returns selectionSnapshot
+    every { selectionSnapshot.exists() } returns true
+    every { selectionSnapshot.get("showcase") } returns "not a list"
+    every { selectionSnapshot.get("showcaseMetadata") } returns "not a list"
+    every { firestore.runTransaction<Unit>(any()) } answers
+        {
+          val function = firstArg<Transaction.Function<Unit>>()
+          Tasks.forResult(function.apply(transaction))
+        }
+
+    repository.removeGuide("guide-id")
+
+    verify { transaction.update(selectionDocument, capture(updateSlot)) }
+    assertEquals(
+        mapOf("showcase" to emptyList<String>(), "showcaseMetadata" to emptyList()),
+        updateSlot.captured,
+    )
+  }
+
+  @Test
+  fun removeGuideFiltersNonStringIdsAndNonMapMetadata() = runTest {
+    val document = mockk<DocumentReference>()
+    val profilesCollection = mockk<CollectionReference>()
+    val profileDocument = mockk<DocumentReference>()
+    val showcaseCollection = mockk<CollectionReference>()
+    val selectionDocument = mockk<DocumentReference>()
+    val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
+    val transaction = mockk<Transaction>(relaxed = true)
+    val updateSlot = io.mockk.slot<Map<String, Any>>()
+    every { savedGuidesCollection.document("guide-id") } returns document
+    every { firestore.collection("publicProfiles") } returns profilesCollection
+    every { profilesCollection.document("user-id") } returns profileDocument
+    every { profileDocument.collection("showcase") } returns showcaseCollection
+    every { showcaseCollection.document("selection") } returns selectionDocument
+    every { transaction.get(selectionDocument) } returns selectionSnapshot
+    every { selectionSnapshot.exists() } returns true
+    every { selectionSnapshot.get("showcase") } returns listOf(42, "guide-id", "keep-id")
+    every { selectionSnapshot.get("showcaseMetadata") } returns
+        listOf(
+            "not a map",
+            mapOf("id" to "guide-id"),
+            mapOf("id" to "keep-id", "title" to "Colosseum"),
+        )
+    every { firestore.runTransaction<Unit>(any()) } answers
+        {
+          val function = firstArg<Transaction.Function<Unit>>()
+          Tasks.forResult(function.apply(transaction))
+        }
+
+    repository.removeGuide("guide-id")
+
+    verify { transaction.update(selectionDocument, capture(updateSlot)) }
+    assertEquals(
+        mapOf(
+            "showcase" to listOf("keep-id"),
+            "showcaseMetadata" to listOf(mapOf("id" to "keep-id", "title" to "Colosseum")),
+        ),
+        updateSlot.captured,
+    )
+  }
+
+  @Test
   fun setFavoriteUpdatesOnlyTheFavoriteFlag() = runTest {
     val document = mockk<DocumentReference>()
     every { savedGuidesCollection.document("guide-id") } returns document

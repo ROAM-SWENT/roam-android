@@ -9,7 +9,10 @@ import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.wishlist.WishlistItem
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
+import io.mockk.coVerify
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -218,6 +221,56 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
     assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
     assertEquals(null, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun toggleWishlistDoesNothingWhenProfileIsMissing() = runTest {
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    val viewModel = FriendProfileViewModel("friend-1", FakeRepository(), wishlist)
+
+    advanceUntilIdle()
+    viewModel.toggleWishlist("missing")
+    advanceUntilIdle()
+
+    coVerify(exactly = 0) { wishlist.addToWishlist(any()) }
+    coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
+  }
+
+  @Test
+  fun toggleWishlistDoesNothingForAnUnknownEntry() = runTest {
+    val knownEntry = FriendShowcaseEntry("known", "Tower", "")
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(
+                FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(knownEntry))
+            ),
+            wishlist,
+        )
+
+    advanceUntilIdle()
+    viewModel.toggleWishlist("missing")
+    advanceUntilIdle()
+
+    coVerify(exactly = 0) { wishlist.addToWishlist(any()) }
+    coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
+  }
+
+  @Test
+  fun toggleWishlistDoesNothingWithoutWishlistRepository() = runTest {
+    val entry = FriendShowcaseEntry("guide-1", "Tower", "")
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+        )
+
+    advanceUntilIdle()
+    viewModel.toggleWishlist(entry.id)
+    advanceUntilIdle()
+
+    assertEquals(entry, viewModel.uiState.value.profile!!.showcase.single())
   }
 
   private class FakeRepository(
