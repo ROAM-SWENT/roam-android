@@ -154,6 +154,7 @@ fun SettingsScreen(
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     initialTab: ProfileTab = ProfileTab.Overview,
     profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    isOnline: Boolean = true,
     onSeeAllAchievementsClick: () -> Unit = {},
 ) {
 
@@ -309,8 +310,9 @@ fun SettingsScreen(
         onAddInterest = resolvedSettingsViewModel::addInterest,
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
         initialTab = initialTab,
+        isOnline = isOnline,
         overviewUiState = overviewUiState,
-        onRefreshOverview = resolvedOverviewViewModel::refresh,
+        onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
     )
   }
@@ -334,6 +336,7 @@ private fun SettingsContent(
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialTab: ProfileTab,
+    isOnline: Boolean,
     overviewUiState: ProfileOverviewUiState,
     onRefreshOverview: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
@@ -342,7 +345,7 @@ private fun SettingsContent(
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
 
-  LaunchedEffect(selectedTab) {
+  LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
       onRefreshOverview()
     }

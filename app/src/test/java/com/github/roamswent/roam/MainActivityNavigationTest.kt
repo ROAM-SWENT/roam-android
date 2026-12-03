@@ -2312,6 +2312,51 @@ class MainActivityNavigationTest {
   }
 
   @Test
+  fun friendCardOpensProfileAndTransfersAvatarState() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        publicProfileRepositoryOverride =
+            TestPublicProfileRepository(
+                profiles =
+                    mapOf(
+                        "friend-uid" to
+                            PublicProfile(
+                                uid = "friend-uid",
+                                username = "Alice",
+                                avatarBytes = byteArrayOf(1, 2, 3),
+                            )
+                    )
+            ),
+        friendRepository = friendRepository,
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithTag(C.Tag.friends_friend_row).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).performClick()
+
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).assertTextEquals("Alice's profile")
+    composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
+    assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
+
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+    assertEquals(Routes.Friends, navController[0]?.currentDestination?.route)
+  }
+
+  @Test
   fun wishlistCardOpensSharedGuideAndReturnsToCollection() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val shared =

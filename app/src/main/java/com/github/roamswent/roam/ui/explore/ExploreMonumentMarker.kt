@@ -466,7 +466,8 @@ private fun monumentPinPath(centerX: Float, height: Float, scale: Float): Path =
       close()
     }
 
-private fun drawPainter(
+/** Draws a tinted Compose painter centered at [center] on the marker's bitmap canvas. */
+internal fun drawPainter(
     canvas: Canvas,
     painter: Painter,
     density: Density,

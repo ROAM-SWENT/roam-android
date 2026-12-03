@@ -1,0 +1,165 @@
+// Co-authored-by: Codex <codex@openai.com>
+package com.github.roamswent.roam.ui.explore
+
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.nearby.NearbyLandmark
+import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.theme.cardContainer
+import com.github.roamswent.roam.ui.theme.nearbyMarkerAccent
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import kotlin.math.roundToInt
+
+/** A single density-scaled bitmap shared by all Nearby markers on the map. */
+@Composable
+internal fun rememberNearbyMarkerIcon(): BitmapDescriptor {
+  val density = LocalDensity.current
+  val pin = rememberVectorPainter(Icons.Outlined.LocationOn)
+  val fill = MaterialTheme.colorScheme.surface.toArgb()
+  val accent = MaterialTheme.nearbyMarkerAccent.toArgb()
+  val shadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f).toArgb()
+  return remember(density, pin, fill, accent, shadow) {
+    val scale = density.density
+    val bitmapSize = (40 * scale).roundToInt()
+    val bitmap = createBitmap(bitmapSize, bitmapSize)
+    val canvas = Canvas(bitmap)
+    val center = bitmapSize / 2f
+    val radius = 15 * scale
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
+    paint.setShadowLayer(2 * scale, 0f, scale, shadow)
+    canvas.drawCircle(center, center, radius, paint)
+    paint.clearShadowLayer()
+    paint.apply {
+      color = accent
+      style = Paint.Style.STROKE
+      strokeWidth = scale
+      pathEffect = DashPathEffect(floatArrayOf(2.5f * scale, 2.2f * scale), 0f)
+    }
+    canvas.drawCircle(center, center, radius - paint.strokeWidth / 2, paint)
+    drawPainter(canvas, pin, density, Offset(center, center), 20 * scale, accent)
+    BitmapDescriptorFactory.fromBitmap(bitmap)
+  }
+}
+
+/** Shows the selected landmark's name, optional description, and distance from the latest fix. */
+@Composable
+internal fun ExploreNearbyPreview(
+    landmark: NearbyLandmark,
+    location: Coordinates?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  ExplorePreviewSurface(modifier.testTag(C.Tag.explore_nearby_preview), isExpanded = false) {
+    Row(Modifier.padding(EXPLORE_PREVIEW_PADDING)) {
+      Column(Modifier.weight(1f)) {
+        Text(
+            landmark.name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        landmark.description
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+              Text(
+                  it,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+        if (location != null) {
+          val distance = location.distanceTo(landmark.coordinates)
+          Text(
+              if (distance < 1000) {
+                stringResource(R.string.explore_nearby_distance_metres, distance.roundToInt())
+              } else {
+                stringResource(R.string.explore_nearby_distance_kilometres, distance / 1000)
+              },
+              modifier = Modifier.padding(top = 4.dp),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      IconButton(onClick = onDismiss, modifier = Modifier.testTag(C.Tag.explore_nearby_close)) {
+        Icon(Icons.Default.Close, stringResource(R.string.explore_close_monument_description))
+      }
+    }
+  }
+}
+
+/** Displays Nearby search feedback and offers a retry for failed searches while online. */
+@Composable
+internal fun ExploreNearbyStatus(
+    state: NearbyLandmarksState,
+    isOnline: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val message =
+      when (state) {
+        NearbyLandmarksState.Idle -> return
+        NearbyLandmarksState.Loading ->
+            if (isOnline) R.string.explore_nearby_loading else R.string.explore_nearby_offline
+        is NearbyLandmarksState.Loaded ->
+            if (state.landmarks.isEmpty()) R.string.explore_nearby_empty else return
+        is NearbyLandmarksState.Failed ->
+            when {
+              !isOnline -> R.string.explore_nearby_offline
+              state.reason == NearbyLandmarksFailure.NETWORK ->
+                  R.string.explore_nearby_network_error
+              else -> R.string.explore_nearby_service_error
+            }
+      }
+  Surface(
+      modifier = modifier.padding(horizontal = EXPLORE_PREVIEW_PADDING, vertical = 8.dp),
+      shape = RoundedCornerShape(16.dp),
+      color = MaterialTheme.cardContainer,
+      shadowElevation = 2.dp,
+  ) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          stringResource(message),
+          modifier = Modifier.weight(1f, fill = false).padding(vertical = 8.dp),
+          style = MaterialTheme.typography.bodySmall,
+      )
+      if (isOnline && state is NearbyLandmarksState.Failed) {
+        TextButton(onClick = onRetry, modifier = Modifier.testTag(C.Tag.explore_nearby_retry)) {
+          Text(stringResource(R.string.explore_retry))
+        }
+      }
+    }
+  }
+}

@@ -1,11 +1,17 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.model.location
 
 import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.location.Location
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationToken
 import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.OnSuccessListener
@@ -14,8 +20,13 @@ import io.mockk.CapturingSlot
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +84,158 @@ class AndroidLocationProviderTest {
 
     assertNull(provider.currentCoordinates())
     assertTrue(tokenSlot.captured.isCancellationRequested)
+  }
+
+  @Test
+  fun locationUpdatesEmitNullAndCompleteWithoutPermission() = runTest {
+    val fusedClient: FusedLocationProviderClient = mockk()
+    val provider = AndroidLocationProvider(context, fusedClient)
+
+    assertEquals(listOf<Coordinates?>(null), provider.locationUpdates().toList())
+    verify(exactly = 0) {
+      fusedClient.requestLocationUpdates(any(), any<LocationCallback>(), any())
+    }
+  }
+
+  @Test
+  fun locationUpdatesEmitTheCurrentPositionThenEachUpdate() = runTest {
+    grantLocationPermission()
+    val updates = FakeUpdates(fusedClientReturning(success = fakeLocation(46.5191, 6.6323)))
+    val provider = AndroidLocationProvider(context, updates.client)
+    val received = mutableListOf<Coordinates?>()
+
+    val collection = backgroundScope.launch { provider.locationUpdates().toList(received) }
+    runCurrent()
+    updates.deliver(fakeLocation(46.5200, 6.6330))
+    updates.deliver(fakeLocation(46.5300, 6.6400))
+    runCurrent()
+
+    assertEquals(
+        listOf(
+            Coordinates(46.5191, 6.6323),
+            Coordinates(46.5200, 6.6330),
+            Coordinates(46.5300, 6.64),
+        ),
+        received,
+    )
+    collection.cancel()
+  }
+
+  @Test
+  fun locationUpdatesUseBalancedAccuracyEveryThirtySecondsOrHundredMetres() = runTest {
+    grantLocationPermission()
+    val updates = FakeUpdates(fusedClientReturning(success = fakeLocation(46.5191, 6.6323)))
+    val provider = AndroidLocationProvider(context, updates.client)
+
+    val collection = backgroundScope.launch { provider.locationUpdates().collect {} }
+    runCurrent()
+
+    val request = updates.request.captured
+    assertEquals(Priority.PRIORITY_BALANCED_POWER_ACCURACY, request.priority)
+    assertEquals(30_000L, request.intervalMillis)
+    assertEquals(100f, request.minUpdateDistanceMeters, 0f)
+    collection.cancel()
+  }
+
+  @Test
+  fun locationUpdatesStopWhenCollectionStops() = runTest {
+    grantLocationPermission()
+    val updates = FakeUpdates(fusedClientReturning(success = fakeLocation(46.5191, 6.6323)))
+    val provider = AndroidLocationProvider(context, updates.client)
+
+    val collection = backgroundScope.launch { provider.locationUpdates().collect {} }
+    runCurrent()
+    collection.cancel()
+    runCurrent()
+
+    verify { updates.client.removeLocationUpdates(updates.callback.captured) }
+  }
+
+  @Test
+  fun locationUpdatesSkipInvalidPositions() = runTest {
+    grantLocationPermission()
+    val updates = FakeUpdates(fusedClientReturning(success = fakeLocation(46.5191, 6.6323)))
+    val provider = AndroidLocationProvider(context, updates.client)
+    val received = mutableListOf<Coordinates?>()
+
+    val collection = backgroundScope.launch { provider.locationUpdates().toList(received) }
+    runCurrent()
+    updates.deliver(fakeLocation(Double.NaN, 6.6330))
+    runCurrent()
+
+    assertEquals(listOf<Coordinates?>(Coordinates(46.5191, 6.6323)), received)
+    collection.cancel()
+  }
+
+  @Test
+  fun locationUpdatesCompleteWhenUpdatesCannotBeRequested() = runTest {
+    grantLocationPermission()
+    val updates =
+        FakeUpdates(
+            fusedClientReturning(success = fakeLocation(46.5191, 6.6323)),
+            failure = Exception("unavailable"),
+        )
+    val provider = AndroidLocationProvider(context, updates.client)
+
+    assertEquals(
+        listOf<Coordinates?>(Coordinates(46.5191, 6.6323)),
+        provider.locationUpdates().toList(),
+    )
+  }
+
+  @Test
+  fun locationUpdatesCompleteWhenPermissionIsRevokedBeforeRequesting() = runTest {
+    grantLocationPermission()
+    val fusedClient = fusedClientReturning(success = null)
+    every { fusedClient.requestLocationUpdates(any(), any<LocationCallback>(), any()) } throws
+        SecurityException("revoked")
+    every { fusedClient.removeLocationUpdates(any<LocationCallback>()) } returns mockk()
+    val provider = AndroidLocationProvider(context, fusedClient)
+
+    assertEquals(listOf<Coordinates?>(null), provider.locationUpdates().toList())
+  }
+
+  @Test
+  fun locationUpdatesDoNotCloseOnASuccessfulRequest() = runTest {
+    grantLocationPermission()
+    val updates = FakeUpdates(fusedClientReturning(success = null))
+    val provider = AndroidLocationProvider(context, updates.client)
+    var completed = false
+
+    val collection = backgroundScope.launch {
+      provider.locationUpdates().collect {}
+      completed = true
+    }
+    runCurrent()
+
+    assertFalse(completed)
+    collection.cancel()
+  }
+
+  /** Stubs location updates on [client], capturing the request and the callback. */
+  private class FakeUpdates(
+      val client: FusedLocationProviderClient,
+      failure: Exception? = null,
+  ) {
+    val request = slot<LocationRequest>()
+    val callback = slot<LocationCallback>()
+
+    init {
+      val task: Task<Void> = mockk()
+      every { task.addOnFailureListener(any()) } answers
+          {
+            if (failure != null) firstArg<OnFailureListener>().onFailure(failure)
+            task
+          }
+      every {
+        client.requestLocationUpdates(capture(request), capture(callback), any<Looper>())
+      } returns task
+      every { client.removeLocationUpdates(any<LocationCallback>()) } returns mockk()
+    }
+
+    fun deliver(location: Location) {
+      callback.captured.onLocationResult(LocationResult.create(listOf(location)))
+    }
   }
 
   private fun grantLocationPermission() {

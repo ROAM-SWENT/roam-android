@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,6 +109,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
@@ -1296,24 +1296,11 @@ internal fun GuideSharingDialog(
         }
         else -> {
           val friendListState = rememberLazyListState()
-          val friendListNestedScrollConnection =
-              remember(friendListState) {
-                object : NestedScrollConnection {
-                  override fun onPreScroll(
-                      available: Offset,
-                      source: NestedScrollSource,
-                  ): Offset {
-                    return consumeFriendListPreScroll(
-                        available = available,
-                        source = source,
-                        canScrollBackward = friendListState.canScrollBackward,
-                    )
-                  }
-                }
-              }
+          val friendListNestedScrollConnection = remember { friendListNestedScrollConnection() }
           LazyColumn(
               modifier =
-                  Modifier.fillMaxWidth()
+                  Modifier.weight(1f, fill = false)
+                      .fillMaxWidth()
                       .heightIn(max = 280.dp)
                       .nestedScroll(friendListNestedScrollConnection),
               state = friendListState,
@@ -1351,7 +1338,6 @@ internal fun GuideSharingDialog(
           }
         }
       }
-      Spacer(Modifier.weight(1f, fill = false))
       Text(
           text =
               pluralStringResource(
@@ -1364,7 +1350,7 @@ internal fun GuideSharingDialog(
           modifier = Modifier.align(Alignment.End),
       )
       Row(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Button(
@@ -1402,15 +1388,24 @@ internal fun GuideSharingDialog(
   }
 }
 
-internal fun consumeFriendListPreScroll(
+internal fun consumeFriendListPostScroll(
     available: Offset,
-    source: NestedScrollSource,
-    canScrollBackward: Boolean,
-): Offset =
-    if (source == NestedScrollSource.UserInput && available.y > 0f && !canScrollBackward) {
-      Offset(x = 0f, y = available.y)
-    } else {
-      Offset.Zero
+): Offset = Offset(x = 0f, y = available.y)
+
+internal fun consumeFriendListPostFling(
+    available: Velocity,
+): Velocity = Velocity(x = 0f, y = available.y)
+
+internal fun friendListNestedScrollConnection(): NestedScrollConnection =
+    object : NestedScrollConnection {
+      override fun onPostScroll(
+          consumed: Offset,
+          available: Offset,
+          source: NestedScrollSource,
+      ): Offset = consumeFriendListPostScroll(available)
+
+      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+          consumeFriendListPostFling(available)
     }
 
 @Composable
