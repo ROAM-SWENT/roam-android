@@ -5,6 +5,7 @@ package com.github.roamswent.roam.ui.profile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -33,6 +35,9 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.accentIcon
+import com.github.roamswent.roam.ui.theme.achievementDivider
+import com.github.roamswent.roam.ui.theme.achievementUnlockedBadgeContainer
+import com.github.roamswent.roam.ui.theme.achievementUnlockedBadgeIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.secondaryText
@@ -129,7 +134,7 @@ fun AchievementsPreviewCard(
         visibleItems.forEachIndexed { index, item ->
           AchievementPreviewRow(item = item)
           if (index < visibleItems.lastIndex) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.achievementDivider)
           }
         }
       }
@@ -137,25 +142,40 @@ fun AchievementsPreviewCard(
   }
 }
 
+/**
+ * Shared achievement row displaying a circular icon badge alongside the achievement's localized
+ * title, description, and optional trailing column content.
+ *
+ * @param item Achievement progress entry providing the icon, title, and description.
+ * @param badgeContainerColor Background color of the circular icon badge.
+ * @param badgeIconTint Tint applied to the badge icon.
+ * @param modifier Modifier applied to the outer row container.
+ * @param extraContent Optional additional content rendered below the description inside the text
+ *   column.
+ */
 @Composable
-private fun AchievementPreviewRow(item: AchievementProgress) {
+internal fun AchievementSummaryRow(
+    item: AchievementProgress,
+    badgeContainerColor: Color,
+    badgeIconTint: Color,
+    modifier: Modifier = Modifier,
+    extraContent: @Composable ColumnScope.() -> Unit = {},
+) {
   Row(
-      modifier =
-          Modifier.fillMaxWidth()
-              .testTag(C.Tag.profile_achievement_preview_item_prefix + item.definition.id),
+      modifier = modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.guideCalloutContainer,
+        color = badgeContainerColor,
         modifier = Modifier.size(44.dp),
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
             imageVector = achievementIconFor(item.definition.id),
             contentDescription = null,
-            tint = MaterialTheme.accentIcon,
+            tint = badgeIconTint,
             modifier = Modifier.size(22.dp),
         )
       }
@@ -175,16 +195,28 @@ private fun AchievementPreviewRow(item: AchievementProgress) {
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.secondaryText,
       )
-      item.unlockedAtMillis?.let { millis ->
-        val locale = LocalLocale.current.platformLocale
-        val formattedDate =
-            DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
-        Text(
-            text = formattedDate,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.secondaryText,
-        )
-      }
+      extraContent()
+    }
+  }
+}
+
+@Composable
+private fun AchievementPreviewRow(item: AchievementProgress) {
+  AchievementSummaryRow(
+      item = item,
+      badgeContainerColor = MaterialTheme.achievementUnlockedBadgeContainer,
+      badgeIconTint = MaterialTheme.achievementUnlockedBadgeIcon,
+      modifier =
+          Modifier.testTag(C.Tag.profile_achievement_preview_item_prefix + item.definition.id),
+  ) {
+    item.unlockedAtMillis?.let { millis ->
+      val locale = LocalLocale.current.platformLocale
+      val formattedDate = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
+      Text(
+          text = formattedDate,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.secondaryText,
+      )
     }
   }
 }

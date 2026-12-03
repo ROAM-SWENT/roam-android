@@ -67,9 +67,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -107,6 +110,7 @@ import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.AchievementsExpandedOverlay
 import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
@@ -389,6 +393,7 @@ private fun SettingsContent(
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+  var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -408,6 +413,14 @@ private fun SettingsContent(
         modifier =
             modifier
                 .fillMaxSize()
+                .blur(if (isAchievementsExpanded) 8.dp else 0.dp)
+                .then(
+                    if (isAchievementsExpanded) {
+                      Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    } else {
+                      Modifier
+                    }
+                )
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
@@ -441,7 +454,10 @@ private fun SettingsContent(
                 achievementsSection = {
                   ProfileOverviewAchievementsSection(
                       uiState = overviewUiState,
-                      onSeeAllClick = onSeeAllAchievementsClick,
+                      onSeeAllClick = {
+                        isAchievementsExpanded = true
+                        onSeeAllAchievementsClick()
+                      },
                   )
                 },
             )
@@ -477,6 +493,13 @@ private fun SettingsContent(
               LanguageCard()
             }
       }
+    }
+    if (isAchievementsExpanded) {
+      AchievementsExpandedOverlay(
+          achievements = overviewUiState.achievements,
+          onDismiss = { isAchievementsExpanded = false },
+          modifier = modifier,
+      )
     }
   }
 

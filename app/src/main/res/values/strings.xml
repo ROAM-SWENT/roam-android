@@ -490,4 +490,11 @@
     <string name="profile_overview_error_message">Could not load your profile overview.</string>
     <string name="profile_overview_retry">Retry</string>
     <string name="profile_overview_offline_notice">You are offline. Some stats may be out of date.</string>
+    <string name="profile_achievements_expanded_title_format">Achievements · %1$d / %2$d</string>
+    <string name="profile_achievements_close">Close achievements</string>
+    <string name="profile_achievements_obtained_header">Obtained (%1$d)</string>
+    <string name="profile_achievements_obtained_empty">No achievements unlocked yet.</string>
+    <string name="profile_achievements_unlocked_on">Unlocked %1$s</string>
+    <string name="profile_achievements_in_progress_header">In progress (%1$d)</string>
+    <string name="profile_achievements_all_unlocked">All achievements unlocked!</string>
 </resources>
