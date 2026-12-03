@@ -148,6 +148,28 @@
     <string name="explore_permission_required">Turn on location permission to see where you are on the map.</string>
     <string name="explore_location_unavailable">We could not determine your location.</string>
     <string name="explore_retry">Retry</string>
+    <string name="explore_filter_all">All</string>
+    <string name="explore_filter_mine">Mine</string>
+    <string name="explore_filter_friends">Friends</string>
+    <string name="explore_filter_nearby">Nearby</string>
+    <string name="explore_filter_everyone">Everyone</string>
+    <string name="explore_filter_empty">No monuments match these filters.</string>
+    <plurals name="explore_summary_monuments">
+        <item quantity="one">%d shared monument</item>
+        <item quantity="other">%d shared monuments</item>
+    </plurals>
+    <plurals name="explore_summary_friends">
+        <item quantity="one">%d friend</item>
+        <item quantity="other">%d friends</item>
+    </plurals>
+    <string name="explore_nearby_title">Near you</string>
+    <string name="explore_nearby_refresh">Refresh nearby monuments</string>
+    <string name="explore_nearby_collected">In your collection</string>
+    <string name="explore_nearby_not_scanned">Not scanned yet</string>
+    <plurals name="explore_nearby_radius">
+        <item quantity="one">%1$d monument · %2$.0f km search radius</item>
+        <item quantity="other">%1$d monuments · %2$.0f km search radius</item>
+    </plurals>
     <string name="explore_nearby_loading">Finding nearby monuments…</string>
     <string name="explore_nearby_empty">No nearby monuments found</string>
     <string name="explore_nearby_offline">Nearby monuments can’t refresh offline</string>

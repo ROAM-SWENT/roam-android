@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.model.nearby
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -13,9 +14,9 @@ import kotlinx.coroutines.sync.withLock
  * [NearbySearchPolicy.CACHE_DURATION_MILLIS] old. Only one request runs at a time: a caller that
  * arrives while a search is running waits for it, then reuses its result when the policy allows.
  *
- * Failures are not cached and do not replace the last successful search, so a retry asks [delegate]
- * again. The cache lives as long as this object; create one per app session so that leaving and
- * reopening a screen does not search again.
+ * Failures leave the last successful search intact. Explicit refresh always asks [delegate] and
+ * replaces the cache on success. Share an instance across the app session to reuse searches when
+ * reopening a screen.
  *
  * @param clock Current time in milliseconds, replaceable in tests.
  */
@@ -39,8 +40,13 @@ class CachingNearbyLandmarkRepository(
       NearbySearchPolicy.canReuse(it.center, it.atMillis, center, now)
     }
     if (reusable != null) return@withLock reusable.landmarks
-    val landmarks = delegate.landmarksAround(center)
-    lastSearch = Search(center, now, landmarks)
-    landmarks
+    search(center, now)
   }
+
+  override suspend fun refreshAround(center: Coordinates): List<NearbyLandmark> = mutex.withLock {
+    search(center, clock())
+  }
+
+  private suspend fun search(center: Coordinates, now: Long): List<NearbyLandmark> =
+      delegate.landmarksAround(center).also { lastSearch = Search(center, now, it) }
 }

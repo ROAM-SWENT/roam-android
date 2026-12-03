@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
@@ -7,9 +8,9 @@ import com.github.roamswent.roam.model.nearby.NearbyLandmark
  * State of the nearby landmark recommendations on Explore, exposed by
  * [ExploreViewModel.nearbyLandmarks].
  *
- * Nearby landmarks are independent of the user's own and friends' monuments and of the wishlist:
- * they are never merged with or filtered against them. Location permission and location errors are
- * reported by [ExploreViewModel.uiState]; this state only covers the landmark search.
+ * The search is independent of personal, shared, and wishlisted monuments. The filter state
+ * separately annotates its results with collection status. [ExploreViewModel.uiState] reports
+ * location permission and location errors.
  */
 sealed interface NearbyLandmarksState {
 

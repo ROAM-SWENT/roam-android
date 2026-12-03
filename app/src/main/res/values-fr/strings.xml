@@ -428,4 +428,26 @@
     <string name="profile_overview_error_message">Impossible de charger votre vue d\'ensemble.</string>
     <string name="profile_overview_retry">Réessayer</string>
     <string name="profile_overview_offline_notice">Vous êtes hors ligne. Certaines statistiques peuvent ne pas être à jour.</string>
+    <string name="explore_filter_all">Tous</string>
+    <string name="explore_filter_mine">Mes découvertes</string>
+    <string name="explore_filter_friends">Amis</string>
+    <string name="explore_filter_nearby">À proximité</string>
+    <string name="explore_filter_everyone">Tout le monde</string>
+    <string name="explore_filter_empty">Aucun monument ne correspond à ces filtres.</string>
+    <plurals name="explore_summary_monuments">
+        <item quantity="one">%d monument partagé</item>
+        <item quantity="other">%d monuments partagés</item>
+    </plurals>
+    <plurals name="explore_summary_friends">
+        <item quantity="one">%d ami</item>
+        <item quantity="other">%d amis</item>
+    </plurals>
+    <string name="explore_nearby_title">Près de vous</string>
+    <string name="explore_nearby_refresh">Actualiser les monuments à proximité</string>
+    <string name="explore_nearby_collected">Dans votre collection</string>
+    <string name="explore_nearby_not_scanned">Pas encore scanné</string>
+    <plurals name="explore_nearby_radius">
+        <item quantity="one">%1$d monument · rayon de recherche de %2$.0f km</item>
+        <item quantity="other">%1$d monuments · rayon de recherche de %2$.0f km</item>
+    </plurals>
 </resources>

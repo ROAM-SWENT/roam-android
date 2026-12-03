@@ -97,13 +97,8 @@ internal fun ExploreNearbyPreview(
               )
             }
         if (location != null) {
-          val distance = location.distanceTo(landmark.coordinates)
           Text(
-              if (distance < 1000) {
-                stringResource(R.string.explore_nearby_distance_metres, distance.roundToInt())
-              } else {
-                stringResource(R.string.explore_nearby_distance_kilometres, distance / 1000)
-              },
+              nearbyDistanceLabel(location.distanceTo(landmark.coordinates)),
               modifier = Modifier.padding(top = 4.dp),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -116,6 +111,15 @@ internal fun ExploreNearbyPreview(
     }
   }
 }
+
+/** Formats a distance consistently in the marker preview and Nearby recommendations. */
+@Composable
+internal fun nearbyDistanceLabel(distance: Double): String =
+    if (distance < 1000) {
+      stringResource(R.string.explore_nearby_distance_metres, distance.roundToInt())
+    } else {
+      stringResource(R.string.explore_nearby_distance_kilometres, distance / 1000)
+    }
 
 /** Displays Nearby search feedback and offers a retry for failed searches while online. */
 @Composable
