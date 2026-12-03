@@ -434,6 +434,19 @@ class LoadingViewModelTest {
       }
 
   @Test
+  fun savedGuideKeepsTheWikidataIdWhileTheVerifiedMonumentStaysKeyedByPosition() =
+      runTest(dispatcher) {
+        coEvery { repository.guideFor(request) } returns
+            guide().copy(location = scanLocation, wikidataId = "Q10285")
+
+        viewModel()
+        advanceUntilIdle()
+
+        assertEquals("Q10285", savedGuides.guides.value.single().wikidataId)
+        assertEquals(listOf(MonumentKey.of(monumentLocation)), leaderboard.recorded)
+      }
+
+  @Test
   fun savedGuideNearTheMonumentIsShareable() =
       runTest(dispatcher) {
         coEvery { repository.guideFor(request) } returns guide().copy(location = scanLocation)

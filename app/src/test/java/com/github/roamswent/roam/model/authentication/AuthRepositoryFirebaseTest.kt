@@ -17,6 +17,7 @@ import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GetTokenResult
 import com.google.firebase.auth.GoogleAuthProvider
@@ -582,6 +583,41 @@ class AuthRepositoryFirebaseTest {
             .getDeclaredMethod("mapPasswordChangeError", Exception::class.java)
     method.isAccessible = true
     return method.invoke(repository, error) as Exception
+  }
+
+  @Test
+  fun sendPasswordResetEmail_returnsSuccessWhenUserNotFound() = runTest {
+    whenever(auth.sendPasswordResetEmail("unknown@example.com"))
+        .thenReturn(
+            Tasks.forException(
+                FirebaseAuthInvalidUserException(
+                    "ERROR_USER_NOT_FOUND",
+                    "User not found",
+                )
+            )
+        )
+
+    val result = repository.sendPasswordResetEmail("unknown@example.com")
+
+    assertTrue(result.isSuccess)
+    verify(auth).sendPasswordResetEmail("unknown@example.com")
+  }
+
+  @Test
+  fun sendPasswordResetEmail_failsWhenUserIsDisabled() = runTest {
+    whenever(auth.sendPasswordResetEmail("roam@example.com"))
+        .thenReturn(
+            Tasks.forException(
+                FirebaseAuthInvalidUserException(
+                    "ERROR_USER_DISABLED",
+                    "User disabled",
+                )
+            )
+        )
+
+    val result = repository.sendPasswordResetEmail("roam@example.com")
+
+    assertFalse(result.isSuccess)
   }
 
   @Test

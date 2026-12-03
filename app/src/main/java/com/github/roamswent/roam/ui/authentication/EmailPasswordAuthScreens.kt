@@ -114,7 +114,7 @@ fun SignUpScreen(
           Text(stringResource(R.string.sign_up_submit))
         }
       }
-      TextButton(onClick = onBack) { Text(stringResource(R.string.sign_up_back)) }
+      TextButton(onClick = onBack) { Text(stringResource(R.string.auth_back_to_sign_in)) }
     }
   }
 }
@@ -251,7 +251,7 @@ fun ForgotPasswordScreen(
           onClick = onBack,
           modifier = Modifier.testTag(C.Tag.forgot_password_back),
       ) {
-        Text(stringResource(R.string.sign_up_back))
+        Text(stringResource(R.string.auth_back_to_sign_in))
       }
     }
   }

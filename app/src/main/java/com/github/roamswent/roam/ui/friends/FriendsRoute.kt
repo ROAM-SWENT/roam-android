@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.friends
@@ -11,7 +12,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.FirestoreLeaderboardRepository
@@ -53,11 +58,23 @@ fun FriendsRoute(
                 publicProfileRepository = resolvedProfileRepository,
             )
       }
+  val context = LocalContext.current
+  val pendingAchievementStore =
+      remember(context.applicationContext) {
+        SharedPreferencesPendingAchievementEvaluationStore(context.applicationContext)
+      }
+  val resolvedAchievementEvaluator =
+      remember(resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
+            .asLazyEvaluator()
+      }
   val viewModel: FriendsViewModel = viewModel {
     FriendsViewModel(
         resolvedFriendRepository,
         resolvedProfileRepository,
         resolvedLeaderboardRepository,
+        achievementEvaluator = resolvedAchievementEvaluator,
+        pendingAchievementEvaluationStore = pendingAchievementStore,
     )
   }
   val state by viewModel.uiState.collectAsState()

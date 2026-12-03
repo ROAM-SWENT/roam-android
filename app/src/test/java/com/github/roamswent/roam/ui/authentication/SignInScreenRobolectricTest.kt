@@ -337,7 +337,7 @@ class SignInScreenRobolectricTest {
     composeTestRule
         .onNodeWithText(context.getString(R.string.auth_validation_password_confirmation))
         .assertIsDisplayed()
-    composeTestRule.onNodeWithText(context.getString(R.string.sign_up_back)).performClick()
+    composeTestRule.onNodeWithText(context.getString(R.string.auth_back_to_sign_in)).performClick()
     assertEquals(1, backCount)
   }
 

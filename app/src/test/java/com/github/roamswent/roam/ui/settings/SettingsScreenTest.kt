@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -68,6 +69,7 @@ import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionState
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionState
+import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.ScreenBackground
 import java.io.File
@@ -143,6 +145,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -161,6 +164,7 @@ class SettingsScreenTest {
     composeTestRule.onNodeWithText("Google").assertIsDisplayed()
     composeTestRule
         .onNodeWithText(context.getString(R.string.settings_interests_title))
+        .performScrollTo()
         .assertIsDisplayed()
     composeTestRule.onNodeWithText("Architecture").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Camera permission").performScrollTo().assertIsDisplayed()
@@ -214,6 +218,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -245,6 +250,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -270,6 +276,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -329,6 +336,7 @@ class SettingsScreenTest {
           darkTitleColor = MaterialTheme.colorScheme.onSurface.toArgb()
         }
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -366,16 +374,21 @@ class SettingsScreenTest {
     val darkPermissionsCard =
         composeTestRule
             .onNodeWithTag(C.Tag.settings_permissions_card)
+            .performScrollTo()
             .captureToImage()
             .asAndroidBitmap()
     val darkInterestsCard =
         composeTestRule
             .onNodeWithTag(C.Tag.settings_interests_card)
+            .performScrollTo()
             .captureToImage()
             .asAndroidBitmap()
-    composeTestRule.onNodeWithTag(C.Tag.settings_theme_card).performScrollTo()
     val darkThemeCard =
-        composeTestRule.onNodeWithTag(C.Tag.settings_theme_card).captureToImage().asAndroidBitmap()
+        composeTestRule
+            .onNodeWithTag(C.Tag.settings_theme_card)
+            .performScrollTo()
+            .captureToImage()
+            .asAndroidBitmap()
 
     assertEquals(darkBackgroundColor, darkBackground.getPixel(0, 0))
     assertNotEquals(ScreenBackground.toArgb(), darkBackground.getPixel(0, 0))
@@ -402,6 +415,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -425,6 +439,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -461,6 +476,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -491,6 +507,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -518,6 +535,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             credentialManager = credentialManager,
             cameraPermissionController = cameraController,
@@ -542,6 +560,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -589,6 +608,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -596,7 +616,10 @@ class SettingsScreenTest {
       }
     }
 
-    composeTestRule.onNodeWithText("No interests selected yet.").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("No interests selected yet.")
+        .performScrollTo()
+        .assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(C.Tag.settings_add_interest_button)
         .performScrollTo()
@@ -622,6 +645,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -649,6 +673,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -676,6 +701,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -706,6 +732,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -737,6 +764,7 @@ class SettingsScreenTest {
       CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
         SampleAppTheme {
           SettingsScreen(
+              initialTab = ProfileTab.Settings,
               settingsViewModel = viewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
@@ -778,6 +806,7 @@ class SettingsScreenTest {
         SampleAppTheme {
           if (showScreen) {
             SettingsScreen(
+                initialTab = ProfileTab.Settings,
                 settingsViewModel = viewModel,
                 cameraPermissionController = cameraController,
                 locationPermissionController = locationController,
@@ -1331,6 +1360,7 @@ class SettingsScreenTest {
       CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
         SampleAppTheme {
           SettingsScreen(
+              initialTab = ProfileTab.Settings,
               settingsViewModel = viewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
@@ -1350,6 +1380,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,

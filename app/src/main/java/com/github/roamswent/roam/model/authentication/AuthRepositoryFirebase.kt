@@ -13,6 +13,7 @@ import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -78,7 +79,11 @@ class AuthRepositoryFirebase(
         auth.sendPasswordResetEmail(email).await()
         Result.success(Unit)
       } catch (e: Exception) {
-        Result.failure(mapEmailAuthError("Password reset", e))
+        if (e is FirebaseAuthInvalidUserException && e.errorCode == "ERROR_USER_NOT_FOUND") {
+          Result.success(Unit)
+        } else {
+          Result.failure(mapEmailAuthError("Password reset", e))
+        }
       }
 
   override suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> =
