@@ -8,6 +8,7 @@ import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.LocationNameResolver
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.async
@@ -27,9 +28,11 @@ class FirestoreShowcaseRepository(
     private val firestore: FirebaseFirestore = RoamFirestore.instance,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
 ) : ShowcaseRepository {
+  private var availableMonuments: List<ShowcaseMonument> = emptyList()
+
   override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
     val guides = savedGuideRepository.getSavedGuides()
-    return coroutineScope {
+    val monuments = coroutineScope {
       guides
           .map { guide ->
             async {
@@ -51,13 +54,32 @@ class FirestoreShowcaseRepository(
           }
           .awaitAll()
     }
+    availableMonuments = monuments
+    return monuments
   }
 
   override suspend fun getSelectedMonumentIds(): List<String> =
       showcaseDocument().get().await().get(SHOWCASE_FIELD).asStringList()
 
   override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
-    showcaseDocument().set(mapOf(SHOWCASE_FIELD to monumentIds), SetOptions.merge()).await()
+    val metadata = monumentIds.mapNotNull { id ->
+      availableMonuments
+          .firstOrNull { it.id == id }
+          ?.let { monument ->
+            buildMap<String, Any> {
+              put(METADATA_ID_FIELD, monument.id)
+              put(METADATA_TITLE_FIELD, monument.name)
+              put(METADATA_LOCATION_FIELD, monument.location)
+              monument.photoReference?.let { put(METADATA_PHOTO_REFERENCE_FIELD, it) }
+              monument.photoBytes?.let { put(METADATA_PHOTO_FIELD, Blob.fromBytes(it)) }
+            }
+          }
+    }
+    val payload = mutableMapOf<String, Any>(SHOWCASE_FIELD to monumentIds)
+    if (metadata.isNotEmpty() || monumentIds.isEmpty()) {
+      payload[SHOWCASE_METADATA_FIELD] = metadata
+    }
+    showcaseDocument().set(payload, SetOptions.merge()).await()
   }
 
   private fun showcaseDocument() =
@@ -75,5 +97,11 @@ class FirestoreShowcaseRepository(
     const val SHOWCASE_COLLECTION = "showcase"
     const val SHOWCASE_DOCUMENT = "selection"
     const val SHOWCASE_FIELD = "showcase"
+    const val SHOWCASE_METADATA_FIELD = "showcaseMetadata"
+    const val METADATA_ID_FIELD = "id"
+    const val METADATA_TITLE_FIELD = "title"
+    const val METADATA_LOCATION_FIELD = "location"
+    const val METADATA_PHOTO_REFERENCE_FIELD = "photoReference"
+    const val METADATA_PHOTO_FIELD = "photo"
   }
 }

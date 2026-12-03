@@ -40,6 +40,32 @@ service cloud.firestore {
         ));
     }
 
+    function validShowcaseMetadataEntry(entry) {
+      return entry is map
+        && entry.keys().hasOnly(['id', 'title', 'location', 'photoReference', 'photo'])
+        && entry.keys().hasAll(['id', 'title', 'location'])
+        && entry.id is string
+        && entry.id.size() >= 1
+        && entry.id.size() <= 128
+        && entry.title is string
+        && entry.title.size() >= 1
+        && entry.title.size() <= 256
+        && entry.location is string
+        && entry.location.size() <= 256
+        && (!('photoReference' in entry)
+          || (entry.photoReference is string && entry.photoReference.size() <= 2048))
+        && (!('photo' in entry)
+          || (entry.photo is bytes && entry.photo.size() <= 204800));
+    }
+
+    function validShowcaseMetadata(metadata) {
+      return metadata is list
+        && metadata.size() <= 3
+        && (metadata.size() < 1 || validShowcaseMetadataEntry(metadata[0]))
+        && (metadata.size() < 2 || validShowcaseMetadataEntry(metadata[1]))
+        && (metadata.size() < 3 || validShowcaseMetadataEntry(metadata[2]));
+    }
+
     function validProfileWrite(uid) {
       return request.resource.data.keys().hasAll(['uid', 'username', 'usernameLower'])
         && request.resource.data.keys().hasOnly([
@@ -309,8 +335,10 @@ service cloud.firestore {
         && request.auth.uid == uid
         && showcaseId == 'selection'
         && request.resource.data.keys().hasAll(['showcase'])
-        && request.resource.data.keys().hasOnly(['showcase'])
-        && validShowcase(request.resource.data.showcase);
+        && request.resource.data.keys().hasOnly(['showcase', 'showcaseMetadata'])
+        && validShowcase(request.resource.data.showcase)
+        && (!('showcaseMetadata' in request.resource.data)
+          || validShowcaseMetadata(request.resource.data.showcaseMetadata));
       allow delete: if request.auth != null
         && request.auth.uid == uid
         && showcaseId == 'selection';

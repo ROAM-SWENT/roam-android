@@ -895,6 +895,7 @@ internal fun RoamApp(
                         photoReference = entry.photoReference,
                         photoBytes = entry.photoBytes,
                         isWishlisted = entry.isWishlisted,
+                        isPrivate = entry.isPrivate,
                     )
                   },
               onReadGuide = { item ->

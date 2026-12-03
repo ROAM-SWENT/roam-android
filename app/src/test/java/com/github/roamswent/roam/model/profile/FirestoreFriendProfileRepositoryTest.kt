@@ -13,6 +13,7 @@ import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -53,6 +54,7 @@ class FirestoreFriendProfileRepositoryTest {
         guide.copy(id = "guide-3")
     every { document.get() } returns Tasks.forResult(snapshot)
     every { snapshot.get("showcase") } returns listOf("guide-1", "guide-2", "guide-3", "ignored")
+    every { snapshot.get("showcaseMetadata") } returns null
 
     val repository =
         repository(
@@ -102,12 +104,51 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
+  fun keepsInaccessibleShowcaseEntriesUsingPublishedMetadata() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val sharingRepository = mockk<MonumentSharingRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val photo = byteArrayOf(4, 5)
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", "private-guide") } returns null
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("private-guide")
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(
+            mapOf(
+                "id" to "private-guide",
+                "title" to "Statue of Liberty",
+                "location" to "New York, United States",
+                "photo" to Blob.fromBytes(photo),
+            )
+        )
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    sharingRepository = sharingRepository,
+                    document = document,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(1, result.showcase.size)
+    assertEquals("Statue of Liberty", result.showcase.single().title)
+    assertEquals("New York, United States", result.showcase.single().location)
+    assertTrue(result.showcase.single().isPrivate)
+    assertTrue(result.showcase.single().photoBytes?.contentEquals(photo) == true)
+  }
+
+  @Test
   fun malformedShowcaseValuesAreIgnoredAndAuthenticationIsRequired() = runTest {
     val document = mockk<DocumentReference>()
     val snapshot = mockk<DocumentSnapshot>()
     val sharingRepository = mockk<MonumentSharingRepository>()
     every { document.get() } returns Tasks.forResult(snapshot)
     every { snapshot.get("showcase") } returns listOf(42, null, "guide-1")
+    every { snapshot.get("showcaseMetadata") } returns null
     val profileRepository = mockk<PublicProfileRepository>()
     coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
     coEvery { sharingRepository.getSharedGuideFrom("friend-1", "guide-1") } returns null

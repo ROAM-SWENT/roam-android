@@ -82,6 +82,7 @@ data class FriendShowcaseItem(
     val photoReference: String? = null,
     val photoBytes: ByteArray? = null,
     val isWishlisted: Boolean = false,
+    val isPrivate: Boolean = false,
 )
 
 /**
@@ -333,16 +334,25 @@ private fun FriendShowcaseCard(
             color = MaterialTheme.secondaryText,
         )
         Spacer(Modifier.weight(1f))
-        Text(
-            text = stringResource(R.string.friend_profile_read_guide),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.accentIcon,
-            modifier =
-                Modifier.padding(bottom = 8.dp).clickable(onClick = onReadGuide).semantics {
-                  testTag = C.Tag.friend_profile_read_guide
-                },
-        )
+        if (item.isPrivate) {
+          Text(
+              text = stringResource(R.string.friend_profile_private_guide),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.secondaryText,
+          )
+        } else {
+          Text(
+              text = stringResource(R.string.friend_profile_read_guide),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.accentIcon,
+              modifier =
+                  Modifier.padding(bottom = 8.dp).clickable(onClick = onReadGuide).semantics {
+                    testTag = C.Tag.friend_profile_read_guide
+                  },
+          )
+        }
       }
       IconButton(
           onClick = onWishlistClick,

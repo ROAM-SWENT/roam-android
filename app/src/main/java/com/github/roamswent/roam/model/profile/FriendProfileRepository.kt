@@ -18,6 +18,7 @@ data class FriendShowcaseEntry(
     /** Canonical key used by the signed-in user's wishlist. */
     val wishlistKey: String = "",
     val isWishlisted: Boolean = false,
+    val isPrivate: Boolean = false,
 )
 
 /** Public profile data available to the signed-in viewer. */
@@ -31,8 +32,7 @@ interface FriendProfileRepository {
   /**
    * Loads [friendUid]'s public profile and accessible showcase entries.
    *
-   * Showcase entries whose guide access has been revoked are omitted rather than returned as
-   * dangling references.
+   * Showcase entries whose guide access has been revoked remain visible as private entries.
    */
   suspend fun getFriendProfile(friendUid: String): FriendProfileData?
 }

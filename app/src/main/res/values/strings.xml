@@ -85,6 +85,7 @@
     <string name="friend_profile_showcase_subtitle">%1$s\'s best discoveries</string>
     <string name="friend_profile_showcase_empty">No discoveries to show yet.</string>
     <string name="friend_profile_read_guide">Read the guide &gt;</string>
+    <string name="friend_profile_private_guide">This guide is private</string>
     <string name="friend_profile_photo_description">Photo of %1$s</string>
     <string name="friend_collection_title">%1$s\'s monuments</string>
     <string name="friend_collection_error">Couldn’t load this collection. Please try again.</string>

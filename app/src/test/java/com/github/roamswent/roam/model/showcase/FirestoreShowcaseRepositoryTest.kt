@@ -12,6 +12,7 @@ import com.github.roamswent.roam.model.location.LocationNameResolver
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -164,6 +165,26 @@ class FirestoreShowcaseRepositoryTest {
       )
     }
     assertEquals(mapOf("showcase" to listOf("first", "second")), payload.captured)
+  }
+
+  @Test
+  fun saveSelectedMonumentIdsPublishesMetadataForSelectedMonuments() = runTest {
+    val document = configuredDocument()
+    every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
+    val guide = guide("first", null)
+    val repository = repositoryFor(guides = listOf(guide), document = document)
+    val payload = slot<Map<String, Any>>()
+
+    repository.getAvailableMonuments()
+    repository.saveSelectedMonumentIds(listOf("first"))
+
+    verify { document.set(capture(payload), any<SetOptions>()) }
+    val metadata = (payload.captured["showcaseMetadata"] as List<*>).single() as Map<*, *>
+    assertEquals(listOf("first"), payload.captured["showcase"])
+    assertEquals("first", metadata["id"])
+    assertEquals("first", metadata["title"])
+    assertEquals("", metadata["location"])
+    assertTrue((metadata["photo"] as Blob).toBytes().contentEquals(guide.photoBytes))
   }
 
   @Test

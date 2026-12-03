@@ -155,6 +155,31 @@ class FriendProfileScreenTest {
   }
 
   @Test
+  fun showsPrivateMessageInsteadOfReadGuideAction() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase =
+                listOf(
+                    FriendShowcaseItem(
+                        "private-guide",
+                        "Statue of Liberty",
+                        "New York, United States",
+                        isPrivate = true,
+                    )
+                ),
+            onReadGuide = { error("Private guides must not be opened") },
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("This guide is private").assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friend_profile_read_guide).assertCountEquals(0)
+  }
+
+  @Test
   fun rendersPopulatedPreview() {
     composeTestRule.setContent { FriendProfileScreenPreview() }
 
