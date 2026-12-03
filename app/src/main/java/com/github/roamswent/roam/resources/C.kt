@@ -299,6 +299,7 @@ object C {
     const val profile_showcase_edit = "profile_showcase_edit"
     const val profile_showcase_empty = "profile_showcase_empty"
     const val profile_showcase_item = "profile_showcase_item_"
+    const val profile_showcase_image = "profile_showcase_image_"
     const val edit_showcase_screen = "edit_showcase_screen"
     const val edit_showcase_back_button = "edit_showcase_back_button"
     const val edit_showcase_title = "edit_showcase_title"

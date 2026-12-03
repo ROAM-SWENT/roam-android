@@ -238,18 +238,24 @@ private fun ShowcaseMonumentImage(monument: ShowcaseMonument) {
         model = monument.photoBytes,
         contentDescription = monument.name,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)),
+        modifier =
+            Modifier.size(96.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .testTag("${C.Tag.profile_showcase_image}${monument.id}"),
     )
   } else if (!monument.photoReference.isNullOrBlank()) {
     SubcomposeAsyncImage(
         model = monument.photoReference,
         contentDescription = monument.name,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)),
+        modifier =
+            Modifier.size(96.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .testTag("${C.Tag.profile_showcase_image}${monument.id}"),
     )
   } else {
     Surface(
-        modifier = Modifier.size(96.dp),
+        modifier = Modifier.size(96.dp).testTag("${C.Tag.profile_showcase_image}${monument.id}"),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {}

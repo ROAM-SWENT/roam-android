@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -183,6 +184,67 @@ class ProfileTabsScreenTest {
   }
 
   @Test
+  fun settingsScreen_forwardsShowcaseEditAction() {
+    val overviewViewModel = mock<ProfileOverviewViewModel>()
+    whenever(overviewViewModel.uiState)
+        .thenReturn(MutableStateFlow(ProfileOverviewUiState(hasLoaded = true)))
+    var editClicks = 0
+
+    renderProfileScreen(
+        profileOverviewViewModel = overviewViewModel,
+        onEditShowcaseClick = { editClicks++ },
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performClick()
+    assertEquals(1, editClicks)
+  }
+
+  @Test
+  fun showcaseSection_usesSquareThumbnailsAndCentersItems() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState =
+                ProfileOverviewUiState(
+                    hasLoaded = true,
+                    showcase =
+                        listOf(
+                            ShowcaseMonument("bytes", "Bytes", photoBytes = samplePngBytes()),
+                            ShowcaseMonument(
+                                "reference",
+                                "Reference",
+                                photoReference = "image",
+                            ),
+                            ShowcaseMonument("missing", "Missing"),
+                        ),
+                ),
+            onEditClick = {},
+        )
+      }
+    }
+
+    val cardBounds =
+        composeTestRule.onNodeWithTag(C.Tag.profile_showcase_card).getUnclippedBoundsInRoot()
+    val imageBounds =
+        listOf("bytes", "reference", "missing").map {
+          composeTestRule
+              .onNodeWithTag("${C.Tag.profile_showcase_image}$it")
+              .getUnclippedBoundsInRoot()
+        }
+
+    imageBounds.forEach { bounds ->
+      assertEquals(
+          bounds.right.value - bounds.left.value,
+          bounds.bottom.value - bounds.top.value,
+          0.1f,
+      )
+    }
+    val groupCenter = (imageBounds.first().left.value + imageBounds.last().right.value) / 2
+    val cardCenter = (cardBounds.left.value + cardBounds.right.value) / 2
+    assertEquals(cardCenter, groupCenter, 1f)
+  }
+
+  @Test
   fun showcaseSection_rendersEmptyMessage() {
     composeTestRule.setContent {
       SampleAppTheme {
@@ -297,6 +359,8 @@ class ProfileTabsScreenTest {
       state: SettingsUIState = SettingsUIState(),
       initialTab: ProfileTab? = null,
       darkTheme: Boolean = false,
+      profileOverviewViewModel: ProfileOverviewViewModel? = null,
+      onEditShowcaseClick: () -> Unit = {},
   ) {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(state))
@@ -319,15 +383,19 @@ class ProfileTabsScreenTest {
         if (initialTab == null) {
           SettingsScreen(
               settingsViewModel = viewModel,
+              profileOverviewViewModel = profileOverviewViewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
+              onEditShowcaseClick = onEditShowcaseClick,
           )
         } else {
           SettingsScreen(
               settingsViewModel = viewModel,
+              profileOverviewViewModel = profileOverviewViewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
               initialTab = initialTab,
+              onEditShowcaseClick = onEditShowcaseClick,
           )
         }
       }

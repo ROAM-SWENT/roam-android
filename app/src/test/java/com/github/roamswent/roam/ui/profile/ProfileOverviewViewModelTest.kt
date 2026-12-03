@@ -17,6 +17,8 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
@@ -142,6 +144,43 @@ class ProfileOverviewViewModelTest {
         )
         coVerify(exactly = 1) { evaluator.evaluateAndUnlock() }
         coVerify(exactly = 0) { evaluator.getProgress() }
+      }
+
+  @Test
+  fun loadShowcase_preservesSelectedOrderAndFiltersUnknownIds() =
+      runTest(dispatcher) {
+        val showcaseRepository = mockk<ShowcaseRepository>()
+        val monuments =
+            listOf(
+                ShowcaseMonument("m1", "Monument 1"),
+                ShowcaseMonument("m2", "Monument 2"),
+                ShowcaseMonument("m3", "Monument 3"),
+            )
+        coEvery { showcaseRepository.getAvailableMonuments() } returns monuments
+        coEvery { showcaseRepository.getSelectedMonumentIds() } returns
+            listOf("m3", "unknown", "m1", "m3")
+
+        val viewModel = createViewModel(showcaseRepository = showcaseRepository)
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(listOf("m3", "m1"), viewModel.uiState.value.showcase.map { it.id })
+      }
+
+  @Test
+  fun loadShowcaseFailure_keepsOverviewLoadedAndUsesEmptyShowcase() =
+      runTest(dispatcher) {
+        val showcaseRepository = mockk<ShowcaseRepository>()
+        coEvery { showcaseRepository.getAvailableMonuments() } throws
+            IllegalStateException("showcase unavailable")
+
+        val viewModel = createViewModel(showcaseRepository = showcaseRepository)
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.hasLoaded)
+        assertFalse(viewModel.uiState.value.hasError)
+        assertTrue(viewModel.uiState.value.showcase.isEmpty())
       }
 
   @Test
@@ -552,6 +591,7 @@ class ProfileOverviewViewModelTest {
       wishlistRepository: WishlistRepository = mockWishlistRepository(wishlist),
       followRepository: FollowRepository? = null,
       publicProfileRepository: PublicProfileRepository? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ): ProfileOverviewViewModel =
       (if (followRepository == null && publicProfileRepository == null) {
             ProfileOverviewViewModel(
@@ -559,6 +599,7 @@ class ProfileOverviewViewModelTest {
                 savedGuideRepository = savedGuideRepository,
                 friendRepository = friendRepository,
                 wishlistRepository = wishlistRepository,
+                showcaseRepository = showcaseRepository,
             )
           } else {
             ProfileOverviewViewModel(
@@ -568,6 +609,7 @@ class ProfileOverviewViewModelTest {
                 wishlistRepository = wishlistRepository,
                 followRepository = followRepository,
                 publicProfileRepository = publicProfileRepository,
+                showcaseRepository = showcaseRepository,
             )
           })
           .also { store.put("overview-${System.identityHashCode(it)}", it) }
