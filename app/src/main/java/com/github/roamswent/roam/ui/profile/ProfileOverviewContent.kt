@@ -161,6 +161,7 @@ fun ProfileTabSelector(
  * @param modifier Modifier applied to the overview column container.
  * @param statsSection Optional slot rendered below the header card for user statistics.
  * @param achievementsSection Optional slot rendered below [statsSection] for achievements.
+ * @param showcaseSection Optional slot rendered at the end of the overview.
  */
 @Composable
 fun ProfileOverviewContent(
@@ -168,6 +169,7 @@ fun ProfileOverviewContent(
     modifier: Modifier = Modifier,
     statsSection: @Composable () -> Unit = {},
     achievementsSection: @Composable () -> Unit = {},
+    showcaseSection: @Composable () -> Unit = {},
 ) {
   Column(
       modifier = modifier.fillMaxWidth().testTag(C.Tag.profile_overview_container),
@@ -224,5 +226,6 @@ fun ProfileOverviewContent(
     }
     statsSection()
     achievementsSection()
+    showcaseSection()
   }
 }

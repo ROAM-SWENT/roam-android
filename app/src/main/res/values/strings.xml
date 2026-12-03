@@ -490,6 +490,10 @@
     <string name="profile_overview_error_message">Could not load your profile overview.</string>
     <string name="profile_overview_retry">Retry</string>
     <string name="profile_overview_offline_notice">You are offline. Some stats may be out of date.</string>
+    <string name="profile_showcase_title">Monument showcase</string>
+    <string name="profile_showcase_subtitle">Your best discoveries</string>
+    <string name="profile_showcase_edit">Edit showcase</string>
+    <string name="profile_showcase_empty">No discoveries to show yet.</string>
     <string name="profile_achievements_expanded_title_format">Achievements · %1$d / %2$d</string>
     <string name="profile_achievements_close">Close achievements</string>
     <string name="profile_achievements_obtained_header">Obtained (%1$d)</string>
