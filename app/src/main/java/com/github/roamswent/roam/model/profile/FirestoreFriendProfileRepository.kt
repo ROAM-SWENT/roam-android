@@ -35,6 +35,8 @@ class FirestoreFriendProfileRepository(
         firestore
             .collection(PUBLIC_PROFILES_COLLECTION)
             .document(friendUid)
+            .collection(SHOWCASE_COLLECTION)
+            .document(SHOWCASE_DOCUMENT)
             .get()
             .await()
             .get(SHOWCASE_FIELD)
@@ -72,6 +74,8 @@ class FirestoreFriendProfileRepository(
 
   private companion object {
     const val PUBLIC_PROFILES_COLLECTION = "publicProfiles"
+    const val SHOWCASE_COLLECTION = "showcase"
+    const val SHOWCASE_DOCUMENT = "selection"
     const val SHOWCASE_FIELD = "showcase"
     const val MAX_SHOWCASE_SIZE = 3
   }
