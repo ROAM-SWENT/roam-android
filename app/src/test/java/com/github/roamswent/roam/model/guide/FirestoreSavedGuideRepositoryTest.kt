@@ -233,6 +233,34 @@ class FirestoreSavedGuideRepositoryTest {
   }
 
   @Test
+  fun removeGuideSkipsShowcaseUpdateWhenSelectionDoesNotExist() = runTest {
+    val document = mockk<DocumentReference>()
+    val profilesCollection = mockk<CollectionReference>()
+    val profileDocument = mockk<DocumentReference>()
+    val showcaseCollection = mockk<CollectionReference>()
+    val selectionDocument = mockk<DocumentReference>()
+    val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
+    val transaction = mockk<Transaction>(relaxed = true)
+    every { savedGuidesCollection.document("guide-id") } returns document
+    every { firestore.collection("publicProfiles") } returns profilesCollection
+    every { profilesCollection.document("user-id") } returns profileDocument
+    every { profileDocument.collection("showcase") } returns showcaseCollection
+    every { showcaseCollection.document("selection") } returns selectionDocument
+    every { transaction.get(selectionDocument) } returns selectionSnapshot
+    every { selectionSnapshot.exists() } returns false
+    every { firestore.runTransaction<Unit>(any()) } answers
+        {
+          val function = firstArg<Transaction.Function<Unit>>()
+          Tasks.forResult(function.apply(transaction))
+        }
+
+    repository.removeGuide("guide-id")
+
+    verify { transaction.delete(document) }
+    verify(exactly = 0) { transaction.update(any(), any<Map<String, Any>>()) }
+  }
+
+  @Test
   fun setFavoriteUpdatesOnlyTheFavoriteFlag() = runTest {
     val document = mockk<DocumentReference>()
     every { savedGuidesCollection.document("guide-id") } returns document

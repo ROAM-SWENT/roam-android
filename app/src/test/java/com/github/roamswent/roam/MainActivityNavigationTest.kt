@@ -2455,6 +2455,12 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
 
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+    }
+    composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()

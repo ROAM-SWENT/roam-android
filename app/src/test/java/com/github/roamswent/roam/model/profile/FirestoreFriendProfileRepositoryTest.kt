@@ -140,6 +140,43 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
+  fun resolvedLocationOmitsBlankComponents() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val sharingRepository = mockk<MonumentSharingRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val guide =
+        Guide(
+            id = "guide-1",
+            photoBytes = byteArrayOf(),
+            monumentName = "Tower",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            location = Coordinates(46.2, 6.1),
+        )
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", guide.id) } returns guide
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf(guide.id)
+    every { snapshot.get("showcaseMetadata") } returns null
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    sharingRepository = sharingRepository,
+                    document = document,
+                    resolver = LocationNameResolver { LocationName("", "Switzerland") },
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals("Switzerland", result.showcase.single().location)
+  }
+
+  @Test
   fun missingProfileReturnsNullWithoutReadingShowcase() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
@@ -244,7 +281,7 @@ class FirestoreFriendProfileRepositoryTest {
                 "id" to "private-guide",
                 "title" to "Private guide",
                 "location" to "Paris, France",
-                "photoReference" to 42,
+                "photoReference" to "photo-reference",
                 "photo" to photo,
             ),
             mapOf(
@@ -268,7 +305,7 @@ class FirestoreFriendProfileRepositoryTest {
     assertEquals(1, result.showcase.size)
     assertEquals("Private guide", result.showcase.single().title)
     assertTrue(result.showcase.single().photoBytes?.contentEquals(photo) == true)
-    assertEquals(null, result.showcase.single().photoReference)
+    assertEquals("photo-reference", result.showcase.single().photoReference)
   }
 
   @Test
