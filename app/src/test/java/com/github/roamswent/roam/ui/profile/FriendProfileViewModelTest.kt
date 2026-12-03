@@ -10,6 +10,7 @@ import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -59,6 +60,19 @@ class FriendProfileViewModelTest {
 
     assertTrue(viewModel.uiState.value.error is IllegalStateException)
     assertTrue(!viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun loadPropagatesCancellation() = runTest {
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(failure = CancellationException("cancelled")),
+        )
+
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertEquals(null, viewModel.uiState.value.error)
   }
 
   @Test
@@ -178,6 +192,32 @@ class FriendProfileViewModelTest {
 
     assertTrue(viewModel.uiState.value.error is IllegalStateException)
     assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+  }
+
+  @Test
+  fun toggleWishlistPropagatesCancellation() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val wishlist =
+        FakeWishlistRepository().apply { writeError = CancellationException("cancelled") }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
+
+    advanceUntilIdle()
+    assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertEquals(null, viewModel.uiState.value.error)
   }
 
   private class FakeRepository(

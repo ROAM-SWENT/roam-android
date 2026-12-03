@@ -91,6 +91,55 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
+  fun accessibleEntriesUseEmptyLocationWhenCoordinatesOrResolvedPlaceAreMissing() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val sharingRepository = mockk<MonumentSharingRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val noCoordinates =
+        Guide(
+            id = "guide-no-coordinates",
+            photoBytes = byteArrayOf(),
+            monumentName = "No coordinates",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+        )
+    val unresolved =
+        Guide(
+            id = "guide-unresolved",
+            photoBytes = byteArrayOf(),
+            monumentName = "Unresolved",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            location = Coordinates(46.2, 6.1),
+        )
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", noCoordinates.id) } returns
+        noCoordinates
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", unresolved.id) } returns unresolved
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf(noCoordinates.id, unresolved.id)
+    every { snapshot.get("showcaseMetadata") } returns null
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    sharingRepository = sharingRepository,
+                    document = document,
+                    resolver = LocationNameResolver { null },
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(listOf("", ""), result.showcase.map { it.location })
+  }
+
+  @Test
   fun missingProfileReturnsNullWithoutReadingShowcase() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
@@ -172,6 +221,73 @@ class FirestoreFriendProfileRepositoryTest {
       failed = true
     }
     assertTrue(failed)
+  }
+
+  @Test
+  fun malformedMetadataValuesAreIgnoredAndByteArrayPhotosAreAccepted() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val sharingRepository = mockk<MonumentSharingRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val photo = byteArrayOf(6, 7)
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", "private-guide") } returns null
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("private-guide")
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(
+            42,
+            mapOf("title" to "Missing id", "location" to ""),
+            mapOf("id" to "missing-title", "location" to ""),
+            mapOf("id" to "missing-location", "title" to "Missing location"),
+            mapOf(
+                "id" to "private-guide",
+                "title" to "Private guide",
+                "location" to "Paris, France",
+                "photoReference" to 42,
+                "photo" to photo,
+            ),
+            mapOf(
+                "id" to "unsupported-photo",
+                "title" to "Unsupported photo",
+                "location" to "",
+                "photo" to 42,
+            ),
+        )
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    sharingRepository = sharingRepository,
+                    document = document,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(1, result.showcase.size)
+    assertEquals("Private guide", result.showcase.single().title)
+    assertTrue(result.showcase.single().photoBytes?.contentEquals(photo) == true)
+    assertEquals(null, result.showcase.single().photoReference)
+  }
+
+  @Test
+  fun nonListShowcaseValuesAreTreatedAsEmpty() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns "not-a-list"
+    every { snapshot.get("showcaseMetadata") } returns null
+
+    val result =
+        checkNotNull(
+            repository(profileRepository = profileRepository, document = document)
+                .getFriendProfile("friend-1")
+        )
+
+    assertTrue(result.showcase.isEmpty())
   }
 
   private fun repository(
