@@ -2429,6 +2429,7 @@ class MainActivityNavigationTest {
                           ),
                   )
             },
+        wishlistRepository = FakeWishlistRepository(),
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
