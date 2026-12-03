@@ -69,6 +69,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -364,6 +366,13 @@ private fun SettingsContent(
             modifier
                 .fillMaxSize()
                 .blur(if (isAchievementsExpanded) 8.dp else 0.dp)
+                .then(
+                    if (isAchievementsExpanded) {
+                      Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    } else {
+                      Modifier
+                    }
+                )
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
