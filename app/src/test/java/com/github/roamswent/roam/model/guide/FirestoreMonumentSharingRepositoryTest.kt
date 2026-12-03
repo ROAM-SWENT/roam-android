@@ -1,6 +1,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.guide
 
@@ -184,6 +185,7 @@ class FirestoreMonumentSharingRepositoryTest {
                   audience = audience,
                   sharedWithUids = sharedWithUids,
                   dismissedByUids = dismissedByUids,
+                  sharedAtMillis = 1_800_000_000_123,
               ),
       )
 
@@ -235,6 +237,28 @@ class FirestoreMonumentSharingRepositoryTest {
   }
 
   // region setShareAudience tests
+
+  @Test
+  fun explicitSharesUseServerTimeAndUnsharingDeletesIt() = runTest {
+    val updates = setupTransaction()
+    repository.setShareAudience(guideId, ShareAudience.ALL_FRIENDS)
+    assertEquals(
+        FieldValue.serverTimestamp(),
+        updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD],
+    )
+    repository.setShareAudience(guideId, ShareAudience.SELECTED_FRIENDS, emptySet())
+    assertEquals(
+        FieldValue.serverTimestamp(),
+        updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD],
+    )
+    repository.grantAccess(guideId, setOf("friend"))
+    assertEquals(
+        FieldValue.serverTimestamp(),
+        updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD],
+    )
+    repository.setShareAudience(guideId, ShareAudience.NONE)
+    assertEquals(FieldValue.delete(), updates.captured[GuideFirestoreMapper.SHARED_AT_FIELD])
+  }
 
   @Test
   fun setShareAudienceSelectedFriendsWritesSortedRecipientsAndClearsDismissed() = runTest {
@@ -450,6 +474,7 @@ class FirestoreMonumentSharingRepositoryTest {
             audience = ShareAudience.SELECTED_FRIENDS,
             sharedWithUids = setOf("friend-1", "friend-2"),
             dismissedByUids = setOf("dismissed-1"),
+            sharedAtMillis = 1_800_000_000_123,
         )
     stubGetShareSettingsSnapshot(
         exists = true,
@@ -580,6 +605,26 @@ class FirestoreMonumentSharingRepositoryTest {
     assertThrowsSuspending<CancellationException> {
       repository.getSharedGuideFrom(ownerUid, guideId)
     }
+  }
+
+  @Test
+  fun friendReadingASharedGuideReceivesItsWikidataId() = runTest {
+    // Shared guides are the owner's saved guide documents, so the QID needs no sharing-specific
+    // mapping.
+    val shared = expectedGuide(guideId, ShareAudience.ALL_FRIENDS).copy(wikidataId = "Q243")
+    val doc = mockk<QueryDocumentSnapshot>()
+    every { doc.id } returns guideId
+    every { doc.exists() } returns true
+    every { doc.data } returns GuideFirestoreMapper.toFields(shared)
+    val ref = mockk<DocumentReference>()
+    every { ownerSavedGuidesCollection.document(guideId) } returns ref
+    every { ref.get() } returns Tasks.forResult(doc)
+    every { allFriendsQuery.get() } returns Tasks.forResult(mockQuerySnapshot(doc))
+    every { allFollowersQuery.get() } returns Tasks.forResult(mockQuerySnapshot())
+    every { selectedQuery.get() } returns Tasks.forResult(mockQuerySnapshot())
+
+    assertEquals(shared, repository.getSharedGuideFrom(ownerUid, guideId))
+    assertEquals(listOf(shared), repository.getSharedGuidesFrom(ownerUid))
   }
 
   @Test

@@ -2,6 +2,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,15 +78,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
+import com.github.roamswent.roam.model.follow.FirestoreFollowRepository
+import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
+import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestCategories
+import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -92,6 +102,14 @@ import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
+import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
+import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
+import com.github.roamswent.roam.ui.profile.ProfileTab
+import com.github.roamswent.roam.ui.profile.ProfileTabSelector
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
 import com.github.roamswent.roam.ui.theme.GoogleBrandBlue
 import com.github.roamswent.roam.ui.theme.ScanTeal
@@ -132,6 +150,10 @@ fun SettingsScreen(
     onSignedOut: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.AUTO,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
+    initialTab: ProfileTab = ProfileTab.Overview,
+    profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    isOnline: Boolean = true,
+    onSeeAllAchievementsClick: () -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -151,7 +173,32 @@ fun SettingsScreen(
                         ?: FirestoreNotificationInstallationRepository(),
             )
           }
+  val resolvedOverviewViewModel =
+      profileOverviewViewModel
+          ?: viewModel {
+            val savedGuideRepository = FirestoreSavedGuideRepository()
+            val friendRepository = FirestoreFriendRepository()
+            ProfileOverviewViewModel(
+                achievementEvaluator =
+                    DefaultAchievementEvaluatorProvider(
+                            savedGuideRepository = savedGuideRepository,
+                            friendRepository = friendRepository,
+                            cityResolver =
+                                LocationNameCityResolver(
+                                    AndroidLocationNameResolver(context.applicationContext)
+                                ),
+                        )
+                        .asLazyEvaluator(),
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = friendRepository,
+                wishlistRepository = FirestoreWishlistRepository(),
+                followRepository = FirestoreFollowRepository(),
+                publicProfileRepository =
+                    publicProfileRepository ?: FirestorePublicProfileRepository(),
+            )
+          }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
+  val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
@@ -260,6 +307,11 @@ fun SettingsScreen(
         interests = uiState.interests,
         onAddInterest = resolvedSettingsViewModel::addInterest,
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
+        initialTab = initialTab,
+        isOnline = isOnline,
+        overviewUiState = overviewUiState,
+        onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
+        onSeeAllAchievementsClick = onSeeAllAchievementsClick,
     )
   }
 }
@@ -281,8 +333,20 @@ private fun SettingsContent(
     onAddInterest: (String) -> Unit,
     onRemoveInterest: (String) -> Unit,
     modifier: Modifier = Modifier,
+    initialTab: ProfileTab,
+    isOnline: Boolean,
+    overviewUiState: ProfileOverviewUiState,
+    onRefreshOverview: () -> Unit,
+    onSeeAllAchievementsClick: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
+  var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+
+  LaunchedEffect(selectedTab, isOnline) {
+    if (selectedTab == ProfileTab.Overview) {
+      onRefreshOverview()
+    }
+  }
 
   Box(
       modifier =
@@ -302,34 +366,67 @@ private fun SettingsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(
-          text = stringResource(R.string.settings_title),
+          text = stringResource(R.string.profile_title),
           style = MaterialTheme.typography.headlineMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.testTag(C.Tag.profile_title),
       )
-      ProfileCard(
-          profile = profile,
-          onSignOutClick = onSignOutClick,
-          onRenameUsername = onRenameUsername,
-          onAvatarSelected = onAvatarSelected,
-          onRemoveAvatar = onRemoveAvatar,
-      )
-      PermissionsCard(
-          cameraPermissionGranted = cameraPermissionGranted,
-          locationPermissionGranted = locationPermissionGranted,
-          notificationPermissionGranted = notificationPermissionGranted,
-          onManagePermissionsClick = onManagePermissionsClick,
-      )
-      InterestsCard(
-          interests = interests,
-          onRemoveInterest = onRemoveInterest,
-          onAddInterestClick = { showAddInterestDialog = true },
-      )
-      ThemeCard(
-          themeMode = themeMode,
-          onThemeSelected = onThemeModeSelected,
-      )
-      LanguageCard()
+      ProfileTabSelector(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+      when (selectedTab) {
+        ProfileTab.Overview ->
+            ProfileOverviewContent(
+                header =
+                    ProfileOverviewHeader(
+                        initial = profile.initial,
+                        displayName = profile.username.ifBlank { profile.email },
+                        email = profile.email,
+                        provider = profile.provider,
+                        avatarBytes = profile.avatarBytes,
+                    ),
+                statsSection = {
+                  ProfileOverviewStatsSection(
+                      uiState = overviewUiState,
+                      onRetry = onRefreshOverview,
+                  )
+                },
+                achievementsSection = {
+                  ProfileOverviewAchievementsSection(
+                      uiState = overviewUiState,
+                      onSeeAllClick = onSeeAllAchievementsClick,
+                  )
+                },
+            )
+        ProfileTab.Settings ->
+            Column(
+                modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_settings_container),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              ProfileCard(
+                  profile = profile,
+                  onSignOutClick = onSignOutClick,
+                  onRenameUsername = onRenameUsername,
+                  onAvatarSelected = onAvatarSelected,
+                  onRemoveAvatar = onRemoveAvatar,
+              )
+              PermissionsCard(
+                  cameraPermissionGranted = cameraPermissionGranted,
+                  locationPermissionGranted = locationPermissionGranted,
+                  notificationPermissionGranted = notificationPermissionGranted,
+                  onManagePermissionsClick = onManagePermissionsClick,
+              )
+              InterestsCard(
+                  interests = interests,
+                  onRemoveInterest = onRemoveInterest,
+                  onAddInterestClick = { showAddInterestDialog = true },
+              )
+              ThemeCard(
+                  themeMode = themeMode,
+                  onThemeSelected = onThemeModeSelected,
+              )
+              LanguageCard()
+            }
+      }
     }
   }
 

@@ -79,12 +79,19 @@ internal object GuideDocumentSize {
       fieldsSize += fieldSize("discoveryDate", NUMBER_SIZE_BYTES)
     }
 
+    guide.wikidataId?.let {
+      fieldsSize += fieldSize(GuideFirestoreMapper.WIKIDATA_ID_FIELD, it.firestoreStringSize())
+    }
+
     fieldsSize += fieldSize(GuideFirestoreMapper.FAVORITE_FIELD, BOOLEAN_SIZE_BYTES)
     fieldsSize +=
         fieldSize(
             GuideFirestoreMapper.SHARE_AUDIENCE_FIELD,
             guide.shareSettings.audience.name.firestoreStringSize(),
         )
+    if (guide.shareSettings.sharedAtMillis != null) {
+      fieldsSize += fieldSize(GuideFirestoreMapper.SHARED_AT_FIELD, NUMBER_SIZE_BYTES)
+    }
     fieldsSize +=
         fieldSize(
             GuideFirestoreMapper.SHARING_ELIGIBILITY_FIELD,

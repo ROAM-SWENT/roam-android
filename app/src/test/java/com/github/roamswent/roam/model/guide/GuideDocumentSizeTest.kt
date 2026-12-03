@@ -91,6 +91,18 @@ class GuideDocumentSizeTest {
   }
 
   @Test
+  fun estimatesOptionalWikidataId() {
+    val base = guide(photoBytes = byteArrayOf(1, 2, 3))
+
+    // "wikidataId" (10 bytes + 1) and "Q243" (4 bytes + 1).
+    assertEquals(
+        16L,
+        GuideDocumentSize.estimatedBytes(base.copy(wikidataId = "Q243"), documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath),
+    )
+  }
+
+  @Test
   fun favoriteFlagHasTheSameSizeWhateverItsValue() {
     val notFavorite = guide(photoBytes = byteArrayOf(1, 2, 3))
 
@@ -169,6 +181,17 @@ class GuideDocumentSizeTest {
         21L,
         GuideDocumentSize.estimatedBytes(withDismissedUids, documentPath) -
             GuideDocumentSize.estimatedBytes(baseGuide, documentPath),
+    )
+  }
+
+  @Test
+  fun estimatesShareTimestamp() {
+    val base = guide(photoBytes = byteArrayOf())
+    val dated = base.copy(shareSettings = base.shareSettings.copy(sharedAtMillis = 123L))
+    assertEquals(
+        17L,
+        GuideDocumentSize.estimatedBytes(dated, documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath),
     )
   }
 

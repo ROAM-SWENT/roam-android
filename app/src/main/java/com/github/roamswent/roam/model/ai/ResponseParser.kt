@@ -3,6 +3,7 @@
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.monument.WikidataId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -15,8 +16,8 @@ import kotlinx.serialization.json.intOrNull
 /**
  * Turns the raw JSON text returned by Gemini into domain objects.
  *
- * Core identification and guide fields are required. Optional overview, timeline and coordinates
- * can be omitted. The text is trimmed and length-capped before it leaves this class.
+ * Core identification and guide fields are required. Optional overview, timeline, coordinates and
+ * Wikidata QID can be omitted. The text is trimmed and length-capped before it leaves this class.
  */
 object ResponseParser {
 
@@ -55,6 +56,9 @@ object ResponseParser {
         monumentLocation = root.optionalCoordinates("monumentLatitude", "monumentLongitude"),
         overview = root.optionalText("overview", MAX_OVERVIEW),
         timeline = root.optionalTimeline(),
+        // Like the coordinates, a missing or malformed QID gives null rather than a ParseException,
+        // so it never fails or retries an otherwise valid guide.
+        wikidataId = root.optionalWikidataId("wikidataId"),
     )
   }
 
@@ -160,6 +164,10 @@ object ResponseParser {
       null
     }
   }
+
+  /** Reads an optional QID: only a JSON string that [WikidataId] accepts, exactly as given. */
+  private fun JsonObject.optionalWikidataId(key: String): String? =
+      WikidataId.parseOrNull((this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content)
 
   private fun JsonObject.optionalNumber(key: String): Double? {
     val value = this[key] as? JsonPrimitive ?: return null
