@@ -215,3 +215,31 @@ val MaterialTheme.profileTabInactiveContent: Color
   @Composable get() = if (isDark) colorScheme.onSurfaceVariant else HomeAccentGreen
 
 private const val PHOTO_BUTTON_ALPHA = 0.85f
+
+/** Fill color of an achievement progress bar indicator. */
+val MaterialTheme.achievementProgressIndicator: Color
+  @Composable get() = LoadingProgressAccent
+
+/** Track color behind an achievement progress bar indicator. */
+val MaterialTheme.achievementProgressTrack: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else LoadingProgressTrack
+
+/** Container color of an unlocked achievement circular icon badge. */
+val MaterialTheme.achievementUnlockedBadgeContainer: Color
+  @Composable get() = HomeAccentGreen
+
+/** Icon tint drawn inside an unlocked achievement circular badge. */
+val MaterialTheme.achievementUnlockedBadgeIcon: Color
+  @Composable get() = OnBrand
+
+/** Container color of a locked (in-progress) achievement circular icon badge. */
+val MaterialTheme.achievementLockedBadgeContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerHighest else ScreenBackground
+
+/** Icon tint drawn inside a locked (in-progress) achievement circular badge. */
+val MaterialTheme.achievementLockedBadgeIcon: Color
+  @Composable get() = secondaryText
+
+/** Subtle divider color between achievement header and rows. */
+val MaterialTheme.achievementDivider: Color
+  @Composable get() = if (isDark) colorScheme.outlineVariant.copy(alpha = 0.5f) else DockOutline

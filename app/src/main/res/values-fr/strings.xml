@@ -472,6 +472,13 @@
     <string name="profile_overview_error_message">Impossible de charger votre vue d\'ensemble.</string>
     <string name="profile_overview_retry">Réessayer</string>
     <string name="profile_overview_offline_notice">Vous êtes hors ligne. Certaines statistiques peuvent ne pas être à jour.</string>
+    <string name="profile_achievements_expanded_title_format">Succès · %1$d / %2$d</string>
+    <string name="profile_achievements_close">Fermer les succès</string>
+    <string name="profile_achievements_obtained_header">Obtenus (%1$d)</string>
+    <string name="profile_achievements_obtained_empty">Aucun succès débloqué pour le moment.</string>
+    <string name="profile_achievements_unlocked_on">Débloqué le %1$s</string>
+    <string name="profile_achievements_in_progress_header">En cours (%1$d)</string>
+    <string name="profile_achievements_all_unlocked">Tous les succès sont débloqués !</string>
     <string name="explore_filter_all">Tous</string>
     <string name="explore_filter_mine">Mes découvertes</string>
     <string name="explore_filter_friends">Amis</string>

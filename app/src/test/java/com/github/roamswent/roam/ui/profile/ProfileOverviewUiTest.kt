@@ -17,6 +17,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -403,6 +405,9 @@ class ProfileOverviewUiTest {
         .assertIsDisplayed()
         .performClick()
     assertEquals(1, seeAllClicks)
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_close).performClick()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_overlay_card).assertCountEquals(0)
 
     // Switch Overview -> Settings -> Overview and verify refresh runs again
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performScrollTo().performClick()
@@ -522,6 +527,46 @@ class ProfileOverviewUiTest {
     assertEquals(0, evaluator.evaluateAndUnlockCalls)
     assertEquals(1, evaluator.getProgressCalls)
     composeTestRule.onNodeWithTag(C.Tag.profile_overview_offline_notice).assertIsDisplayed()
+  }
+
+  @Test
+  fun settingsScreen_expandedAchievementsOverlayHidesBackgroundFromAccessibility() {
+    val overviewViewModel =
+        ProfileOverviewViewModel(
+            achievementEvaluator = FakeEvaluator(sampleProgress(citiesCount = 2)),
+            savedGuideRepository = FakeSavedGuideRepo { emptyList() },
+            friendRepository = FakeFriendRepo(emptyList()),
+            wishlistRepository = FakeWishlistRepo(),
+        )
+
+    renderSettingsScreenWithOverview(overviewViewModel = overviewViewModel)
+
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      overviewViewModel.uiState.value.hasLoaded && !overviewViewModel.uiState.value.isLoading
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_achievements_card)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.profile_title).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).assertDoesNotExist()
+    composeTestRule
+        .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        .assertCountEquals(1)
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_close).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_overlay_card).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).performScrollTo().assertIsDisplayed()
   }
 
   private class FakeEvaluator(private val progress: List<AchievementProgress>) :
