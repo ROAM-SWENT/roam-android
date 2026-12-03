@@ -1,6 +1,9 @@
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
+import java.text.Normalizer
+import java.util.Locale
+
 internal data class ExploreSharedPin(val ownerUid: String, val monument: ExploreMonument) {
   val key = ownerUid to monument.guideId
 }
@@ -13,25 +16,36 @@ internal data class ExploreFriendPinGroup(val pins: List<ExploreSharedPin>) {
   val additionalOwnerCount = ownerUids.size - visibleOwnerUids.size
 }
 
-/** Groups shared pins by Wikidata ID, keeping each unidentified guide in its own group. */
+/**
+ * Groups shared pins by Wikidata ID, or by normalized name and proximity when both IDs are absent.
+ */
 internal fun List<ExploreFriendMonuments>.groupFriendPins(): List<ExploreFriendPinGroup> {
   val groupsById = mutableMapOf<String, MutableList<ExploreSharedPin>>()
+  val groupsWithoutIdByName = mutableMapOf<String, MutableList<MutableList<ExploreSharedPin>>>()
   val groups = mutableListOf<MutableList<ExploreSharedPin>>()
   val pins = flatMap { friend -> friend.monuments.map { ExploreSharedPin(friend.ownerUid, it) } }
   for (pin in pins.sortedWith(friendPinOrder)) {
-    val id = pin.monument.wikidataId
+    val monument = pin.monument
+    val id = monument.wikidataId
     val group =
-        if (id == null) mutableListOf<ExploreSharedPin>().also(groups::add)
-        else groupsById.getOrPut(id) { mutableListOf<ExploreSharedPin>().also(groups::add) }
+        if (id != null) {
+          groupsById.getOrPut(id) { mutableListOf<ExploreSharedPin>().also(groups::add) }
+        } else {
+          val name =
+              Normalizer.normalize(monument.name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFC)
+          val candidates = groupsWithoutIdByName.getOrPut(name) { mutableListOf() }
+          // Compare against the group's stable anchor so a chain of nearby scans cannot extend it.
+          candidates.firstOrNull {
+            it.first().monument.coordinates.distanceTo(monument.coordinates) <= SAME_MONUMENT_METRES
+          }
+              ?: mutableListOf<ExploreSharedPin>().also {
+                candidates.add(it)
+                groups.add(it)
+              }
+        }
     group.add(pin)
   }
   return groups.map(::ExploreFriendPinGroup)
-}
-
-/** Counts each Wikidata ID once and each unidentified shared guide separately. */
-internal fun List<ExploreFriendMonuments>.countDistinctSharedMonuments(): Int {
-  val ids = flatMap { friend -> friend.monuments.map { it.wikidataId } }
-  return ids.filterNotNull().toSet().size + ids.count { it == null }
 }
 
 private val friendPinOrder =
@@ -42,4 +56,5 @@ private val friendPinOrder =
         { it.monument.guideId },
     )
 
+private const val SAME_MONUMENT_METRES = 50.0
 internal const val MAX_STACKED_AVATARS = 3

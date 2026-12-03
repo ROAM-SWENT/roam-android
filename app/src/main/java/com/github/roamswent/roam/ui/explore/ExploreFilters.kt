@@ -109,7 +109,7 @@ internal fun filterExploreMap(
       friendGroups = groups,
       friendOptions = friends,
       summaryOwners = if (showSummary) groups.flatMap { it.ownerUids }.distinct() else emptyList(),
-      summaryMonumentCount = if (showSummary) visibleFriends.countDistinctSharedMonuments() else 0,
+      summaryMonumentCount = if (showSummary) groups.size else 0,
       nearby = recommendations,
       friendsStatus = friendsStatus,
   )

@@ -51,8 +51,8 @@ class ExploreFiltersTest {
     assertTrue(shared.personal.isEmpty())
     assertTrue(shared.nearby.isEmpty())
     assertEquals(listOf("alice", "bob"), shared.summaryOwners)
-    assertEquals(3, shared.summaryMonumentCount)
-    assertEquals(3, shared.friendGroups.size)
+    assertEquals(2, shared.summaryMonumentCount)
+    assertEquals(2, shared.friendGroups.size)
 
     val recommendations = using(ExploreFilter.NEARBY)
     assertTrue(recommendations.personal.isEmpty())

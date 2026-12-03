@@ -50,17 +50,19 @@ class ExploreFriendPinTest {
   }
 
   @Test
-  fun unidentifiedScansStaySeparateEvenAtTheSameLocation() {
+  fun unidentifiedScansMatchByNormalizedNameAndDistanceFromTheAnchor() {
     val groups =
         listOf(
-                shares("alice", pin("a", "Clock tower", 0.0, null)),
-                shares("bob", pin("b", "Clock tower", 0.0, null)),
-                shares("cora", pin("c", "Clock tower", 0.0, "Q1")),
+                shares("alice", pin("a", "Caf\u00e9 clock tower", 0.0, null)),
+                shares("bob", pin("b", " CAFE\u0301 CLOCK TOWER ", 0.00035, null)),
+                shares("cora", pin("c", "Caf\u00e9 clock tower", 0.00070, null)),
+                shares("dora", pin("d", "Town hall", 0.0, null)),
+                shares("emma", pin("e", "Caf\u00e9 clock tower", 0.0, "Q1")),
             )
             .groupFriendPins()
 
     assertEquals(
-        listOf(listOf("a"), listOf("b"), listOf("c")),
+        listOf(listOf("a", "b"), listOf("d"), listOf("e"), listOf("c")),
         groups.map { group -> group.pins.map { it.monument.guideId } },
     )
   }
