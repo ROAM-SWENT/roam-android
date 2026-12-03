@@ -12,6 +12,8 @@ import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
@@ -64,6 +66,7 @@ data class ProfileOverviewUiState(
     val hasError: Boolean = false,
     val stats: ProfileOverviewStats = ProfileOverviewStats(),
     val achievements: List<AchievementProgress> = emptyList(),
+    val showcase: List<ShowcaseMonument> = emptyList(),
 ) {
   /** Number of achievements currently unlocked by the user. */
   val unlockedCount: Int
@@ -113,6 +116,7 @@ class ProfileOverviewViewModel(
     private val wishlistRepository: WishlistRepository,
     private val followRepository: FollowRepository? = null,
     private val publicProfileRepository: PublicProfileRepository? = null,
+    private val showcaseRepository: ShowcaseRepository? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ProfileOverviewUiState())
@@ -141,6 +145,7 @@ class ProfileOverviewViewModel(
         val progress = loadAchievementProgress(isOnline = isOnline)
 
         val wishlist = loadOptionalOrDefault(emptyList()) { wishlistRepository.getWishlist() }
+        val showcase = loadShowcaseOrDefault()
         val publicProfile =
             loadOptionalOrDefault(null) { publicProfileRepository?.getCurrentProfile() }
         val isPublicAccount = publicProfile?.isPublic == true
@@ -180,6 +185,7 @@ class ProfileOverviewViewModel(
                         followingCount = followingCount,
                     ),
                 achievements = progress,
+                showcase = showcase,
             )
       } catch (exception: CancellationException) {
         throw exception
@@ -225,6 +231,15 @@ class ProfileOverviewViewModel(
       } catch (_: Exception) {
         default
       }
+
+  private suspend fun loadShowcaseOrDefault(): List<ShowcaseMonument> {
+    val repository = showcaseRepository ?: return emptyList()
+    return loadOptionalOrDefault(emptyList()) {
+      val available = repository.getAvailableMonuments()
+      val byId = available.associateBy(ShowcaseMonument::id)
+      repository.getSelectedMonumentIds().distinct().mapNotNull(byId::get)
+    }
+  }
 
   private fun countVisitedWishlistItems(
       wishlist: List<WishlistItem>,

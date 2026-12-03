@@ -98,6 +98,7 @@ import com.github.roamswent.roam.model.notification.NotificationInstallationRepo
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.resources.C
@@ -110,6 +111,7 @@ import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionCon
 import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
+import com.github.roamswent.roam.ui.profile.ProfileOverviewShowcaseSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
@@ -159,6 +161,7 @@ fun SettingsScreen(
     profileOverviewViewModel: ProfileOverviewViewModel? = null,
     isOnline: Boolean = true,
     onSeeAllAchievementsClick: () -> Unit = {},
+    onEditShowcaseClick: () -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -200,6 +203,12 @@ fun SettingsScreen(
                 followRepository = FirestoreFollowRepository(),
                 publicProfileRepository =
                     publicProfileRepository ?: FirestorePublicProfileRepository(),
+                showcaseRepository =
+                    FirestoreShowcaseRepository(
+                        savedGuideRepository = savedGuideRepository,
+                        locationNameResolver =
+                            AndroidLocationNameResolver(context.applicationContext),
+                    ),
             )
           }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
@@ -331,6 +340,7 @@ fun SettingsScreen(
         overviewUiState = overviewUiState,
         onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
+        onEditShowcaseClick = onEditShowcaseClick,
         hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
         onChangePasswordClick = {
           resolvedSettingsViewModel.clearPasswordChangeFeedback()
@@ -386,6 +396,7 @@ private fun SettingsContent(
     overviewUiState: ProfileOverviewUiState,
     onRefreshOverview: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
+    onEditShowcaseClick: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -442,6 +453,12 @@ private fun SettingsContent(
                   ProfileOverviewAchievementsSection(
                       uiState = overviewUiState,
                       onSeeAllClick = onSeeAllAchievementsClick,
+                  )
+                },
+                showcaseSection = {
+                  ProfileOverviewShowcaseSection(
+                      uiState = overviewUiState,
+                      onEditClick = onEditShowcaseClick,
                   )
                 },
             )

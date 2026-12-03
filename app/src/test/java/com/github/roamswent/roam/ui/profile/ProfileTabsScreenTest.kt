@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.CameraPermissionState
@@ -150,6 +151,64 @@ class ProfileTabsScreenTest {
     composeTestRule.onNodeWithText("Achievements Slot Content").assertIsDisplayed()
     composeTestRule.onNodeWithText("   ").assertDoesNotExist()
     composeTestRule.onNodeWithText("  ").assertDoesNotExist()
+  }
+
+  @Test
+  fun showcaseSection_rendersSelectedMonumentsAndEditAction() {
+    var editClicks = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState =
+                ProfileOverviewUiState(
+                    hasLoaded = true,
+                    showcase =
+                        listOf(
+                            ShowcaseMonument("eiffel", "Eiffel Tower"),
+                            ShowcaseMonument("colosseum", "Colosseum"),
+                        ),
+                ),
+            onEditClick = { editClicks++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_card).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Monument showcase").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Your best discoveries").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Colosseum").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performClick()
+    assertEquals(1, editClicks)
+  }
+
+  @Test
+  fun showcaseSection_rendersEmptyMessage() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState = ProfileOverviewUiState(hasLoaded = true),
+            onEditClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_empty).assertIsDisplayed()
+    composeTestRule.onNodeWithText("No discoveries to show yet.").assertIsDisplayed()
+  }
+
+  @Test
+  fun showcaseSection_staysHiddenBeforeInitialLoad() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ProfileOverviewShowcaseSection(
+            uiState = ProfileOverviewUiState(isLoading = true),
+            onEditClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_showcase_card).assertCountEquals(0)
   }
 
   @Test
