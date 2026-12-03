@@ -433,6 +433,8 @@
     <string name="explore_filter_friends">Amis</string>
     <string name="explore_filter_nearby">À proximité</string>
     <string name="explore_filter_everyone">Tout le monde</string>
+    <string name="explore_friends_loading">Chargement des monuments partagés…</string>
+    <string name="explore_friends_load_error">Impossible de charger les monuments partagés.</string>
     <string name="explore_filter_empty">Aucun monument ne correspond à ces filtres.</string>
     <plurals name="explore_summary_monuments">
         <item quantity="one">%d monument partagé</item>

@@ -153,6 +153,8 @@
     <string name="explore_filter_friends">Friends</string>
     <string name="explore_filter_nearby">Nearby</string>
     <string name="explore_filter_everyone">Everyone</string>
+    <string name="explore_friends_loading">Loading shared monuments…</string>
+    <string name="explore_friends_load_error">Couldn’t load shared monuments.</string>
     <string name="explore_filter_empty">No monuments match these filters.</string>
     <plurals name="explore_summary_monuments">
         <item quantity="one">%d shared monument</item>

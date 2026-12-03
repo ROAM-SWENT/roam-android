@@ -323,6 +323,7 @@ fun ExploreScreen(
       val visibleMonuments = filtered.personal
       val nearbyMode = filtered.selection.category == ExploreFilter.NEARBY
       val friendsMode = filtered.selection.category == ExploreFilter.FRIENDS
+      val friendsLoaded = filtered.friendsStatus == ExploreFriendsStatus.LOADED
       val overlayHeight = maxHeight * 0.48f
       var topOverlayHeight by remember { mutableStateOf(0) }
       val mapTopPadding = with(LocalDensity.current) { topOverlayHeight.toDp() }
@@ -503,7 +504,8 @@ fun ExploreScreen(
             selectedGroup == null &&
                 selectedMonument == null &&
                 selectedNearby == null &&
-                friendsMode
+                friendsMode &&
+                (friendsLoaded || filtered.summaryOwners.isNotEmpty())
         ) {
           ExploreFriendSummary(
               filtered.summaryMonumentCount,
@@ -543,8 +545,22 @@ fun ExploreScreen(
                 onRetry = exploreViewModel::retryNearbyLandmarks,
             )
           }
+          if (friendsMode && !friendsLoaded && filtered.summaryOwners.isEmpty()) {
+            val message =
+                if (filtered.friendsStatus == ExploreFriendsStatus.LOADING)
+                    R.string.explore_friends_loading
+                else R.string.explore_friends_load_error
+            ExplorePreviewSurface(Modifier.testTag("explore_friends_status"), isExpanded = false) {
+              Text(
+                  stringResource(message),
+                  modifier = Modifier.padding(12.dp),
+                  style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+          }
           if (
               !nearbyMode &&
+                  (filtered.selection.category == ExploreFilter.MINE || friendsLoaded) &&
                   monumentsLoaded &&
                   visibleMonuments.isEmpty() &&
                   filtered.friends.isEmpty() &&

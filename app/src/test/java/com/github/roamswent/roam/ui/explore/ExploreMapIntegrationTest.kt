@@ -1541,12 +1541,42 @@ class ExploreMapIntegrationTest {
     composeTestRule.runOnIdle { assertEquals(listOf(personal.name), markers.map { it.title }) }
   }
 
+  @Test
+  fun friendsShowsLoadingAndFailureBeforeShowingAConfirmedEmptyState() {
+    val status = MutableStateFlow(ExploreFriendsStatus.LOADING)
+    showExplore(monument, friendsStatus = status)
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick()
+    val feedback = composeTestRule.onNodeWithTag("explore_friends_status")
+    val summary = composeTestRule.onNodeWithTag("explore_friend_summary")
+    val empty = composeTestRule.onNodeWithTag("explore_filter_empty")
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_friends_loading))
+        .assertIsDisplayed()
+    summary.assertDoesNotExist()
+    empty.assertDoesNotExist()
+
+    composeTestRule.runOnIdle { status.value = ExploreFriendsStatus.FAILED }
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_friends_load_error))
+        .assertIsDisplayed()
+    summary.assertDoesNotExist()
+    empty.assertDoesNotExist()
+
+    composeTestRule.runOnIdle { status.value = ExploreFriendsStatus.LOADED }
+    feedback.assertDoesNotExist()
+    composeTestRule.onNodeWithText("0 shared monuments").assertIsDisplayed()
+    empty.assertIsDisplayed()
+  }
+
   /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
   private fun showExplore(
       monument: ExploreMonument,
       permissionState: MutableStateFlow<LocationPermissionState> =
           MutableStateFlow(grantedLocationPermission),
       friendPins: MutableStateFlow<List<ExploreFriendMonuments>> = MutableStateFlow(emptyList()),
+      friendsStatus: MutableStateFlow<ExploreFriendsStatus> =
+          MutableStateFlow(ExploreFriendsStatus.LOADED),
       wishlistingFriends: List<PublicProfile> = emptyList(),
       wishlistWrite: MutableStateFlow<ExploreWishlistWrite?> = MutableStateFlow(null),
       wishlistStatus: ExploreWishlistStatus = ExploreWishlistStatus.UNAVAILABLE,
@@ -1577,8 +1607,9 @@ class ExploreMapIntegrationTest {
         filter: ExploreFilterSelection,
         friends: List<ExploreFriendMonuments>,
         landmarks: NearbyLandmarksState,
+        status: ExploreFriendsStatus,
     ) =
-        filterExploreMap(filter, guides, friends, landmarks)
+        filterExploreMap(filter, guides, friends, landmarks, status)
             .copy(
                 personal =
                     if (
@@ -1588,7 +1619,10 @@ class ExploreMapIntegrationTest {
                         listOf(monument)
                     else emptyList()
             )
-    val filteredMap = MutableStateFlow(filtered(selection.value, friendPins.value, nearby.value))
+    val filteredMap =
+        MutableStateFlow(
+            filtered(selection.value, friendPins.value, nearby.value, friendsStatus.value)
+        )
     doAnswer {
           selection.value = selection.value.copy(category = it.getArgument(0))
           null
@@ -1617,8 +1651,10 @@ class ExploreMapIntegrationTest {
     val permission = mock<LocationPermissionController>()
     whenever(permission.state).thenReturn(permissionState)
     composeTestRule.setContent {
-      LaunchedEffect(selection, friendPins, nearby) {
-        combine(selection, friendPins, nearby, ::filtered).collect { filteredMap.value = it }
+      LaunchedEffect(selection, friendPins, nearby, friendsStatus) {
+        combine(selection, friendPins, nearby, friendsStatus, ::filtered).collect {
+          filteredMap.value = it
+        }
       }
       SampleAppTheme(darkTheme = darkTheme.value, dynamicColor = false) {
         CompositionLocalProvider(LocalDensity provides Density(density.value)) {

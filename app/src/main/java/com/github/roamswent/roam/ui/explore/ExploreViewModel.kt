@@ -141,52 +141,59 @@ class ExploreViewModel(
           .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-  /** Reloads the friendship snapshot whenever Explore resumes collecting. */
-  val friendMonuments: StateFlow<List<ExploreFriendMonuments>> = flow {
+  /** Reloads on resume while retaining the previous pins until a new snapshot is available. */
+  internal val friendMonuments: StateFlow<ExploreFriendsState> =
+      observeFriends(friendRepository)
+          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
+
+  private fun observeFriends(friendRepository: FriendRepository): Flow<ExploreFriendsState> = flow {
+    emit(friendMonuments.value.copy(status = ExploreFriendsStatus.LOADING))
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
     if (friendUids.isNotEmpty()) {
       emitAll(
           combine(friendUids.map(::observeFriendMonuments)) { friends ->
-            friends.filter { it.monuments.isNotEmpty() }
+            ExploreFriendsState(
+                friends =
+                    friends.mapNotNull { it.getOrNull() }.filter { it.monuments.isNotEmpty() },
+                status =
+                    if (friends.any { it.isFailure }) ExploreFriendsStatus.FAILED
+                    else ExploreFriendsStatus.LOADED,
+            )
           }
       )
-    } else emit(emptyList())
+    } else emit(ExploreFriendsState(status = ExploreFriendsStatus.LOADED))
   }
       .catch { exception ->
         if (exception is CancellationException) throw exception
         Log.w(TAG, "Failed to load friends for Explore", exception)
-        emit(emptyList())
+        emit(friendMonuments.value.copy(status = ExploreFriendsStatus.FAILED))
       }
-      .stateIn(
-          viewModelScope,
-          SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-          emptyList(),
-      )
 
-  private fun observeFriendMonuments(ownerUid: String): Flow<ExploreFriendMonuments> = flow {
-    emit(ExploreFriendMonuments(ownerUid, null, emptyList()))
-    var profile: PublicProfile? = null
-    var profileLoaded = false
-    monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
-      val monuments = guides.toExploreMonuments()
-      val scanDates = buildMap {
-        for (guide in guides) {
-          val date = guide.discoveryDate
-          if (guide.location != null && date != null) put(guide.id, date)
+  private fun observeFriendMonuments(ownerUid: String): Flow<Result<ExploreFriendMonuments>> =
+      flow {
+        var profile: PublicProfile? = null
+        var profileLoaded = false
+        monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
+          val monuments = guides.toExploreMonuments()
+          val scanDates = buildMap {
+            for (guide in guides) {
+              val date = guide.discoveryDate
+              if (guide.location != null && date != null) put(guide.id, date)
+            }
+          }
+          emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
+          if (!profileLoaded && monuments.isNotEmpty()) {
+            profileLoaded = true
+            profile = loadFriendProfile(ownerUid)
+            emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
+          }
         }
       }
-      emit(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates))
-      if (!profileLoaded && monuments.isNotEmpty()) {
-        profileLoaded = true
-        profile = loadFriendProfile(ownerUid)
-        emit(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates))
-      }
-    }
-  }
+      .onEmpty { error("Shared guides completed without a snapshot") }
       .catch { exception ->
         if (exception is CancellationException) throw exception
         Log.w(TAG, "Failed to observe shared monuments from $ownerUid", exception)
-        emit(ExploreFriendMonuments(ownerUid, null, emptyList()))
+        emit(Result.failure(exception))
       }
 
   internal suspend fun checkWishlist(key: String): ExploreWishlistStatus {
@@ -342,7 +349,19 @@ class ExploreViewModel(
               friendMonuments,
               nearbyLandmarks,
           ) { selection, guides, friends, nearby ->
-            filterExploreMap(selection, guides.orEmpty(), friends, nearby)
+            val filtered =
+                filterExploreMap(
+                    selection,
+                    guides.orEmpty(),
+                    friends.friends,
+                    nearby,
+                    friends.status,
+                )
+            // Once a complete snapshot removes a friend, keep Everyone selected on later reloads.
+            if (filtered.selection != selection && filterSelection.value == selection) {
+              updateFilters(filtered.selection)
+            }
+            filtered
           }
           .stateIn(
               viewModelScope,
@@ -352,6 +371,7 @@ class ExploreViewModel(
                   emptyList(),
                   emptyList(),
                   NearbyLandmarksState.Idle,
+                  ExploreFriendsStatus.LOADING,
               ),
           )
 

@@ -46,6 +46,19 @@ internal class ExploreFilterPreferences(
 /** A nearby recommendation annotated with its membership in the user's collection. */
 internal data class ExploreNearbyEntry(val landmark: NearbyLandmark, val scanned: Boolean)
 
+/** Indicates whether a Friends snapshot is pending, confirmed, or incomplete due to an error. */
+internal enum class ExploreFriendsStatus {
+  LOADING,
+  LOADED,
+  FAILED,
+}
+
+/** Carries available friend pins separately from the current reload status. */
+internal data class ExploreFriendsState(
+    val friends: List<ExploreFriendMonuments> = emptyList(),
+    val status: ExploreFriendsStatus = ExploreFriendsStatus.LOADING,
+)
+
 /** Visible pin inputs and friend summary derived from unfiltered repository snapshots. */
 internal data class ExploreFilteredMap(
     val selection: ExploreFilterSelection,
@@ -56,6 +69,7 @@ internal data class ExploreFilteredMap(
     val summaryOwners: List<String>,
     val summaryMonumentCount: Int,
     val nearby: List<ExploreNearbyEntry>,
+    val friendsStatus: ExploreFriendsStatus,
 )
 
 /** Applies category and friend selections without changing data subscriptions or map framing. */
@@ -64,9 +78,13 @@ internal fun filterExploreMap(
     guides: List<Guide>,
     friends: List<ExploreFriendMonuments>,
     nearby: NearbyLandmarksState,
+    friendsStatus: ExploreFriendsStatus = ExploreFriendsStatus.LOADED,
 ): ExploreFilteredMap {
   val category = selection.category
-  val effectiveFriend = selection.friendUid?.takeIf { uid -> friends.any { it.ownerUid == uid } }
+  val effectiveFriend =
+      selection.friendUid?.takeIf { uid ->
+        friendsStatus != ExploreFriendsStatus.LOADED || friends.any { it.ownerUid == uid }
+      }
   val visibleFriends =
       when (category) {
         ExploreFilter.ALL -> friends
@@ -93,6 +111,7 @@ internal fun filterExploreMap(
       summaryOwners = if (showSummary) groups.flatMap { it.ownerUids }.distinct() else emptyList(),
       summaryMonumentCount = if (showSummary) visibleFriends.countDistinctSharedMonuments() else 0,
       nearby = recommendations,
+      friendsStatus = friendsStatus,
   )
 }
 
