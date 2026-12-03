@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -41,8 +43,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -65,6 +69,7 @@ import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionState
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionState
+import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.ScreenBackground
 import java.io.File
@@ -81,6 +86,7 @@ import org.mockito.Mockito
 import org.mockito.Mockito.timeout
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -139,6 +145,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -157,6 +164,7 @@ class SettingsScreenTest {
     composeTestRule.onNodeWithText("Google").assertIsDisplayed()
     composeTestRule
         .onNodeWithText(context.getString(R.string.settings_interests_title))
+        .performScrollTo()
         .assertIsDisplayed()
     composeTestRule.onNodeWithText("Architecture").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Camera permission").performScrollTo().assertIsDisplayed()
@@ -177,6 +185,28 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
+  fun passwordActionLabelMatchesLinkedProvider() {
+    val state = MutableStateFlow(SettingsUIState())
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_set_password))
+        .assertIsDisplayed()
+
+    state.value = SettingsUIState(hasEmailPasswordProvider = true)
+    composeTestRule.waitForIdle()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_change_password))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+    verify(viewModel).clearPasswordChangeFeedback()
+  }
+
+  @Test
   fun profileUsernameCanBeEditedAndSaved() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState)
@@ -188,6 +218,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -219,6 +250,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -234,6 +266,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun themeSegmentedButtons_allowSelectingOneTheme() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
@@ -243,6 +276,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -302,6 +336,7 @@ class SettingsScreenTest {
           darkTitleColor = MaterialTheme.colorScheme.onSurface.toArgb()
         }
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -339,16 +374,21 @@ class SettingsScreenTest {
     val darkPermissionsCard =
         composeTestRule
             .onNodeWithTag(C.Tag.settings_permissions_card)
+            .performScrollTo()
             .captureToImage()
             .asAndroidBitmap()
     val darkInterestsCard =
         composeTestRule
             .onNodeWithTag(C.Tag.settings_interests_card)
+            .performScrollTo()
             .captureToImage()
             .asAndroidBitmap()
-    composeTestRule.onNodeWithTag(C.Tag.settings_theme_card).performScrollTo()
     val darkThemeCard =
-        composeTestRule.onNodeWithTag(C.Tag.settings_theme_card).captureToImage().asAndroidBitmap()
+        composeTestRule
+            .onNodeWithTag(C.Tag.settings_theme_card)
+            .performScrollTo()
+            .captureToImage()
+            .asAndroidBitmap()
 
     assertEquals(darkBackgroundColor, darkBackground.getPixel(0, 0))
     assertNotEquals(ScreenBackground.toArgb(), darkBackground.getPixel(0, 0))
@@ -375,6 +415,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -398,6 +439,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -434,6 +476,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -464,6 +507,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -472,9 +516,12 @@ class SettingsScreenTest {
       }
     }
 
-    composeTestRule.onNodeWithTag(C.Tag.settings_manage_permissions_button).performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_manage_permissions_button)
+        .performScrollTo()
+        .performClick()
 
-    assertEquals(1, managePermissionsClicks)
+    composeTestRule.runOnIdle { assertEquals(1, managePermissionsClicks) }
   }
 
   /** Verifies that tapping Sign Out delegates to the ViewModel and credential manager. */
@@ -488,6 +535,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             credentialManager = credentialManager,
             cameraPermissionController = cameraController,
@@ -512,6 +560,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -559,6 +608,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -566,8 +616,14 @@ class SettingsScreenTest {
       }
     }
 
-    composeTestRule.onNodeWithText("No interests selected yet.").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(C.Tag.settings_add_interest_button).performClick()
+    composeTestRule
+        .onNodeWithText("No interests selected yet.")
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_add_interest_button)
+        .performScrollTo()
+        .performClick()
     UserInterestCategories.all.forEach { category ->
       composeTestRule
           .onNodeWithTag(C.Tag.settings_interest_option_prefix + category.id)
@@ -589,6 +645,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -616,6 +673,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -643,6 +701,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -673,6 +732,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,
@@ -704,6 +764,7 @@ class SettingsScreenTest {
       CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
         SampleAppTheme {
           SettingsScreen(
+              initialTab = ProfileTab.Settings,
               settingsViewModel = viewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
@@ -729,6 +790,7 @@ class SettingsScreenTest {
 
   /** Verifies that disposing the screen removes its lifecycle permission observer. */
   @Test
+  @Config(qualifiers = "w320dp")
   fun composition_removesPermissionObserverWhenDisposed() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
@@ -744,6 +806,7 @@ class SettingsScreenTest {
         SampleAppTheme {
           if (showScreen) {
             SettingsScreen(
+                initialTab = ProfileTab.Settings,
                 settingsViewModel = viewModel,
                 cameraPermissionController = cameraController,
                 locationPermissionController = locationController,
@@ -849,6 +912,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun languageCard_selectionState_englishSelectedWhenLocaleIsEn_regressionDetectsBrokenEnSelection() {
     try {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en"))
@@ -868,6 +932,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun languageCard_selectionState_frenchSelectedWhenLocaleIsFr_regressionDetectsBrokenFrSelection() {
     try {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("fr"))
@@ -909,6 +974,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun languageCard_tappingAlreadyExplicitlySelectedLanguage_skipsSetApplicationLocales_regressionRedundantLocaleCall() {
     try {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en"))
@@ -1036,6 +1102,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun avatarPicker_cancelled_doesNotUpload() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
@@ -1048,6 +1115,218 @@ class SettingsScreenTest {
 
     verify(viewModel, never()).uploadAvatar(any())
     verify(viewModel, never()).setAvatarError(any())
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun changePasswordDialog_submitsPasswordsAndClosesOnSuccess() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_current_field)
+        .performTextInput("oldPassword123")
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_new_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_confirmation_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_submit).performClick()
+
+    verify(viewModel)
+        .changePassword(
+            "oldPassword123",
+            "newPassword123",
+            "newPassword123",
+        )
+
+    state.value = state.value.copy(passwordChangeSucceeded = true)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertDoesNotExist()
+
+    assertEquals(
+        context.getString(R.string.settings_password_change_success),
+        ShadowToast.getTextOfLatestToast(),
+    )
+
+    verify(viewModel, times(2)).clearPasswordChangeFeedback()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun setPasswordDialog_submitsPasswordsAndClosesOnSuccess() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = false))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_set_password_title))
+        .assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_current_field).assertDoesNotExist()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_new_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_confirmation_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_submit).performClick()
+
+    verify(viewModel)
+        .setPassword(
+            any(),
+            any(),
+            eq("newPassword123"),
+            eq("newPassword123"),
+        )
+
+    state.value = state.value.copy(passwordChangeSucceeded = true)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertDoesNotExist()
+
+    assertEquals(
+        context.getString(R.string.settings_password_set_success),
+        ShadowToast.getTextOfLatestToast(),
+    )
+
+    verify(viewModel, times(2)).clearPasswordChangeFeedback()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun changePasswordDialog_passwordVisibilityCanBeToggled() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true)))
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    val fields =
+        listOf(
+            C.Tag.settings_password_current_field to C.Tag.settings_password_current_visibility,
+            C.Tag.settings_password_new_field to C.Tag.settings_password_new_visibility,
+            C.Tag.settings_password_confirmation_field to
+                C.Tag.settings_password_confirmation_visibility,
+        )
+
+    val password = "password123"
+    val maskedPassword = "\u2022".repeat(password.length)
+
+    fields.forEach { (fieldTag, visibilityTag) ->
+      val field = composeTestRule.onNodeWithTag(fieldTag, useUnmergedTree = true)
+      val toggle = composeTestRule.onNodeWithTag(visibilityTag, useUnmergedTree = true)
+
+      fun displayedText(): String {
+        val results = mutableListOf<TextLayoutResult>()
+        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results.first().layoutInput.text.text
+      }
+
+      field.performTextInput(password)
+      assertEquals(maskedPassword, displayedText())
+
+      toggle.performSemanticsAction(SemanticsActions.OnClick)
+      assertEquals(password, displayedText())
+
+      toggle.performSemanticsAction(SemanticsActions.OnClick)
+      assertEquals(maskedPassword, displayedText())
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun changePasswordDialog_loadingDisablesAllControls() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    state.value = state.value.copy(isPasswordChanging = true)
+    composeTestRule.waitForIdle()
+
+    val disabledTags =
+        listOf(
+            C.Tag.settings_password_current_field,
+            C.Tag.settings_password_new_field,
+            C.Tag.settings_password_confirmation_field,
+            C.Tag.settings_password_current_visibility,
+            C.Tag.settings_password_new_visibility,
+            C.Tag.settings_password_confirmation_visibility,
+            C.Tag.settings_password_submit,
+            C.Tag.settings_password_cancel,
+        )
+
+    disabledTags.forEach { tag ->
+      composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    composeTestRule
+        .onNode(
+            hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate),
+            useUnmergedTree = true,
+        )
+        .assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun changePasswordDialog_displaysErrorAndRemainsOpen() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    val errorRes = R.string.settings_error_sign_out
+
+    state.value = state.value.copy(passwordChangeErrorMsg = errorRes)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText(context.getString(errorRes)).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun changePasswordDialog_cancelClosesDialogAndClearsFeedback() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true)))
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_cancel).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertDoesNotExist()
+
+    verify(viewModel, times(2)).clearPasswordChangeFeedback()
+    verify(viewModel, never()).changePassword(any(), any(), any())
   }
 
   private fun renderSettingsWithPickerResult(
@@ -1081,6 +1360,7 @@ class SettingsScreenTest {
       CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
         SampleAppTheme {
           SettingsScreen(
+              initialTab = ProfileTab.Settings,
               settingsViewModel = viewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
@@ -1100,6 +1380,7 @@ class SettingsScreenTest {
     composeTestRule.setContent {
       SampleAppTheme {
         SettingsScreen(
+            initialTab = ProfileTab.Settings,
             settingsViewModel = viewModel,
             cameraPermissionController = cameraController,
             locationPermissionController = locationController,

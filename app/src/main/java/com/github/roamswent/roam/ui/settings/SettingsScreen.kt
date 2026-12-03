@@ -2,6 +2,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,14 +63,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -76,15 +86,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
+import com.github.roamswent.roam.model.follow.FirestoreFollowRepository
+import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
+import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestCategories
+import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -92,6 +110,15 @@ import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.AchievementsExpandedOverlay
+import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
+import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
+import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
+import com.github.roamswent.roam.ui.profile.ProfileTab
+import com.github.roamswent.roam.ui.profile.ProfileTabSelector
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
 import com.github.roamswent.roam.ui.theme.GoogleBrandBlue
 import com.github.roamswent.roam.ui.theme.ScanTeal
@@ -132,6 +159,10 @@ fun SettingsScreen(
     onSignedOut: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.AUTO,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
+    initialTab: ProfileTab = ProfileTab.Overview,
+    profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    isOnline: Boolean = true,
+    onSeeAllAchievementsClick: () -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -151,10 +182,39 @@ fun SettingsScreen(
                         ?: FirestoreNotificationInstallationRepository(),
             )
           }
+  val resolvedOverviewViewModel =
+      profileOverviewViewModel
+          ?: viewModel {
+            val savedGuideRepository = FirestoreSavedGuideRepository()
+            val friendRepository = FirestoreFriendRepository()
+            ProfileOverviewViewModel(
+                achievementEvaluator =
+                    DefaultAchievementEvaluatorProvider(
+                            savedGuideRepository = savedGuideRepository,
+                            friendRepository = friendRepository,
+                            cityResolver =
+                                LocationNameCityResolver(
+                                    AndroidLocationNameResolver(context.applicationContext)
+                                ),
+                        )
+                        .asLazyEvaluator(),
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = friendRepository,
+                wishlistRepository = FirestoreWishlistRepository(),
+                followRepository = FirestoreFollowRepository(),
+                publicProfileRepository =
+                    publicProfileRepository ?: FirestorePublicProfileRepository(),
+            )
+          }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
+  val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
+  var showChangePasswordDialog by remember { mutableStateOf(false) }
+  var isSettingPassword by remember { mutableStateOf(false) }
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
+  val passwordChangeSuccessMessage = stringResource(R.string.settings_password_change_success)
+  val passwordSetSuccessMessage = stringResource(R.string.settings_password_set_success)
   val errorMessage = uiState.errorMsg?.let { stringResource(it) }
   val usernameError = uiState.usernameErrorMsg?.let { stringResource(it) }
   val avatarError = uiState.avatarErrorMsg?.let { stringResource(it) }
@@ -193,6 +253,16 @@ fun SettingsScreen(
     errorMessage?.let { message ->
       Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
       resolvedSettingsViewModel.clearErrorMsg()
+    }
+  }
+
+  LaunchedEffect(uiState.passwordChangeSucceeded) {
+    if (uiState.passwordChangeSucceeded) {
+      val message =
+          if (isSettingPassword) passwordSetSuccessMessage else passwordChangeSuccessMessage
+      Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+      showChangePasswordDialog = false
+      resolvedSettingsViewModel.clearPasswordChangeFeedback()
     }
   }
 
@@ -260,6 +330,38 @@ fun SettingsScreen(
         interests = uiState.interests,
         onAddInterest = resolvedSettingsViewModel::addInterest,
         onRemoveInterest = resolvedSettingsViewModel::removeInterest,
+        initialTab = initialTab,
+        isOnline = isOnline,
+        overviewUiState = overviewUiState,
+        onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
+        onSeeAllAchievementsClick = onSeeAllAchievementsClick,
+        hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
+        onChangePasswordClick = {
+          resolvedSettingsViewModel.clearPasswordChangeFeedback()
+          isSettingPassword = !uiState.hasEmailPasswordProvider
+          showChangePasswordDialog = true
+        },
+    )
+  }
+
+  if (showChangePasswordDialog) {
+    ChangePasswordDialog(
+        isLoading = uiState.isPasswordChanging,
+        errorMessageRes = uiState.passwordChangeErrorMsg,
+        isSettingPassword = isSettingPassword,
+        onChangePassword = resolvedSettingsViewModel::changePassword,
+        onSetPassword = { newPassword, confirmation ->
+          resolvedSettingsViewModel.setPassword(
+              context,
+              credentialManager,
+              newPassword,
+              confirmation,
+          )
+        },
+        onDismiss = {
+          showChangePasswordDialog = false
+          resolvedSettingsViewModel.clearPasswordChangeFeedback()
+        },
     )
   }
 }
@@ -280,9 +382,24 @@ private fun SettingsContent(
     interests: List<String>,
     onAddInterest: (String) -> Unit,
     onRemoveInterest: (String) -> Unit,
+    hasEmailPasswordProvider: Boolean,
+    onChangePasswordClick: () -> Unit,
     modifier: Modifier = Modifier,
+    initialTab: ProfileTab,
+    isOnline: Boolean,
+    overviewUiState: ProfileOverviewUiState,
+    onRefreshOverview: () -> Unit,
+    onSeeAllAchievementsClick: () -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
+  var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+  var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
+
+  LaunchedEffect(selectedTab, isOnline) {
+    if (selectedTab == ProfileTab.Overview) {
+      onRefreshOverview()
+    }
+  }
 
   Box(
       modifier =
@@ -296,40 +413,93 @@ private fun SettingsContent(
         modifier =
             modifier
                 .fillMaxSize()
+                .blur(if (isAchievementsExpanded) 8.dp else 0.dp)
+                .then(
+                    if (isAchievementsExpanded) {
+                      Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    } else {
+                      Modifier
+                    }
+                )
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(
-          text = stringResource(R.string.settings_title),
+          text = stringResource(R.string.profile_title),
           style = MaterialTheme.typography.headlineMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.testTag(C.Tag.profile_title),
       )
-      ProfileCard(
-          profile = profile,
-          onSignOutClick = onSignOutClick,
-          onRenameUsername = onRenameUsername,
-          onAvatarSelected = onAvatarSelected,
-          onRemoveAvatar = onRemoveAvatar,
+      ProfileTabSelector(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+      when (selectedTab) {
+        ProfileTab.Overview ->
+            ProfileOverviewContent(
+                header =
+                    ProfileOverviewHeader(
+                        initial = profile.initial,
+                        displayName = profile.username.ifBlank { profile.email },
+                        email = profile.email,
+                        provider = profile.provider,
+                        avatarBytes = profile.avatarBytes,
+                    ),
+                statsSection = {
+                  ProfileOverviewStatsSection(
+                      uiState = overviewUiState,
+                      onRetry = onRefreshOverview,
+                  )
+                },
+                achievementsSection = {
+                  ProfileOverviewAchievementsSection(
+                      uiState = overviewUiState,
+                      onSeeAllClick = {
+                        isAchievementsExpanded = true
+                        onSeeAllAchievementsClick()
+                      },
+                  )
+                },
+            )
+        ProfileTab.Settings ->
+            Column(
+                modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_settings_container),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              ProfileCard(
+                  profile = profile,
+                  onSignOutClick = onSignOutClick,
+                  onRenameUsername = onRenameUsername,
+                  onAvatarSelected = onAvatarSelected,
+                  onRemoveAvatar = onRemoveAvatar,
+                  hasEmailPasswordProvider = hasEmailPasswordProvider,
+                  onChangePasswordClick = onChangePasswordClick,
+              )
+              PermissionsCard(
+                  cameraPermissionGranted = cameraPermissionGranted,
+                  locationPermissionGranted = locationPermissionGranted,
+                  notificationPermissionGranted = notificationPermissionGranted,
+                  onManagePermissionsClick = onManagePermissionsClick,
+              )
+              InterestsCard(
+                  interests = interests,
+                  onRemoveInterest = onRemoveInterest,
+                  onAddInterestClick = { showAddInterestDialog = true },
+              )
+              ThemeCard(
+                  themeMode = themeMode,
+                  onThemeSelected = onThemeModeSelected,
+              )
+              LanguageCard()
+            }
+      }
+    }
+    if (isAchievementsExpanded) {
+      AchievementsExpandedOverlay(
+          achievements = overviewUiState.achievements,
+          onDismiss = { isAchievementsExpanded = false },
+          modifier = modifier,
       )
-      PermissionsCard(
-          cameraPermissionGranted = cameraPermissionGranted,
-          locationPermissionGranted = locationPermissionGranted,
-          notificationPermissionGranted = notificationPermissionGranted,
-          onManagePermissionsClick = onManagePermissionsClick,
-      )
-      InterestsCard(
-          interests = interests,
-          onRemoveInterest = onRemoveInterest,
-          onAddInterestClick = { showAddInterestDialog = true },
-      )
-      ThemeCard(
-          themeMode = themeMode,
-          onThemeSelected = onThemeModeSelected,
-      )
-      LanguageCard()
     }
   }
 
@@ -502,6 +672,8 @@ private fun ProfileCard(
     onRenameUsername: (String) -> Unit,
     onAvatarSelected: () -> Unit,
     onRemoveAvatar: () -> Unit,
+    hasEmailPasswordProvider: Boolean,
+    onChangePasswordClick: () -> Unit,
 ) {
   var username by remember(profile.username) { mutableStateOf(profile.username) }
   Card(
@@ -601,6 +773,17 @@ private fun ProfileCard(
         )
       }
       Button(
+          onClick = onChangePasswordClick,
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_change_password_button),
+      ) {
+        Text(
+            stringResource(
+                if (hasEmailPasswordProvider) R.string.settings_change_password
+                else R.string.settings_set_password
+            )
+        )
+      }
+      Button(
           onClick = onSignOutClick,
           modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_sign_out_button),
           shape = RoundedCornerShape(14.dp),
@@ -616,6 +799,152 @@ private fun ProfileCard(
       }
     }
   }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    isLoading: Boolean,
+    errorMessageRes: Int?,
+    isSettingPassword: Boolean,
+    onChangePassword: (String, String, String) -> Unit,
+    onSetPassword: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  var currentPassword by remember { mutableStateOf("") }
+  var newPassword by remember { mutableStateOf("") }
+  var confirmation by remember { mutableStateOf("") }
+  var showCurrentPassword by remember { mutableStateOf(false) }
+  var showNewPassword by remember { mutableStateOf(false) }
+  var showConfirmation by remember { mutableStateOf(false) }
+
+  AlertDialog(
+      onDismissRequest = { if (!isLoading) onDismiss() },
+      modifier = Modifier.testTag(C.Tag.settings_change_password_dialog),
+      title = {
+        Text(
+            stringResource(
+                if (isSettingPassword) R.string.settings_set_password_title
+                else R.string.settings_change_password_title
+            )
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (!isSettingPassword) {
+            SettingsPasswordField(
+                value = currentPassword,
+                onValueChange = { currentPassword = it },
+                labelRes = R.string.settings_password_current_label,
+                fieldTag = C.Tag.settings_password_current_field,
+                isVisible = showCurrentPassword,
+                onVisibilityChange = { showCurrentPassword = !showCurrentPassword },
+                visibilityTag = C.Tag.settings_password_current_visibility,
+                enabled = !isLoading,
+            )
+          }
+          SettingsPasswordField(
+              value = newPassword,
+              onValueChange = { newPassword = it },
+              labelRes = R.string.settings_password_new_label,
+              fieldTag = C.Tag.settings_password_new_field,
+              isVisible = showNewPassword,
+              onVisibilityChange = { showNewPassword = !showNewPassword },
+              visibilityTag = C.Tag.settings_password_new_visibility,
+              enabled = !isLoading,
+          )
+          SettingsPasswordField(
+              value = confirmation,
+              onValueChange = { confirmation = it },
+              labelRes = R.string.sign_up_password_confirmation_label,
+              fieldTag = C.Tag.settings_password_confirmation_field,
+              isVisible = showConfirmation,
+              onVisibilityChange = { showConfirmation = !showConfirmation },
+              visibilityTag = C.Tag.settings_password_confirmation_visibility,
+              enabled = !isLoading,
+          )
+          errorMessageRes?.let { messageRes ->
+            Text(
+                text = stringResource(messageRes),
+                color = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+            onClick = {
+              if (isSettingPassword) {
+                onSetPassword(newPassword, confirmation)
+              } else {
+                onChangePassword(currentPassword, newPassword, confirmation)
+              }
+            },
+            enabled = !isLoading,
+            modifier = Modifier.testTag(C.Tag.settings_password_submit),
+        ) {
+          if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+          } else {
+            Text(
+                stringResource(
+                    if (isSettingPassword) R.string.settings_password_set_submit
+                    else R.string.settings_password_change_submit
+                )
+            )
+          }
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            enabled = !isLoading,
+            modifier = Modifier.testTag(C.Tag.settings_password_cancel),
+        ) {
+          Text(stringResource(R.string.settings_cancel))
+        }
+      },
+  )
+}
+
+@Composable
+private fun SettingsPasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    labelRes: Int,
+    fieldTag: String,
+    isVisible: Boolean,
+    onVisibilityChange: () -> Unit,
+    visibilityTag: String,
+    enabled: Boolean,
+) {
+  OutlinedTextField(
+      value = value,
+      onValueChange = onValueChange,
+      modifier = Modifier.fillMaxWidth().testTag(fieldTag),
+      label = { Text(stringResource(labelRes)) },
+      singleLine = true,
+      enabled = enabled,
+      visualTransformation =
+          if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+      trailingIcon = {
+        IconButton(
+            onClick = onVisibilityChange,
+            enabled = enabled,
+            modifier = Modifier.testTag(visibilityTag),
+        ) {
+          Icon(
+              imageVector =
+                  if (isVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+              contentDescription =
+                  stringResource(
+                      if (isVisible) R.string.settings_password_hide
+                      else R.string.settings_password_show
+                  ),
+          )
+        }
+      },
+  )
 }
 
 @Composable

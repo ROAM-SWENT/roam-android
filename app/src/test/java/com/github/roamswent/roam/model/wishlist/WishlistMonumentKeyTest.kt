@@ -1,4 +1,6 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 
 package com.github.roamswent.roam.model.wishlist
 
@@ -9,10 +11,44 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WishlistMonumentKeyTest {
+
+  @Test
+  fun sharedGuideKeysDistinguishOwnersAndSupportFirestoreIds() {
+    val first = WishlistMonumentKey.forSharedGuide("alice", "guide.with spaces")
+    assertTrue(WishlistMonumentKey.isValidKey(first))
+    assertEquals(first, WishlistMonumentKey.forSharedGuide("alice", "guide.with spaces"))
+    assertNotEquals(first, WishlistMonumentKey.forSharedGuide("bob", "guide.with spaces"))
+    assertNotEquals(first, WishlistMonumentKey.forSharedGuide("alice", "guide.with space"))
+    assertEquals("ref_alice~guide", WishlistMonumentKey.forSharedGuide("alice", "guide"))
+    assertThrowsIllegalArgument("slash") { WishlistMonumentKey.forSharedGuide("alice", "a/b") }
+    assertThrowsIllegalArgument("owner") { WishlistMonumentKey.forSharedGuide("a/b", "guide") }
+    assertThrowsIllegalArgument("blank") { WishlistMonumentKey.forSharedGuide("alice", " ") }
+    assertThrowsIllegalArgument("long") {
+      WishlistMonumentKey.forSharedGuide("alice", "g".repeat(129))
+    }
+  }
+
+  @Test
+  fun sharedGuideKeyErrorsNameTheInvalidId() {
+    val ownerError =
+        assertThrows(IllegalArgumentException::class.java) {
+          WishlistMonumentKey.forSharedGuide("a/b", "guide")
+        }
+    assertTrue(ownerError.message.orEmpty().contains("sourceOwnerUid"))
+    assertTrue(ownerError.message.orEmpty().contains("a/b"))
+
+    val guideError =
+        assertThrows(IllegalArgumentException::class.java) {
+          WishlistMonumentKey.forSharedGuide("alice", "x/y")
+        }
+    assertTrue(guideError.message.orEmpty().contains("sourceGuideId"))
+    assertTrue(guideError.message.orEmpty().contains("x/y"))
+  }
 
   @Test
   fun fromCoordinates_coarsensWithinSameCellAndDistinguishesDistinctCells() {
@@ -61,6 +97,31 @@ class WishlistMonumentKeyTest {
         "ref_owner-1~guide-no-loc",
         WishlistMonumentKey.forGuide("owner-1", unlocatedGuide),
     )
+  }
+
+  @Test
+  fun sharedGuideKeysArePerOwnerAndGuideAndMatchTheSharedGuideFormat() {
+    assertEquals("ref_owner-1~guide-1", WishlistMonumentKey.forSharedGuide("owner-1", "guide-1"))
+    assertNotEquals(
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide-1"),
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide-2"),
+    )
+    assertNotEquals(
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide-1"),
+        WishlistMonumentKey.forSharedGuide("owner-2", "guide-1"),
+    )
+    assertEquals(
+        "guide_5cad7c3fd275c9ff703e891e232f231fe4d4886cf766afa123682b18e20365e5",
+        WishlistMonumentKey.forSharedGuide("owner-1", "guide.with spaces"),
+    )
+    for (invalid in listOf("", " ", "a/b", "x".repeat(129))) {
+      assertThrowsIllegalArgument(invalid) {
+        WishlistMonumentKey.forSharedGuide("owner-1", invalid)
+      }
+    }
+    assertThrowsIllegalArgument("invalid owner") {
+      WishlistMonumentKey.forSharedGuide("bad owner", "guide")
+    }
   }
 
   @Test
@@ -199,5 +260,62 @@ class WishlistMonumentKeyTest {
       return
     }
     throw AssertionError("Expected IllegalArgumentException for $label")
+  }
+
+  private fun guideWith(wikidataId: String?, location: Coordinates?) =
+      Guide(
+          photoBytes = ByteArray(0),
+          monumentName = "Eiffel Tower",
+          confidence = 1.0,
+          history = "",
+          facts = emptyList(),
+          culture = "",
+          location = location,
+          wikidataId = wikidataId,
+      )
+
+  @Test
+  fun forGuide_prefersQidOverCoordinatesAndSharesItAcrossScanSpots() {
+    val first = guideWith("Q243", Coordinates(48.8581, 2.2941))
+    val farAway = guideWith("Q243", Coordinates(48.9, 2.4))
+
+    assertEquals("Q243", WishlistMonumentKey.forGuide("alice", first))
+    assertEquals(
+        WishlistMonumentKey.forGuide("alice", first),
+        WishlistMonumentKey.forGuide("bob", farAway),
+    )
+    assertEquals("Q243", WishlistMonumentKey.forGuide("alice", guideWith("Q243", null)))
+  }
+
+  @Test
+  fun forGuide_keepsLegacyKeysWithoutValidQid() {
+    val location = Coordinates(48.8581, 2.2941)
+    val expected = WishlistMonumentKey.fromCoordinates(location)
+
+    assertEquals(expected, WishlistMonumentKey.forGuide("alice", guideWith(null, location)))
+    assertEquals(expected, WishlistMonumentKey.forGuide("alice", guideWith("q243", location)))
+    assertEquals(
+        WishlistMonumentKey.fromFallback("alice", "id"),
+        WishlistMonumentKey.forGuide("alice", guideWith(null, null).copy(id = "id")),
+    )
+  }
+
+  @Test
+  fun forSharedGuide_withGuideUsesQidOrFallsBackToGuideKey() {
+    assertEquals("Q243", WishlistMonumentKey.forSharedGuide("alice", guideWith("Q243", null)))
+    assertEquals(
+        "ref_alice~g1",
+        WishlistMonumentKey.forSharedGuide("alice", guideWith(null, null).copy(id = "g1")),
+    )
+  }
+
+  @Test
+  fun qidKeysAreValidAndRecognised() {
+    assertEquals("Q1", WishlistMonumentKey.fromWikidataId("Q1"))
+    assertTrue(WishlistMonumentKey.isValidKey("Q243"))
+    assertEquals("Q243", WishlistMonumentKey.wikidataIdOf("Q243"))
+    assertNull(WishlistMonumentKey.wikidataIdOf("48858_2294"))
+    assertNull(WishlistMonumentKey.wikidataIdOf("ref_alice~Q243"))
+    assertThrowsIllegalArgument("qid") { WishlistMonumentKey.fromWikidataId("243") }
   }
 }

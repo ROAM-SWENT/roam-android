@@ -1,6 +1,7 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.theme
 
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ val MonumentShareUnavailableTitle = Color(0xFF2D2422)
 val MonumentShareUnavailableText = Color(0xFF6B625F)
 val SignOutContainer = Color(0xFFFFF1F0)
 val SignOutContent = Color(0xFFDB4038)
+val ShowcaseCountContainerLight = Color(0xFFCADFCC)
 /** Light-only colors of the offline Explore base map; use the theme-aware ones below. */
 val OfflineMapWaterLight = Color(0xFFCFE3E6)
 val OfflineMapLandLight = Color(0xFFF7F8F6)
@@ -103,6 +105,10 @@ val MaterialTheme.guideText: Color
 val MaterialTheme.guideCalloutContainer: Color
   @Composable get() = if (isDark) colorScheme.surfaceVariant else Color(0xFFE5EFE6)
 
+/** Soft green container for an empty-state icon or a tonal button. */
+val MaterialTheme.softAccentContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else Color(0xFFE5EFE6)
+
 /** Lighter green eyebrow in light mode; the subtitle accent in dark mode. */
 val MaterialTheme.guideEyebrow: Color
   @Composable get() = if (isDark) MaterialTheme.accentIcon else Color(0xFF347568)
@@ -127,6 +133,14 @@ val MaterialTheme.photoButtonContainer: Color
 /** Accent tint for icons drawn on a surface or on [photoButtonContainer]. */
 val MaterialTheme.accentIcon: Color
   @Composable get() = if (isDark) LoadingProgressAccent else HomeAccentGreen
+
+/** Teal text of a clickable link on a card surface. */
+val MaterialTheme.linkText: Color
+  @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
+/** The turquoise outline and pin on a Nearby marker's neutral surface. */
+val MaterialTheme.nearbyMarkerAccent: Color
+  @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
 
 /** Secondary text on a surface, such as a hint or an empty-state message. */
 val MaterialTheme.secondaryText: Color
@@ -180,4 +194,52 @@ val MaterialTheme.destructiveContainer: Color
 val MaterialTheme.destructiveContent: Color
   @Composable get() = if (isDark) colorScheme.error else SignOutContent
 
+/** Light-green pill behind the showcase selection count. */
+val MaterialTheme.showcaseCountContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else ShowcaseCountContainerLight
+
+/** Track container behind the Profile screen's pill-inside-pill tab switcher. */
+val MaterialTheme.profileTabTrackContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerLow else Color(0xFFE5EFE6)
+
+/** Active pill container for the selected Profile tab. */
+val MaterialTheme.profileTabActiveContainer: Color
+  @Composable get() = HomeAccentGreen
+
+/** Label color for the selected Profile tab. */
+val MaterialTheme.profileTabActiveContent: Color
+  @Composable get() = OnBrand
+
+/** Label color for an unselected Profile tab. */
+val MaterialTheme.profileTabInactiveContent: Color
+  @Composable get() = if (isDark) colorScheme.onSurfaceVariant else HomeAccentGreen
+
 private const val PHOTO_BUTTON_ALPHA = 0.85f
+
+/** Fill color of an achievement progress bar indicator. */
+val MaterialTheme.achievementProgressIndicator: Color
+  @Composable get() = LoadingProgressAccent
+
+/** Track color behind an achievement progress bar indicator. */
+val MaterialTheme.achievementProgressTrack: Color
+  @Composable get() = if (isDark) colorScheme.surfaceVariant else LoadingProgressTrack
+
+/** Container color of an unlocked achievement circular icon badge. */
+val MaterialTheme.achievementUnlockedBadgeContainer: Color
+  @Composable get() = HomeAccentGreen
+
+/** Icon tint drawn inside an unlocked achievement circular badge. */
+val MaterialTheme.achievementUnlockedBadgeIcon: Color
+  @Composable get() = OnBrand
+
+/** Container color of a locked (in-progress) achievement circular icon badge. */
+val MaterialTheme.achievementLockedBadgeContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerHighest else ScreenBackground
+
+/** Icon tint drawn inside a locked (in-progress) achievement circular badge. */
+val MaterialTheme.achievementLockedBadgeIcon: Color
+  @Composable get() = secondaryText
+
+/** Subtle divider color between achievement header and rows. */
+val MaterialTheme.achievementDivider: Color
+  @Composable get() = if (isDark) colorScheme.outlineVariant.copy(alpha = 0.5f) else DockOutline

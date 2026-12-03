@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,14 +21,20 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardException
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.google.firebase.auth.FirebaseAuth
@@ -41,6 +48,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -405,6 +413,310 @@ class FriendsRouteTest {
       // Once for the friends list and once for the leaderboard.
       coVerify(exactly = 2) { friendsRepository.getFriends() }
       coVerify { profilesRepository.getProfile("self") }
+    } finally {
+      unmockkStatic(FirebaseAuth::class)
+      unmockkStatic(FirebaseFirestore::class)
+    }
+  }
+
+  @Test
+  fun sharedTabLoadsMonumentsOnFirstShowAndConnectsActions() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile("friend") } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                discoveryDate = 1_000L,
+            )
+        )
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { wishlist.addToWishlist(any()) } answers { firstArg() }
+    var opened: Pair<String, String>? = null
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+            onSharedGuideClicked = { owner, guide -> opened = owner to guide },
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    coVerify(exactly = 0) { sharing.getSharedGuidesFrom(any()) }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Panthéon").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("Ada").assertIsDisplayed()
+
+    composeTestRule.onNodeWithText("Read the guide").performClick()
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("friend" to "guide-1", opened)
+    coVerify { wishlist.addToWishlist(any()) }
+  }
+
+  @Test
+  fun sharedTabShowsWishlistFailureAsMessage() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile(any()) } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                discoveryDate = 1_000L,
+            )
+        )
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { wishlist.addToWishlist(any()) } throws IllegalStateException("offline")
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Panthéon").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule
+          .onAllNodesWithText("Couldn’t update your wishlist. Try again.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertDoesNotExist()
+  }
+
+  @Test
+  fun dismissingFriendFeedbackPreservesPendingWishlistFailure() {
+    val (friendsRepository, profilesRepository) = friendsWithAda()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { friendsRepository.sendFriendRequest("other") } returns
+        RepositoryFriendRequest("request-id", "self", "other")
+    coEvery { profilesRepository.searchProfiles("bad") } throws
+        IllegalStateException("profile search failed")
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                discoveryDate = 1_000L,
+            )
+        )
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { wishlist.addToWishlist(any()) } throws IllegalStateException("offline")
+    lateinit var friendsViewModel: FriendsViewModel
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+        )
+        friendsViewModel = viewModel()
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnIdle { friendsViewModel.sendRequest(FriendUser("other", "Other")) }
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Friend request sent.").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Panthéon").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+    composeTestRule.waitForIdle()
+    coVerify { wishlist.addToWishlist(any()) }
+    composeTestRule.onNodeWithText("Friend request sent.").assertIsDisplayed()
+    composeTestRule.runOnIdle { friendsViewModel.searchUsers("bad") }
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("profile search failed").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Friend request sent.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onNodeWithText("Couldn’t update your wishlist. Try again.").assertDoesNotExist()
+  }
+
+  @Test
+  fun sharedTabPagesAndReloadsThroughItsViewModel() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    val sharing = mockk<MonumentSharingRepository>()
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile(any()) } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { sharing.getSharedGuidesFrom("friend") } returns
+        (1..11).map { index ->
+          Guide(
+              id = "guide-$index",
+              photoBytes = byteArrayOf(1),
+              monumentName = "Monument $index",
+              confidence = 1.0,
+              history = "",
+              facts = emptyList(),
+              culture = "",
+              discoveryDate = index.toLong(),
+          )
+        }
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friends_shared_pager)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithContentDescription("Page 2 of 2").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithContentDescription("Page 2 of 2").assertIsSelected()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_shared_list).performTouchInput { swipeDown() }
+    composeTestRule.waitForIdle()
+    coVerify(atLeast = 2) { sharing.getSharedGuidesFrom("friend") }
+  }
+
+  @Test
+  fun dismissingAFriendsMessageBeforeOpeningSharedTabIsSupported() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile("friend") } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.removeFriend("friend") } throws IllegalStateException("offline")
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithContentDescription("More options for Ada").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.friends_remove_friend).performClick()
+    composeTestRule.onNodeWithText("Delete friend").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText("Dismiss").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onAllNodesWithText("Dismiss").assertCountEquals(0)
+  }
+
+  @Test
+  fun sharedTabBuildsDefaultSharingRepositoryAndShowsEmptyState() {
+    val firestore = mockk<FirebaseFirestore>()
+    val auth = mockk<FirebaseAuth>()
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    val wishlist = mockk<WishlistRepository>(relaxed = true)
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { friendsRepository.getFriends() } returns emptyList()
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    mockkStatic(FirebaseFirestore::class)
+    mockkStatic(FirebaseAuth::class)
+    try {
+      every { FirebaseFirestore.getInstance() } returns firestore
+      every { firestore.firestoreSettings = any() } just Runs
+      every { FirebaseAuth.getInstance() } returns auth
+      every { auth.currentUser } returns null
+
+      composeTestRule.setContent {
+        SampleAppTheme {
+          FriendsRoute(
+              friendRepository = friendsRepository,
+              publicProfileRepository = profilesRepository,
+              leaderboardRepository = leaderboardRepository,
+              wishlistRepository = wishlist,
+          )
+        }
+      }
+      composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+      composeTestRule.waitUntil(timeoutMillis = 5_000) {
+        composeTestRule
+            .onAllNodesWithTag(C.Tag.friends_shared_empty)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+      }
     } finally {
       unmockkStatic(FirebaseAuth::class)
       unmockkStatic(FirebaseFirestore::class)

@@ -1,3 +1,4 @@
+<!-- Co-authored-by: Codex <codex@openai.com> -->
 # Roam
 
 > **Discover the story behind every place.**
@@ -105,6 +106,7 @@ Features that inherently require cloud access are unavailable offline, including
 - Loading the social feed
 - Sharing discoveries
 - Likes and comments
+- Searching for nearby landmarks (landmarks already loaded stay available)
 
 ---
 
@@ -124,6 +126,7 @@ The Android application communicates with Firebase services for authentication, 
 | Database | Cloud Firestore |
 | AI | Gemini via Firebase AI Logic |
 | Location | Android location services / GPS |
+| Nearby landmarks | Wikidata Query Service (v2) |
 | Image input | Smartphone camera |
 | Offline persistence | Cloud Firestore offline persistence |
 | Future audio guide | Android Text-to-Speech |
@@ -141,6 +144,22 @@ The AI request can contain:
 The model uses this context to identify the monument and generate an appropriate tourist guide.
 
 AI access is performed through Firebase rather than by embedding a Gemini API key directly in the Android application. Firebase App Check is used to restrict access to legitimate application instances.
+
+### Nearby Landmarks
+
+Explore offers All, Mine, Friends, and Nearby filters. The chosen category and friend are saved per account on the device. Friends groups and counts shared monuments by Wikidata ID. When both guides lack an ID, they can share a group if their normalized names match and the scan is within 50 m of the group's anchor.
+
+With location permission, Explore recommends landmarks from [Wikidata](https://www.wikidata.org/). The Nearby sheet shows the search radius and distances and marks recommendations in the user's collection when a saved guide has the same Wikidata ID.
+
+Data flow:
+
+1. `ExploreViewModel` follows the user's position (`LocationProvider.locationUpdates()`, balanced power accuracy, about every 30 seconds or 100 m) while the Explore UI observes `nearbyLandmarks` and location permission is granted.
+2. For each position it asks a `NearbyLandmarkRepository`. `CachingNearbyLandmarkRepository` reuses the last search while the user is within 500 m of it and it is less than 15 minutes old, and runs one request at a time. The sheet's refresh action bypasses that cache and retains the last results while the request runs or if it fails.
+3. `WikidataNearbyLandmarkRepository` sends a SPARQL query to the Wikidata Query Service v2 (`https://query-next.wikidata.org/sparql`) for at most 40 landmarks within 2 km, ranked by number of Wikipedia articles, and returns their Wikidata ID, name, position and short description.
+
+These limits are tunable in `NearbySearchPolicy`. The ViewModel only depends on the repository interface, and no Firestore data, rules or indexes are involved.
+
+**Data sent to Wikimedia:** each search sends the Wikimedia Foundation, which runs the Wikidata Query Service, the user's position rounded to 3 decimal places (about 110 m), the device language, and a User-Agent naming the app and its version. The exact position, the user's account and any ROAM data are never sent. Wikidata content is public domain (CC0).
 
 ---
 
@@ -182,6 +201,7 @@ Roam follows the following privacy principles:
 - Location permission is optional.
 - Monument scanning still works when location permission is denied.
 - Shared discoveries expose only the location information intended for sharing.
+- Nearby landmark searches send only an approximate position (about 110 m) and the device language to Wikidata (see [Nearby Landmarks](#nearby-landmarks)).
 
 ---
 
@@ -202,6 +222,7 @@ Location information can:
 - Improve monument identification
 - Help distinguish visually similar landmarks
 - Be associated with saved discoveries
+- Find real-world landmarks around the user on Explore
 - Support future location-based features
 
 Location access is optional, and the core scanning flow remains available when permission is denied.

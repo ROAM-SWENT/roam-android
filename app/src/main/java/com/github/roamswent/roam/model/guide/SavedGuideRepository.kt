@@ -4,6 +4,7 @@ package com.github.roamswent.roam.model.guide
 
 import com.github.roamswent.roam.model.location.Coordinates
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** Stores and retrieves guides saved by the currently authenticated user. */
 interface SavedGuideRepository {
@@ -34,6 +35,20 @@ interface SavedGuideRepository {
   /** Observes the current collection, including cached values and later synchronization updates. */
   fun observeSavedGuides(): Flow<List<Guide>>
 
+  /**
+   * Observes the [limit] most recently discovered guides, newest first, including cached values and
+   * later synchronization updates. The default sorts the whole collection in the app;
+   * implementations backed by a database should let it sort and limit instead.
+   */
+  fun observeRecentGuides(limit: Int): Flow<List<Guide>> =
+      observeSavedGuides().map { guides -> newestFirst(guides, limit) }
+
   /** Retrieves a saved guide by [guideId], or returns `null` if it does not exist. */
   suspend fun getGuide(guideId: String): Guide?
 }
+
+/** Returns [guides] newest first, guides without a discovery date last, limited to [limit]. */
+internal fun newestFirst(guides: List<Guide>, limit: Int): List<Guide> =
+    guides
+        .sortedWith(compareByDescending<Guide, Long?>(nullsFirst()) { it.discoveryDate })
+        .take(limit)

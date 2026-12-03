@@ -65,6 +65,7 @@ fun SignInScreen(
     credentialManager: CredentialManager = CredentialManager.create(LocalContext.current),
     onSignedIn: () -> Unit = {},
     onSignUp: () -> Unit = {},
+    onForgotPassword: (String) -> Unit = {},
     onEmailVerification: () -> Unit = {},
     onSignInClickOverride: ((() -> Unit) -> Unit)? = null,
 ) {
@@ -165,6 +166,14 @@ fun SignInScreen(
                     modifier = Modifier.fillMaxWidth().testTag(C.Tag.sign_in_email_button),
                 ) {
                   Text(stringResource(R.string.sign_in_email_button))
+                }
+                TextButton(
+                    onClick = { onForgotPassword(email) },
+                    modifier =
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .testTag(C.Tag.forgot_password_button),
+                ) {
+                  Text(stringResource(R.string.sign_in_forgot_password))
                 }
                 TextButton(
                     onClick = onSignUp,

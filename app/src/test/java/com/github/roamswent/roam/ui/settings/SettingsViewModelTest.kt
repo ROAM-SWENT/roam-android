@@ -6,10 +6,21 @@
 
 package com.github.roamswent.roam.ui.settings
 
+import android.content.Context
+import android.os.Bundle
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialUnknownException
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.PasswordChangeException
+import com.github.roamswent.roam.model.authentication.PasswordChangeFailureReason
+import com.github.roamswent.roam.model.authentication.PasswordSetupException
+import com.github.roamswent.roam.model.authentication.PasswordSetupFailureReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestsState
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
@@ -18,10 +29,14 @@ import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -37,6 +52,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -83,6 +99,313 @@ class SettingsViewModelTest {
         newViewModel().uiState.value,
     )
   }
+
+  @Test
+  fun initialState_showsPasswordChangeForLinkedEmailProvider() {
+    whenever(repository.hasPasswordProvider()).thenReturn(true)
+
+    assertTrue(newViewModel().uiState.value.hasEmailPasswordProvider)
+  }
+
+  @Test
+  fun initialState_hidesPasswordChangeForGoogleOnlyProvider() {
+    whenever(repository.hasPasswordProvider()).thenReturn(false)
+
+    assertFalse(newViewModel().uiState.value.hasEmailPasswordProvider)
+  }
+
+  @Test
+  fun changePassword_successUpdatesState() =
+      runTest(dispatcher) {
+        whenever(repository.changePassword("current-pass", "new-pass"))
+            .thenReturn(Result.success(Unit))
+        val viewModel = newViewModel()
+
+        viewModel.changePassword("current-pass", "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.passwordChangeSucceeded)
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+        assertNull(viewModel.uiState.value.passwordChangeErrorMsg)
+        verify(repository).changePassword("current-pass", "new-pass")
+      }
+
+  @Test
+  fun changePassword_rejectsNewPasswordShorterThanSixCharacters() =
+      runTest(dispatcher) {
+        val viewModel = newViewModel()
+
+        viewModel.changePassword("current-pass", "short", "short")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.auth_validation_password,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        verify(repository, org.mockito.kotlin.never()).changePassword(any(), any())
+      }
+
+  @Test
+  fun changePassword_rejectsMismatchedConfirmation() =
+      runTest(dispatcher) {
+        val viewModel = newViewModel()
+
+        viewModel.changePassword("current-pass", "new-pass", "different")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.auth_validation_password_confirmation,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        verify(repository, org.mockito.kotlin.never()).changePassword(any(), any())
+      }
+
+  @Test
+  fun changePassword_repositoryFailureSetsLocalizedError() =
+      runTest(dispatcher) {
+        whenever(repository.changePassword("incorrect", "new-pass"))
+            .thenReturn(Result.failure(IllegalStateException("wrong password")))
+        val viewModel = newViewModel()
+
+        viewModel.changePassword("incorrect", "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.settings_password_change_error,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+        assertFalse(viewModel.uiState.value.passwordChangeSucceeded)
+      }
+
+  @Test
+  fun changePassword_mapsKnownFailuresToLocalizedMessages() =
+      runTest(dispatcher) {
+        val cases =
+            mapOf(
+                PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD to
+                    R.string.settings_password_change_incorrect,
+                PasswordChangeFailureReason.WEAK_PASSWORD to R.string.settings_password_change_weak,
+                PasswordChangeFailureReason.TOO_MANY_REQUESTS to
+                    R.string.settings_password_change_rate_limited,
+                PasswordChangeFailureReason.NETWORK to R.string.settings_password_change_network,
+                PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED to
+                    R.string.settings_password_change_recent_login,
+            )
+
+        cases.forEach { (reason, expectedMessage) ->
+          whenever(repository.changePassword(any(), any()))
+              .thenReturn(Result.failure(PasswordChangeException(reason, IllegalStateException())))
+          val viewModel = newViewModel()
+
+          viewModel.changePassword("current-pass", "new-pass", "new-pass")
+          advanceUntilIdle()
+
+          assertEquals(expectedMessage, viewModel.uiState.value.passwordChangeErrorMsg)
+        }
+      }
+
+  @Test
+  fun changePassword_ignoresDuplicateSubmissionWhileLoading() =
+      runTest(dispatcher) {
+        val result = CompletableDeferred<Result<Unit>>()
+        var changeCalls = 0
+        val blockingAuthRepository =
+            object : AuthRepository {
+              override suspend fun signInWithGoogle(
+                  credential: androidx.credentials.Credential
+              ): Result<FirebaseUser> = Result.failure(UnsupportedOperationException())
+
+              override suspend fun changePassword(
+                  currentPassword: String,
+                  newPassword: String,
+              ): Result<Unit> {
+                changeCalls++
+                return result.await()
+              }
+
+              override fun currentUser(): FirebaseUser? = null
+
+              override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+
+              override fun signOut(): Result<Unit> = Result.success(Unit)
+            }
+        val viewModel =
+            SettingsViewModel(
+                blockingAuthRepository,
+                profileRepository,
+                userInterestsRepository,
+                publicProfileRepository,
+                notificationInstallationRepository,
+            )
+
+        viewModel.changePassword("current-pass", "new-pass", "new-pass")
+        runCurrent()
+        viewModel.changePassword("current-pass", "new-pass", "new-pass")
+
+        assertEquals(1, changeCalls)
+        result.complete(Result.success(Unit))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.passwordChangeSucceeded)
+      }
+
+  @Test
+  fun setPassword_rejectsNewPasswordShorterThanSixCharacters() =
+      runTest(dispatcher) {
+        val viewModel = newViewModel()
+
+        viewModel.setPassword(mock(), credentialManager, "short", "short")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.auth_validation_password,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        verifyNoInteractions(credentialManager)
+      }
+
+  @Test
+  fun setPassword_rejectsMismatchedConfirmation() =
+      runTest(dispatcher) {
+        val viewModel = newViewModel()
+
+        viewModel.setPassword(mock(), credentialManager, "new-pass", "different")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.auth_validation_password_confirmation,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        verifyNoInteractions(credentialManager)
+      }
+
+  @Test
+  fun setPassword_successRefreshesPasswordProviderState() =
+      runTest(dispatcher) {
+        whenever(repository.hasPasswordProvider()).thenReturn(false, true)
+        val credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        whenever(
+                credentialManager.getCredential(
+                    any<Context>(),
+                    any<GetCredentialRequest>(),
+                )
+            )
+            .thenReturn(GetCredentialResponse(credential))
+        whenever(repository.addPasswordWithGoogle(credential, "new-pass"))
+            .thenReturn(Result.success(Unit))
+        val viewModel = newViewModel()
+
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.passwordChangeSucceeded)
+        assertTrue(viewModel.uiState.value.hasEmailPasswordProvider)
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+        verify(repository).addPasswordWithGoogle(credential, "new-pass")
+      }
+
+  @Test
+  fun setPassword_mapsGoogleReauthenticationFailure() =
+      runTest(dispatcher) {
+        val credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        whenever(
+                credentialManager.getCredential(
+                    any<Context>(),
+                    any<GetCredentialRequest>(),
+                )
+            )
+            .thenReturn(GetCredentialResponse(credential))
+        whenever(repository.addPasswordWithGoogle(credential, "new-pass"))
+            .thenReturn(
+                Result.failure(
+                    PasswordSetupException(
+                        PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED,
+                        IllegalStateException(),
+                    )
+                )
+            )
+        val viewModel = newViewModel()
+
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.settings_password_google_error,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+      }
+
+  @Test
+  fun setPassword_googleReauthenticationCancellationShowsMessage() =
+      runTest(dispatcher) {
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        org.mockito.kotlin
+            .doAnswer { throw GetCredentialCancellationException("cancelled") }
+            .whenever(credentialManager)
+            .getCredential(any<Context>(), any<GetCredentialRequest>())
+        val viewModel = newViewModel()
+
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.settings_password_google_cancelled,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+        verify(repository, org.mockito.kotlin.never()).addPasswordWithGoogle(any(), any())
+      }
+
+  @Test
+  fun setPassword_ignoresDuplicateSubmissionWhileLoading() =
+      runTest(dispatcher) {
+        val result = CompletableDeferred<Result<Unit>>()
+        var setupCalls = 0
+        val blockingRepository =
+            object : AuthRepository by repository {
+              override suspend fun addPasswordWithGoogle(
+                  credential: androidx.credentials.Credential,
+                  password: String,
+              ): Result<Unit> {
+                setupCalls++
+                return result.await()
+              }
+            }
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        val credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+        whenever(
+                credentialManager.getCredential(
+                    any<Context>(),
+                    any<GetCredentialRequest>(),
+                )
+            )
+            .thenReturn(GetCredentialResponse(credential))
+        val viewModel =
+            SettingsViewModel(
+                blockingRepository,
+                profileRepository,
+                userInterestsRepository,
+                publicProfileRepository,
+                notificationInstallationRepository,
+            )
+
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+        runCurrent()
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+
+        assertTrue(viewModel.uiState.value.isPasswordChanging)
+        assertEquals(1, setupCalls)
+        result.complete(Result.success(Unit))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.passwordChangeSucceeded)
+      }
 
   /** Verifies that persisted interests are loaded into the initial UI state. */
   @Test
@@ -227,7 +550,8 @@ class SettingsViewModelTest {
 
         assertFalse(viewModel.uiState.value.signedOut)
         verify(notificationInstallationRepository).removeCurrentInstallation()
-        verifyNoInteractions(repository)
+        verify(repository).hasPasswordProvider()
+        verify(repository, org.mockito.kotlin.never()).signOut()
         verifyNoInteractions(credentialManager)
       }
 
@@ -763,6 +1087,75 @@ class SettingsViewModelTest {
     )
     assertFalse(viewModel.uiState.value.isAvatarSaving)
   }
+
+  @Test
+  fun setPassword_googleCredentialFailureShowsError() =
+      runTest(dispatcher) {
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        doAnswer { throw GetCredentialUnknownException("error") }
+            .whenever(credentialManager)
+            .getCredential(any<Context>(), any<GetCredentialRequest>())
+
+        val viewModel = newViewModel()
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertEquals(
+            R.string.settings_password_google_error,
+            viewModel.uiState.value.passwordChangeErrorMsg,
+        )
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+      }
+
+  @Test
+  fun setPassword_coroutineCancellationResetsLoading() =
+      runTest(dispatcher) {
+        val context = mock<Context>()
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        doAnswer { throw CancellationException() }
+            .whenever(credentialManager)
+            .getCredential(any<Context>(), any<GetCredentialRequest>())
+
+        val viewModel = newViewModel()
+        viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isPasswordChanging)
+        assertNull(viewModel.uiState.value.passwordChangeErrorMsg)
+        assertFalse(viewModel.uiState.value.passwordChangeSucceeded)
+      }
+
+  @Test
+  fun setPassword_mapsKnownFailuresToLocalizedMessages() =
+      runTest(dispatcher) {
+        val context = mock<Context>()
+        val credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+
+        whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
+        whenever(credentialManager.getCredential(any<Context>(), any<GetCredentialRequest>()))
+            .thenReturn(GetCredentialResponse(credential))
+
+        val cases =
+            mapOf(
+                PasswordSetupFailureReason.WEAK_PASSWORD to R.string.settings_password_change_weak,
+                PasswordSetupFailureReason.TOO_MANY_REQUESTS to
+                    R.string.settings_password_change_rate_limited,
+                PasswordSetupFailureReason.NETWORK to R.string.settings_password_change_network,
+            )
+
+        cases.forEach { (reason, message) ->
+          whenever(repository.addPasswordWithGoogle(any(), any()))
+              .thenReturn(Result.failure(PasswordSetupException(reason, IllegalStateException())))
+
+          val viewModel = newViewModel()
+          viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
+          advanceUntilIdle()
+
+          assertEquals(message, viewModel.uiState.value.passwordChangeErrorMsg)
+          assertFalse(viewModel.uiState.value.isPasswordChanging)
+        }
+      }
 
   private fun newViewModel() =
       SettingsViewModel(

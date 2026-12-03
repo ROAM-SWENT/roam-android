@@ -12,10 +12,14 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.basemap.BaseMapPolygon
 import com.github.roamswent.roam.model.basemap.OfflineBaseMapRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
+import com.github.roamswent.roam.model.nearby.NearbyLandmark
+import com.github.roamswent.roam.model.nearby.NearbyLandmarkException
+import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -23,6 +27,7 @@ import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,13 +36,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onEmpty
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class ExploreWishlistStatus {
@@ -76,8 +86,12 @@ data class ExploreFriendMonuments(
 
 /**
  * Loads the user's current coordinates and exposes permission and retrieval state to the UI through
- * [uiState], the saved monuments to pin on the map through [monuments], and the world map drawn
- * under them while offline through [offlineBaseMap].
+ * [uiState], the saved monuments to pin on the map through [monuments], the world map drawn under
+ * them while offline through [offlineBaseMap], and real-world landmarks around the user through
+ * [nearbyLandmarks].
+ *
+ * @param nearbyLandmarkRepository Source of [nearbyLandmarks]; when null, they stay
+ *   [NearbyLandmarksState.Idle].
  */
 class ExploreViewModel(
     private val locationProvider: LocationProvider,
@@ -87,6 +101,9 @@ class ExploreViewModel(
     private val publicProfileRepository: PublicProfileRepository,
     private val monumentSharingRepository: MonumentSharingRepository,
     private val wishlistRepository: WishlistRepository? = null,
+    private val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
+    initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
+    private val saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
 ) : ViewModel() {
   private val _uiState =
       MutableStateFlow<ExploreUiState>(
@@ -103,72 +120,80 @@ class ExploreViewModel(
    */
   val monumentsLoaded: StateFlow<Boolean> = _monumentsLoaded.asStateFlow()
 
-  /**
-   * Saved guides that have a location, kept up to date with the repository while observed. Starts
-   * empty; if observation fails, the failure is logged and the last received monuments stay on the
-   * map. Cancellation is rethrown so it is never swallowed.
-   */
-  val monuments: StateFlow<List<ExploreMonument>> =
+  /** Shares one collection subscription between map framing and filter derivation. */
+  private val savedGuides: StateFlow<List<Guide>?> =
       savedGuideRepository
           .observeSavedGuides()
-          .map { guides -> guides.toExploreMonuments() }
           .distinctUntilChanged()
-          // Runs just before the value reaches the StateFlow below, with no suspension in between,
-          // so the UI never sees "loaded" with the previous (empty) list.
-          .onEach { _monumentsLoaded.value = true }
+          .onEmpty { emit(emptyList()) }
           .catch { exception ->
             if (exception is CancellationException) throw exception
             Log.e(TAG, "Failed to observe saved monuments", exception)
+            _monumentsLoaded.value = true
           }
-          .onCompletion { _monumentsLoaded.value = true }
+          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
+  /** Unfiltered personal map pins, also used to frame the camera. */
+  val monuments: StateFlow<List<ExploreMonument>> =
+      savedGuides
+          .filterNotNull()
+          .map { it.toExploreMonuments() }
+          .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-  /** Reloads the friendship snapshot whenever Explore resumes collecting. */
-  val friendMonuments: StateFlow<List<ExploreFriendMonuments>> = flow {
+  /** Reloads on resume while retaining the previous pins until a new snapshot is available. */
+  internal val friendMonuments: StateFlow<ExploreFriendsState> =
+      observeFriends(friendRepository)
+          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
+
+  private fun observeFriends(friendRepository: FriendRepository): Flow<ExploreFriendsState> = flow {
+    emit(friendMonuments.value.copy(status = ExploreFriendsStatus.LOADING))
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
     if (friendUids.isNotEmpty()) {
       emitAll(
           combine(friendUids.map(::observeFriendMonuments)) { friends ->
-            friends.filter { it.monuments.isNotEmpty() }
+            ExploreFriendsState(
+                friends =
+                    friends.mapNotNull { it.getOrNull() }.filter { it.monuments.isNotEmpty() },
+                status =
+                    if (friends.any { it.isFailure }) ExploreFriendsStatus.FAILED
+                    else ExploreFriendsStatus.LOADED,
+            )
           }
       )
-    }
+    } else emit(ExploreFriendsState(status = ExploreFriendsStatus.LOADED))
   }
       .catch { exception ->
         if (exception is CancellationException) throw exception
         Log.w(TAG, "Failed to load friends for Explore", exception)
-        emit(emptyList())
+        emit(friendMonuments.value.copy(status = ExploreFriendsStatus.FAILED))
       }
-      .stateIn(
-          viewModelScope,
-          SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-          emptyList(),
-      )
 
-  private fun observeFriendMonuments(ownerUid: String): Flow<ExploreFriendMonuments> = flow {
-    emit(ExploreFriendMonuments(ownerUid, null, emptyList()))
-    var profile: PublicProfile? = null
-    var profileLoaded = false
-    monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
-      val monuments = guides.toExploreMonuments()
-      val scanDates = buildMap {
-        for (guide in guides) {
-          val date = guide.discoveryDate
-          if (guide.location != null && date != null) put(guide.id, date)
+  private fun observeFriendMonuments(ownerUid: String): Flow<Result<ExploreFriendMonuments>> =
+      flow {
+        var profile: PublicProfile? = null
+        var profileLoaded = false
+        monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
+          val monuments = guides.toExploreMonuments()
+          val scanDates = buildMap {
+            for (guide in guides) {
+              val date = guide.discoveryDate
+              if (guide.location != null && date != null) put(guide.id, date)
+            }
+          }
+          emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
+          if (!profileLoaded && monuments.isNotEmpty()) {
+            profileLoaded = true
+            profile = loadFriendProfile(ownerUid)
+            emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
+          }
         }
       }
-      emit(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates))
-      if (!profileLoaded && monuments.isNotEmpty()) {
-        profileLoaded = true
-        profile = loadFriendProfile(ownerUid)
-        emit(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates))
-      }
-    }
-  }
+      .onEmpty { error("Shared guides completed without a snapshot") }
       .catch { exception ->
         if (exception is CancellationException) throw exception
         Log.w(TAG, "Failed to observe shared monuments from $ownerUid", exception)
-        emit(ExploreFriendMonuments(ownerUid, null, emptyList()))
+        emit(Result.failure(exception))
       }
 
   internal suspend fun checkWishlist(key: String): ExploreWishlistStatus {
@@ -266,6 +291,170 @@ class ExploreViewModel(
     }
   }
 
+  private val locationPermissionGranted = MutableStateFlow(false)
+  private val nearbyLandmarkRetries = MutableStateFlow(0)
+  private var handledNearbyRefresh = 0
+  private val _nearbyRefreshing = MutableStateFlow(false)
+
+  /** Whether an explicit refresh is pending while the previous results stay visible. */
+  internal val nearbyRefreshing = _nearbyRefreshing.asStateFlow()
+  private val _nearbyLocation = MutableStateFlow<Coordinates?>(null)
+
+  /** Latest position from the existing Nearby search stream, independent of camera framing. */
+  internal val nearbyLocation = _nearbyLocation.asStateFlow()
+
+  /**
+   * The last successfully loaded nearby landmarks, or null if none were loaded since location
+   * permission was last granted. Kept here, not in the search flow, so that they survive when the
+   * UI stops collecting [nearbyLandmarks] and collects it again; forgotten when permission is
+   * revoked.
+   */
+  private var lastNearbyLandmarks: List<NearbyLandmark>? = null
+
+  /**
+   * Real-world landmarks around the user, recommended as places to visit, independent of ROAM user
+   * data.
+   *
+   * While collected and while location permission is granted, follows the user's position through
+   * [LocationProvider.locationUpdates] and searches the [nearbyLandmarkRepository] at each new
+   * position. That repository decides when a new request is really needed. Nothing runs, and no
+   * position is shared, until the UI collects this flow; updates stop shortly after it stops
+   * collecting, and immediately when permission is revoked.
+   *
+   * Once landmarks are loaded, they stay in the state while later searches run, so markers do not
+   * flicker as the user moves; a later failure keeps them in [NearbyLandmarksState.Failed]. They
+   * also stay when the UI collects this flow again after it stopped, until permission is revoked.
+   */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  val nearbyLandmarks: StateFlow<NearbyLandmarksState> =
+      locationPermissionGranted
+          .flatMapLatest { granted ->
+            val repository = nearbyLandmarkRepository
+            if (granted && repository != null) nearbyLandmarkStates(repository)
+            else flowOf(NearbyLandmarksState.Idle)
+          }
+          .stateIn(
+              viewModelScope,
+              SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+              NearbyLandmarksState.Idle,
+          )
+
+  private val filterSelection = MutableStateFlow(initialFilterSelection)
+
+  /** Map and summary state; selecting a filter only recomputes from existing snapshots. */
+  internal val filteredMap: StateFlow<ExploreFilteredMap> =
+      combine(
+              filterSelection,
+              savedGuides,
+              friendMonuments,
+              nearbyLandmarks,
+          ) { selection, guides, friends, nearby ->
+            val filtered =
+                filterExploreMap(
+                    selection,
+                    guides.orEmpty(),
+                    friends.friends,
+                    nearby,
+                    friends.status,
+                )
+            // Once a complete snapshot removes a friend, keep Everyone selected on later reloads.
+            if (filtered.selection != selection && filterSelection.value == selection) {
+              updateFilters(filtered.selection)
+            }
+            filtered
+          }
+          .stateIn(
+              viewModelScope,
+              SharingStarted.WhileSubscribed(),
+              filterExploreMap(
+                  initialFilterSelection,
+                  emptyList(),
+                  emptyList(),
+                  NearbyLandmarksState.Idle,
+                  ExploreFriendsStatus.LOADING,
+              ),
+          )
+
+  /** Shows a category and retains the friend preference for the next visit to Friends. */
+  internal fun selectFilter(category: ExploreFilter) {
+    updateFilters(filterSelection.value.copy(category = category))
+  }
+
+  /** Shows Everyone or the selected friend's shared monuments. */
+  internal fun selectFriend(uid: String?) {
+    updateFilters(filterSelection.value.copy(friendUid = uid))
+  }
+
+  private fun updateFilters(selection: ExploreFilterSelection) {
+    if (filterSelection.value == selection) return
+    filterSelection.value = selection
+    saveFilterSelection(selection)
+  }
+
+  /** Searches the nearby landmarks again after [NearbyLandmarksState.Failed]; otherwise no-op. */
+  fun retryNearbyLandmarks() {
+    if (nearbyLandmarks.value is NearbyLandmarksState.Failed)
+        nearbyLandmarkRetries.update { it + 1 }
+  }
+
+  /** Refreshes Nearby through the search stream, retrying the position lookup when needed. */
+  internal fun refreshNearbyLandmarks() {
+    if (
+        nearbyLandmarkRepository == null ||
+            !locationPermissionGranted.value ||
+            _nearbyRefreshing.value
+    )
+        return
+    _nearbyRefreshing.value = true
+    nearbyLandmarkRetries.update { it + 1 }
+  }
+
+  private fun nearbyLandmarkStates(
+      repository: NearbyLandmarkRepository
+  ): Flow<NearbyLandmarksState> = flow {
+    // Landmarks loaded before permission was revoked must not be shown again.
+    if (lastNearbyLandmarks == null) emit(NearbyLandmarksState.Idle)
+    val positions =
+        locationProvider
+            .locationUpdates()
+            .onEmpty { emit(null) }
+            .onEach { _nearbyLocation.value = it }
+    combine(positions, nearbyLandmarkRetries) { center, request -> center to request }
+        // A search in progress is never interrupted; only the latest position is searched next.
+        .conflate()
+        .collect { (position, request) ->
+          val shown = lastNearbyLandmarks
+          val refreshing = request != handledNearbyRefresh && _nearbyRefreshing.value
+          handledNearbyRefresh = request
+          try {
+            val center = position ?: if (refreshing) locationProvider.currentCoordinates() else null
+            if (center == null) {
+              // Keep what is shown when the position is temporarily lost.
+              if (shown == null) emit(NearbyLandmarksState.Idle)
+              return@collect
+            }
+            if (refreshing && _nearbyLocation.value == null) _nearbyLocation.value = center
+            if (shown == null) emit(NearbyLandmarksState.Loading)
+            val landmarks =
+                if (refreshing) repository.refreshAround(center)
+                else repository.landmarksAround(center)
+            lastNearbyLandmarks = landmarks
+            emit(NearbyLandmarksState.Loaded(landmarks))
+          } catch (exception: CancellationException) {
+            throw exception
+          } catch (exception: Exception) {
+            Log.w(TAG, "Failed to load nearby landmarks", exception)
+            emit(NearbyLandmarksState.Failed(exception.toNearbyFailure(), shown.orEmpty()))
+          } finally {
+            if (refreshing) _nearbyRefreshing.value = false
+          }
+        }
+  }
+
+  private fun Exception.toNearbyFailure(): NearbyLandmarksFailure =
+      if (this is NearbyLandmarkException.Network) NearbyLandmarksFailure.NETWORK
+      else NearbyLandmarksFailure.SERVICE
+
   private var permissionGranted = false
   private var locationRequest: Job? = null
   private var requestGeneration = 0
@@ -275,6 +464,12 @@ class ExploreViewModel(
       isGranted: Boolean,
       decision: LocationPermissionDecision,
   ) {
+    if (!isGranted) {
+      lastNearbyLandmarks = null
+      _nearbyLocation.value = null
+      _nearbyRefreshing.value = false
+    }
+    locationPermissionGranted.value = isGranted
     if (!isGranted) {
       permissionGranted = false
       requestGeneration++

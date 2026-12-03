@@ -161,6 +161,11 @@ class FirestoreWishlistRepository(
     return coroutineScope { items.map { item -> async { resolveItem(item) } }.awaitAll() }
   }
 
+  override suspend fun resolveWishlistItems(items: List<WishlistItem>): List<ResolvedWishlistItem> {
+    requireCurrentUid()
+    return coroutineScope { items.map { item -> async { resolveItem(item) } }.awaitAll() }
+  }
+
   /**
    * Returns the public profiles of accepted friends who have wishlisted [monumentKey].
    *
@@ -380,7 +385,10 @@ class FirestoreWishlistRepository(
     const val LATITUDE_FIELD = "latitude"
     const val LONGITUDE_FIELD = "longitude"
     const val MAX_GUIDE_ID_LENGTH = 128
-    const val MAX_MONUMENT_NAME_LENGTH = 200
-    val UID_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
   }
 }
+
+/** Limits shared by the wishlist repositories, so they cannot drift apart. */
+internal const val MAX_MONUMENT_NAME_LENGTH = 200
+
+internal val UID_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")

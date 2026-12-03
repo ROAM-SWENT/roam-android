@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.ui.loading
 
@@ -9,6 +10,9 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.AchievementDefinition
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.evaluateSafely
 import com.github.roamswent.roam.model.ai.BlockedException
 import com.github.roamswent.roam.model.ai.ConfigurationException
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
@@ -33,6 +37,7 @@ import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.ProximityPolicy
 import com.github.roamswent.roam.model.location.ProximityResult
+import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -112,6 +117,8 @@ class LoadingViewModel(
     private val sharingRepository: MonumentSharingRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val newGuideId: () -> String = { UUID.randomUUID().toString() },
+    private val achievementEvaluator: AchievementEvaluator? = null,
+    private val wishlistScanCleaner: WishlistScanCleaner? = null,
 ) : ViewModel() {
   private val _showLoading = MutableStateFlow(false)
   val showLoading: StateFlow<Boolean> = _showLoading.asStateFlow()
@@ -173,6 +180,16 @@ class LoadingViewModel(
   /** ID of the guide saved from this discovery, or null while there is none to update. */
   val savedGuideId: StateFlow<String?> = _savedGuideId.asStateFlow()
 
+  private val _newlyUnlockedAchievements =
+      MutableStateFlow<List<AchievementDefinition>>(emptyList())
+  /** Achievements newly unlocked during this discovery or sharing session. */
+  val newlyUnlockedAchievements: StateFlow<List<AchievementDefinition>> =
+      _newlyUnlockedAchievements.asStateFlow()
+
+  private val _achievementError = MutableStateFlow<Exception?>(null)
+  /** Failure from the most recent non-blocking achievement evaluation, or `null`. */
+  val achievementError: StateFlow<Exception?> = _achievementError.asStateFlow()
+
   private var activeGuideId: String? = null
   /** Favourite value the repository last confirmed, restored when the latest write fails. */
   private var confirmedFavorite = false
@@ -208,6 +225,9 @@ class LoadingViewModel(
     viewModelScope.launch {
       try {
         sharing.setShareAudience(guideId, audience, friendUids)
+        if (audience != ShareAudience.NONE) {
+          launchAchievementEvaluation()
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -226,6 +246,12 @@ class LoadingViewModel(
   /** Clears the latest sharing error after it has been displayed. */
   fun clearSharingError() {
     _sharingError.value = null
+  }
+
+  /** Clears [newlyUnlockedAchievements] and [achievementError] once handled by the UI. */
+  fun clearAchievementFeedback() {
+    _newlyUnlockedAchievements.value = emptyList()
+    _achievementError.value = null
   }
 
   private val _uiState = MutableStateFlow<LoadingUiState>(LoadingUiState.Loading)
@@ -386,7 +412,23 @@ class LoadingViewModel(
             }
             false
           }
-      if (saved && verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
+      if (saved) {
+        if (verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
+        removeFromWishlist(guide)
+        launchAchievementEvaluation()
+      }
+    }
+  }
+
+  /** A scanned monument leaves the wishlist; a failure here must never affect the saved guide. */
+  private suspend fun removeFromWishlist(guide: MonumentGuide) {
+    val cleaner = wishlistScanCleaner ?: return
+    try {
+      cleaner.removeScanned(guide.wikidataId, guide.monumentLocation)
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (_: Exception) {
+      // The entry stays in the wishlist, where the user can remove it by hand.
     }
   }
 
@@ -403,6 +445,24 @@ class LoadingViewModel(
       Log.w(TAG, "The verified monument could not be recorded on the leaderboard.", exception)
       _verifiedMonumentError.value = exception
     }
+  }
+
+  private fun launchAchievementEvaluation() {
+    viewModelScope.launch { evaluateAchievements() }
+  }
+
+  private suspend fun evaluateAchievements() {
+    achievementEvaluator.evaluateSafely(
+        onStart = { _achievementError.value = null },
+        onUnlocked = { unlocked ->
+          _newlyUnlockedAchievements.value =
+              (_newlyUnlockedAchievements.value + unlocked).distinctBy { it.id }
+        },
+        onError = { exception ->
+          Log.w(TAG, "Achievement evaluation failed.", exception)
+          _achievementError.value = exception
+        },
+    )
   }
 
   /**

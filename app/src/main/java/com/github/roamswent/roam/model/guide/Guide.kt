@@ -30,6 +30,12 @@ data class Guide(
     val sharingEligibility: SharingEligibility = SharingEligibility.UNKNOWN,
     val overview: String? = null,
     val timeline: List<GuideMilestone> = emptyList(),
+    /**
+     * The monument's Wikidata QID from the AI, such as `Q243`, or null for guides without a valid
+     * one, including every guide saved before this field existed. Only its format is validated, so
+     * it may still name the wrong item.
+     */
+    val wikidataId: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
       other is Guide &&
@@ -48,7 +54,8 @@ data class Guide(
           shareSettings == other.shareSettings &&
           sharingEligibility == other.sharingEligibility &&
           overview == other.overview &&
-          timeline == other.timeline
+          timeline == other.timeline &&
+          wikidataId == other.wikidataId
 
   override fun hashCode(): Int {
     var result = id.hashCode()
@@ -67,6 +74,7 @@ data class Guide(
     result = 31 * result + sharingEligibility.hashCode()
     result = 31 * result + (overview?.hashCode() ?: 0)
     result = 31 * result + timeline.hashCode()
+    result = 31 * result + (wikidataId?.hashCode() ?: 0)
     return result
   }
 }

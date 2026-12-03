@@ -36,6 +36,9 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.wishlist.WishlistItem
+import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -431,6 +434,19 @@ class LoadingViewModelTest {
         assertNull(viewModel.saveError.value)
         assertEquals(ExploreOptInUiState(scanLocation = scanLocation), viewModel.exploreOptIn.value)
         assertNull(viewModel.exploreUnavailableReason.value)
+      }
+
+  @Test
+  fun savedGuideKeepsTheWikidataIdWhileTheVerifiedMonumentStaysKeyedByPosition() =
+      runTest(dispatcher) {
+        coEvery { repository.guideFor(request) } returns
+            guide().copy(location = scanLocation, wikidataId = "Q10285")
+
+        viewModel()
+        advanceUntilIdle()
+
+        assertEquals("Q10285", savedGuides.guides.value.single().wikidataId)
+        assertEquals(listOf(MonumentKey.of(monumentLocation)), leaderboard.recorded)
       }
 
   @Test
@@ -1594,6 +1610,65 @@ class LoadingViewModelTest {
                     as T
           },
       )[LoadingViewModel::class.java]
+
+  private fun viewModelWithCleaner(wishlist: WishlistRepository) =
+      LoadingViewModel(
+          repository = repository,
+          readImage = readImage,
+          imageUri = uri,
+          language = "fr-FR",
+          userInterestsRepository = userInterestsRepository,
+          savedGuideRepository = savedGuides,
+          leaderboardRepository = leaderboard,
+          clock = { discoveryDate },
+          newGuideId = { GUIDE_ID },
+          wishlistScanCleaner = WishlistScanCleaner { wishlist },
+      )
+
+  @Test
+  fun savingAScannedMonumentRemovesItFromTheWishlist() =
+      runTest(dispatcher) {
+        val wishlist = mockk<WishlistRepository>(relaxed = true)
+        coEvery { wishlist.getWishlist() } returns
+            listOf(WishlistItem("Q243", "owner", "g", "Eiffel Tower", 0L))
+        coEvery { repository.guideFor(request) } returns guide().copy(wikidataId = "Q243")
+        val viewModel = viewModelWithCleaner(wishlist)
+
+        viewModel.startDiscovery()
+        advanceUntilIdle()
+
+        coVerify { wishlist.removeFromWishlist("Q243") }
+        assertEquals(GUIDE_ID, savedGuides.guides.value.single().id)
+      }
+
+  @Test
+  fun cancellationWhileCleaningTheWishlistIsNotSwallowed() =
+      runTest(dispatcher) {
+        val wishlist = mockk<WishlistRepository>(relaxed = true)
+        coEvery { wishlist.getWishlist() } throws CancellationException("stop")
+        coEvery { repository.guideFor(request) } returns guide().copy(wikidataId = "Q243")
+        val viewModel = viewModelWithCleaner(wishlist)
+
+        viewModel.startDiscovery()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
+      }
+
+  @Test
+  fun wishlistFailureDoesNotAffectTheSavedGuide() =
+      runTest(dispatcher) {
+        val wishlist = mockk<WishlistRepository>(relaxed = true)
+        coEvery { wishlist.getWishlist() } throws IllegalStateException("offline")
+        coEvery { repository.guideFor(request) } returns guide().copy(wikidataId = "Q243")
+        val viewModel = viewModelWithCleaner(wishlist)
+
+        viewModel.startDiscovery()
+        advanceUntilIdle()
+
+        assertNull(viewModel.saveError.value)
+        assertEquals(GUIDE_ID, savedGuides.guides.value.single().id)
+      }
 
   @Test
   fun leaderboardFailureKeepsTheSaveExploreAndNavigation() =

@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.ui.scan
 
@@ -16,6 +17,8 @@ import androidx.navigation.NavHostController
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
+import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
+import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
 import com.github.roamswent.roam.model.ai.FirebaseGeminiClient
 import com.github.roamswent.roam.model.ai.GeminiImageScreen
@@ -39,6 +42,8 @@ import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.ui.collection.CollectionSharingViewModel
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -118,6 +123,17 @@ fun ScanReviewRoute(
               }
             }
       }
+  val resolvedFriendRepository =
+      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
+  val achievementEvaluator =
+      remember(savedGuideRepository, resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(
+                savedGuideRepository = savedGuideRepository,
+                friendRepository = resolvedFriendRepository,
+            )
+            .asLazyEvaluator()
+      }
+  val wishlistScanCleaner = remember { WishlistScanCleaner { FirestoreWishlistRepository() } }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {
         LoadingViewModel(
@@ -130,10 +146,10 @@ fun ScanReviewRoute(
             leaderboardRepository,
             sharingRepository =
                 (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository(),
+            achievementEvaluator = achievementEvaluator,
+            wishlistScanCleaner = wishlistScanCleaner,
         )
       }
-  val resolvedFriendRepository =
-      remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
   val resolvedProfileRepository =
       remember(publicProfileRepository) {
         publicProfileRepository ?: FirestorePublicProfileRepository()

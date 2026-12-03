@@ -30,7 +30,24 @@ class RoutesTest {
   }
 
   @Test
+  fun friendProfileEncodesUidAndOptionalName() {
+    assertEquals(
+        "friend_profile/uid%2F1?friendName=Alice%20B",
+        Routes.friendProfile("uid/1", "Alice B"),
+    )
+    assertEquals("friend_profile/uid1", Routes.friendProfile("uid1", ""))
+  }
+
+  @Test
   fun sharedMonumentDetailPutsEncodedUidAndGuideIdInThePath() {
     assertEquals("shared_monument_detail/uid1/a%2Fb", Routes.sharedMonumentDetail("uid1", "a/b"))
+  }
+
+  @Test
+  fun forgotPasswordEncodesEmailInQueryArgument() {
+    assertEquals(
+        "forgot_password?email=user%40example.com",
+        Routes.forgotPassword("user@example.com"),
+    )
   }
 }

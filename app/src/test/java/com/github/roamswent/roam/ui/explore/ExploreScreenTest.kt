@@ -6,6 +6,8 @@
 
 package com.github.roamswent.roam.ui.explore
 
+import android.Manifest
+import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
@@ -63,8 +66,7 @@ class ExploreScreenTest {
   /** Verifies that the explore title and map container are shown when location is available. */
   @Test
   fun displaysExploreTitleAndMapContainerWhenLocationIsAvailable() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -94,8 +96,7 @@ class ExploreScreenTest {
   /** Verifies that the offline base map is only requested while the device is offline. */
   @Test
   fun offlineBaseMapIsRequestedOnlyWhenOffline() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -125,8 +126,7 @@ class ExploreScreenTest {
   @Test
   fun profileBubbleShowsInitialAndInvokesCallback() {
     var clicked = false
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -164,8 +164,7 @@ class ExploreScreenTest {
    */
   @Test
   fun readsSavedMonumentsWhenMapIsShown() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -345,8 +344,7 @@ class ExploreScreenTest {
    */
   @Test
   fun showsMapAndMonumentsWithoutLocationPermission() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -375,8 +373,7 @@ class ExploreScreenTest {
   @Test
   fun mapWaitsForMonumentsBeforeBeingDrawnWithoutLocation() {
     val loaded = MutableStateFlow(false)
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(loaded)
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -404,8 +401,7 @@ class ExploreScreenTest {
   /** Verifies that no location status is drawn over the map once the location is known. */
   @Test
   fun hidesLocationStatusWhenLocationIsAvailable() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -431,8 +427,7 @@ class ExploreScreenTest {
   @Test
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
   fun exploreTitleUsesOnSurfaceColorInDarkTheme() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -468,8 +463,7 @@ class ExploreScreenTest {
   @Test
   fun profileButtonInvokesCallback() {
     var profileClicks = 0
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -498,8 +492,7 @@ class ExploreScreenTest {
   /** Verifies that a loading indicator is shown while the location is being loaded. */
   @Test
   fun displaysLoadingState() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -523,8 +516,7 @@ class ExploreScreenTest {
   /** Verifies that denied permission displays guidance without an additional request action. */
   @Test
   fun displaysPermissionGuidanceWithoutRequestAction() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -547,15 +539,18 @@ class ExploreScreenTest {
     composeTestRule
         .onNodeWithText("Turn on location permission to see where you are on the map.")
         .assertIsDisplayed()
-    // The profile bubble is the only additional action in the top app bar.
-    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(1)
+    // The only actions are the profile bubble and the four map filters.
+    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(5)
   }
 
   /** Verifies that the unavailable-location message and retry action are shown. */
   @Test
   fun displaysUnavailableState() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    val exploreViewModel = mockExploreViewModel()
+    whenever(exploreViewModel.nearbyLandmarks)
+        .thenReturn(MutableStateFlow(NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK)))
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -574,6 +569,7 @@ class ExploreScreenTest {
     }
 
     composeTestRule.onNodeWithText("We could not determine your location.").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_retry).assertDoesNotExist()
     composeTestRule.onNodeWithText("Retry").assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.explore_map).assertCountEquals(1)
   }
@@ -581,8 +577,7 @@ class ExploreScreenTest {
   /** Verifies that clicking retry asks the view model to retry locating the user. */
   @Test
   fun retryButtonRetriesLocation() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -608,8 +603,7 @@ class ExploreScreenTest {
   /** Verifies that permission state changes are forwarded to the view model. */
   @Test
   fun permissionStateChangesAreForwardedToViewModel() {
-    val exploreViewModel = mock<ExploreViewModel>()
-    whenever(exploreViewModel.friendMonuments).thenReturn(MutableStateFlow(emptyList()))
+    val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -650,6 +644,24 @@ class ExploreScreenTest {
     verify(exploreViewModel, times(1))
         .onPermissionStateChanged(true, LocationPermissionDecision.GRANTED)
   }
+
+  private fun mockExploreViewModel(): ExploreViewModel =
+      mock<ExploreViewModel>().also { viewModel ->
+        whenever(viewModel.nearbyLandmarks).thenReturn(MutableStateFlow(NearbyLandmarksState.Idle))
+        whenever(viewModel.nearbyLocation).thenReturn(MutableStateFlow(null))
+        whenever(viewModel.nearbyRefreshing).thenReturn(MutableStateFlow(false))
+        whenever(viewModel.filteredMap)
+            .thenReturn(
+                MutableStateFlow(
+                    filterExploreMap(
+                        ExploreFilterSelection(),
+                        emptyList(),
+                        emptyList(),
+                        NearbyLandmarksState.Idle,
+                    )
+                )
+            )
+      }
 
   private fun permissionController(granted: Boolean): LocationPermissionController {
     val controller = mock<LocationPermissionController>()

@@ -53,6 +53,10 @@ data class DiscoveryRequest(
  *
  * [photo] is the downscaled JPEG the pipeline sent to the AI, so callers can store it without
  * preparing it again.
+ *
+ * [wikidataId] is the monument's Wikidata QID according to the AI, such as `Q243`, or null when it
+ * gave none or a malformed one. Only its format is checked, so a well-formed QID may still name the
+ * wrong item.
  */
 data class MonumentGuide(
     val monumentName: String,
@@ -68,6 +72,7 @@ data class MonumentGuide(
     val monumentLocation: Coordinates? = null,
     val overview: String? = null,
     val timeline: List<GuideMilestone> = emptyList(),
+    val wikidataId: String? = null,
 )
 
 /** Result of the cloud pre-screen on the photo. */

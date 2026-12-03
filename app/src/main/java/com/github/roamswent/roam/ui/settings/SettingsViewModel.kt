@@ -6,16 +6,25 @@
 
 package com.github.roamswent.roam.ui.settings
 
+import android.content.Context
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.ClearCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
+import com.github.roamswent.roam.model.authentication.PasswordChangeException
+import com.github.roamswent.roam.model.authentication.PasswordChangeFailureReason
+import com.github.roamswent.roam.model.authentication.PasswordPolicy
+import com.github.roamswent.roam.model.authentication.PasswordSetupException
+import com.github.roamswent.roam.model.authentication.PasswordSetupFailureReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
@@ -25,6 +34,7 @@ import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +56,10 @@ data class SettingsUIState(
     @param:StringRes val avatarErrorMsg: Int? = null,
     @param:StringRes val usernameErrorMsg: Int? = null,
     val interests: List<String> = emptyList(),
+    val hasEmailPasswordProvider: Boolean = false,
+    val isPasswordChanging: Boolean = false,
+    @param:StringRes val passwordChangeErrorMsg: Int? = null,
+    val passwordChangeSucceeded: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -59,7 +73,10 @@ class SettingsViewModel(
 
   private val _uiState =
       MutableStateFlow(
-          SettingsUIState(interests = userInterestsRepository.getUserInterests().interests)
+          SettingsUIState(
+              interests = userInterestsRepository.getUserInterests().interests,
+              hasEmailPasswordProvider = authRepository.hasPasswordProvider(),
+          )
       )
   val uiState: StateFlow<SettingsUIState> = _uiState.asStateFlow()
 
@@ -67,6 +84,146 @@ class SettingsViewModel(
   fun clearErrorMsg() {
     _uiState.update { it.copy(errorMsg = null) }
   }
+
+  fun clearPasswordChangeFeedback() {
+    _uiState.update { it.copy(passwordChangeErrorMsg = null, passwordChangeSucceeded = false) }
+  }
+
+  fun changePassword(currentPassword: String, newPassword: String, confirmation: String) {
+    if (_uiState.value.isPasswordChanging) return
+    val validationError =
+        when {
+          currentPassword.isEmpty() -> R.string.settings_password_current_required
+          !PasswordPolicy.isValid(newPassword) -> R.string.auth_validation_password
+          newPassword != confirmation -> R.string.auth_validation_password_confirmation
+          else -> null
+        }
+    if (validationError != null) {
+      _uiState.update {
+        it.copy(passwordChangeErrorMsg = validationError, passwordChangeSucceeded = false)
+      }
+      return
+    }
+
+    viewModelScope.launch {
+      startPasswordOperation()
+      authRepository
+          .changePassword(currentPassword, newPassword)
+          .fold(
+              onSuccess = {
+                _uiState.update {
+                  it.copy(isPasswordChanging = false, passwordChangeSucceeded = true)
+                }
+              },
+              onFailure = { failure ->
+                _uiState.update {
+                  it.copy(
+                      isPasswordChanging = false,
+                      passwordChangeErrorMsg = passwordErrorMessage(failure),
+                  )
+                }
+              },
+          )
+    }
+  }
+
+  fun setPassword(
+      context: Context,
+      credentialManager: CredentialManager,
+      newPassword: String,
+      confirmation: String,
+  ) {
+    if (_uiState.value.isPasswordChanging) return
+    val validationError =
+        when {
+          !PasswordPolicy.isValid(newPassword) -> R.string.auth_validation_password
+          newPassword != confirmation -> R.string.auth_validation_password_confirmation
+          else -> null
+        }
+    if (validationError != null) {
+      _uiState.update {
+        it.copy(passwordChangeErrorMsg = validationError, passwordChangeSucceeded = false)
+      }
+      return
+    }
+
+    viewModelScope.launch {
+      startPasswordOperation()
+      try {
+        val googleOption =
+            GetSignInWithGoogleOption.Builder(
+                    serverClientId = context.getString(R.string.default_web_client_id)
+                )
+                .build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(googleOption).build()
+        val credential = credentialManager.getCredential(context, request).credential
+        authRepository
+            .addPasswordWithGoogle(credential, newPassword)
+            .fold(
+                onSuccess = {
+                  _uiState.update {
+                    it.copy(
+                        isPasswordChanging = false,
+                        passwordChangeSucceeded = true,
+                        hasEmailPasswordProvider = authRepository.hasPasswordProvider(),
+                    )
+                  }
+                },
+                onFailure = { failure ->
+                  _uiState.update {
+                    it.copy(
+                        isPasswordChanging = false,
+                        passwordChangeErrorMsg = passwordErrorMessage(failure),
+                    )
+                  }
+                },
+            )
+      } catch (_: GetCredentialCancellationException) {
+        _uiState.update {
+          it.copy(
+              isPasswordChanging = false,
+              passwordChangeErrorMsg = R.string.settings_password_google_cancelled,
+          )
+        }
+      } catch (_: GetCredentialException) {
+        _uiState.update {
+          it.copy(
+              isPasswordChanging = false,
+              passwordChangeErrorMsg = R.string.settings_password_google_error,
+          )
+        }
+      } catch (exception: CancellationException) {
+        _uiState.update { it.copy(isPasswordChanging = false) }
+        throw exception
+      }
+    }
+  }
+
+  @StringRes
+  private fun passwordErrorMessage(error: Throwable): Int =
+      when (error) {
+        is PasswordChangeException ->
+            when (error.reason) {
+              PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD ->
+                  R.string.settings_password_change_incorrect
+              PasswordChangeFailureReason.WEAK_PASSWORD -> R.string.settings_password_change_weak
+              PasswordChangeFailureReason.TOO_MANY_REQUESTS ->
+                  R.string.settings_password_change_rate_limited
+              PasswordChangeFailureReason.NETWORK -> R.string.settings_password_change_network
+              PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED ->
+                  R.string.settings_password_change_recent_login
+            }
+        is PasswordSetupException ->
+            when (error.reason) {
+              PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED ->
+                  R.string.settings_password_google_error
+              PasswordSetupFailureReason.WEAK_PASSWORD -> R.string.settings_password_change_weak
+              PasswordSetupFailureReason.TOO_MANY_REQUESTS ->
+                  R.string.settings_password_change_rate_limited
+              PasswordSetupFailureReason.NETWORK -> R.string.settings_password_change_network
+            }
+        else -> R.string.settings_password_change_error
+      }
 
   fun setAvatarError(exception: Throwable? = null) {
     _uiState.update {
@@ -252,6 +409,16 @@ class SettingsViewModel(
           )
         }
       }
+    }
+  }
+
+  private fun startPasswordOperation() {
+    _uiState.update {
+      it.copy(
+          isPasswordChanging = true,
+          passwordChangeErrorMsg = null,
+          passwordChangeSucceeded = false,
+      )
     }
   }
 

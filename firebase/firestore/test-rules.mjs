@@ -87,6 +87,15 @@ function savedGuideWrite(uid, guideId, data = { monumentName: "Test guide" }) {
   };
 }
 
+function showcaseWrite(uid, showcase) {
+  return {
+    update: {
+      name: documentName(`publicProfiles/${uid}/showcase/selection`),
+      fields: fields({ showcase }),
+    },
+  };
+}
+
 async function createUser() {
   const response = await fetch(authSignUpUrl, {
     method: "POST",
@@ -207,6 +216,29 @@ const stranger = await createUser();
 await expectAllowed(
   "authenticated registration",
   await commit(owner.token, [profileWrite(owner.uid, "Roamer"), claimWrite(owner.uid, "Roamer")]),
+);
+
+await expectAllowed(
+  "owner can create a valid protected showcase",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three"])]),
+);
+await expectDenied(
+  "showcase rejects non-string entries",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", 42])]),
+);
+await expectDenied(
+  "showcase rejects oversized entries",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["x".repeat(129)])]),
+);
+await expectDenied(
+  "showcase rejects more than three entries",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three", "guide-four"]),
+  ]),
+);
+await expectDenied(
+  "non-friend cannot read a private showcase",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, stranger.token),
 );
 
 await expectAllowed(
@@ -364,6 +396,11 @@ await expectDenied(
 await expectAllowed(
   "recipient can accept a pending request",
   await commit(otherUser.token, [friendshipWrite(owner.uid, otherUser.uid, "ACCEPTED")]),
+);
+
+await expectAllowed(
+  "accepted friend can read a private showcase",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, otherUser.token),
 );
 
 await expectFriendshipQuery(
@@ -723,6 +760,179 @@ await commit(guideOwner.token, [
 await expectDenied(
   "dismissed friend on ALL_FRIENDS guide is denied read",
   await firestoreRequest(allFriendsDismissedPath, friend.token),
+);
+
+// 8. wikidataId: optional, but a well-formed QID (^Q[1-9][0-9]*$) whenever present.
+function savedGuideFieldUpdate(uid, guideId, data) {
+  return {
+    update: {
+      name: documentName(`users/${uid}/savedGuides/${guideId}`),
+      fields: fields(data),
+    },
+    updateMask: { fieldPaths: Object.keys(data) },
+  };
+}
+
+await expectAllowed(
+  "owner can create guide with valid wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideWrite(guideOwner.uid, "guide-qid", {
+      monumentName: "Eiffel Tower",
+      photo: "bytes",
+      shareAudience: "ALL_FRIENDS",
+      wikidataId: "Q243",
+    }),
+  ]),
+);
+await expectAllowed(
+  "owner can create guide with smallest wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideWrite(guideOwner.uid, "guide-qid-q1", {
+      monumentName: "Universe",
+      photo: "bytes",
+      wikidataId: "Q1",
+    }),
+  ]),
+);
+await expectAllowed(
+  "owner can create guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideWrite(guideOwner.uid, "guide-no-qid", {
+      monumentName: "Unknown Monument",
+      photo: "bytes",
+      shareAudience: "NONE",
+    }),
+  ]),
+);
+for (const [label, invalid] of [
+  ["Q0", "Q0"],
+  ["leading zero", "Q012"],
+  ["lowercase", "q243"],
+  ["surrounding spaces", " Q243 "],
+  ["empty string", ""],
+  ["trailing letter", "Q24a"],
+  ["URL", "https://www.wikidata.org/wiki/Q243"],
+  ["number", 243],
+  ["null", null],
+  ["list", ["Q243"]],
+]) {
+  await expectDenied(
+    `owner cannot create guide with ${label} wikidataId`,
+    await commit(guideOwner.token, [
+      savedGuideWrite(guideOwner.uid, "guide-bad-qid", {
+        monumentName: "Bad QID Monument",
+        photo: "bytes",
+        wikidataId: invalid,
+      }),
+    ]),
+  );
+}
+
+await expectAllowed(
+  "owner can update wikidataId to a valid QID",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: "Q10285" }),
+  ]),
+);
+const updatedQidGuide = await expectAllowed(
+  "owner can read guide after wikidataId update",
+  await firestoreRequest(`users/${guideOwner.uid}/savedGuides/guide-no-qid`, guideOwner.token),
+);
+if (updatedQidGuide.fields?.wikidataId?.stringValue !== "Q10285") {
+  throw new Error(
+    `Updated guide wikidataId was ${JSON.stringify(updatedQidGuide.fields?.wikidataId)}`,
+  );
+}
+console.log("PASS updated guide stores wikidataId Q10285");
+await expectDenied(
+  "owner cannot update wikidataId to an invalid QID",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: "q10285" }),
+  ]),
+);
+await expectDenied(
+  "owner cannot update wikidataId to a number",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-no-qid", { wikidataId: 10285 }),
+  ]),
+);
+
+// A legacy guide without wikidataId keeps accepting the app's single-field updates.
+await commit(guideOwner.token, [
+  savedGuideWrite(guideOwner.uid, "guide-legacy-no-qid", {
+    monumentName: "Legacy Monument Without QID",
+    photo: "bytes",
+  }),
+]);
+await expectAllowed(
+  "owner can toggle favourite on legacy guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", { isFavorite: true }),
+  ]),
+);
+await expectAllowed(
+  "owner can set location on legacy guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      location: { latitude: 48.8584, longitude: 2.2945 },
+    }),
+  ]),
+);
+await expectAllowed(
+  "owner can share legacy guide without wikidataId",
+  await commit(guideOwner.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      shareAudience: "SELECTED_FRIENDS",
+      sharedWithUids: [friend.uid, unlistedFriend.uid],
+    }),
+  ]),
+);
+
+// A friend reading a shared guide gets its QID.
+const qidGuide = await expectAllowed(
+  "friend can read shared guide with wikidataId",
+  await firestoreRequest(`users/${guideOwner.uid}/savedGuides/guide-qid`, friend.token),
+);
+if (qidGuide.fields?.wikidataId?.stringValue !== "Q243") {
+  throw new Error(`Shared guide wikidataId was ${JSON.stringify(qidGuide.fields?.wikidataId)}`);
+}
+console.log("PASS friend reads the shared guide's wikidataId");
+
+// A recipient dismissal cannot add or change the QID.
+await expectDenied(
+  "recipient dismissal cannot add wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      wikidataId: "Q243",
+      dismissedByUids: [friend.uid],
+      sharedWithUids: [unlistedFriend.uid],
+    }),
+  ]),
+);
+await expectDenied(
+  "recipient cannot change wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-qid", { wikidataId: "Q90" }),
+  ]),
+);
+await expectDenied(
+  "recipient dismissal cannot change wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-qid", {
+      wikidataId: "Q90",
+      dismissedByUids: [friend.uid],
+    }),
+  ]),
+);
+// The same dismissal without the QID is still allowed, so the denials above come from the QID.
+await expectAllowed(
+  "recipient can still dismiss guide without touching wikidataId",
+  await commit(friend.token, [
+    savedGuideFieldUpdate(guideOwner.uid, "guide-legacy-no-qid", {
+      dismissedByUids: [friend.uid],
+      sharedWithUids: [unlistedFriend.uid],
+    }),
+  ]),
 );
 
 // --- users/{ownerUid}/savedGuides collection list (runQuery) rules tests ---
@@ -1472,6 +1682,10 @@ await expectAllowed(
       wlBaseItem(wlKeyLoc, { location: { latitude: 48.8584, longitude: 2.2945 } }),
     ),
   ]),
+);
+await expectAllowed(
+  "wishlist owner can create item keyed by Wikidata QID",
+  await commit(wlOwner.token, [wishlistWrite(wlOwner.uid, "Q243", wlBaseItem("Q243"))]),
 );
 await expectAllowed(
   "wishlist owner can update item",
@@ -2356,3 +2570,208 @@ for (const [audience, recipient] of [
     true,
   );
 }
+
+
+// --- PR #336: users/{ownerUid}/achievements/{achievementId} rules tests ---
+
+function achievementCreateWrite(ownerUid, achievementId, data = { id: achievementId }) {
+  return {
+    update: {
+      name: documentName(`users/${ownerUid}/achievements/${achievementId}`),
+      fields: fields(data),
+    },
+    updateTransforms: [{ fieldPath: "unlockedAt", setToServerValue: "REQUEST_TIME" }],
+  };
+}
+
+async function queryAchievements(token, ownerUid) {
+  return firestoreRequest(`users/${ownerUid}:runQuery`, token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "achievements" }],
+      },
+    }),
+  });
+}
+
+const achOwner = await createUser();
+const achFriend = await createUser();
+const achFollower = await createUser();
+const achStranger = await createUser();
+
+const achOwnerName = `AchOwn_${achOwner.uid.slice(0, 8)}`;
+const achFriendName = `AchFrd_${achFriend.uid.slice(0, 8)}`;
+const achFollowerName = `AchFol_${achFollower.uid.slice(0, 8)}`;
+
+await expectAllowed(
+  "register achOwner profile as public",
+  await commit(achOwner.token, [
+    profileWrite(achOwner.uid, achOwnerName, { isPublic: true, allowFriendRequests: true }),
+    claimWrite(achOwner.uid, achOwnerName),
+  ]),
+);
+await expectAllowed(
+  "register achFriend profile",
+  await commit(achFriend.token, [
+    profileWrite(achFriend.uid, achFriendName, { isPublic: false, allowFriendRequests: true }),
+    claimWrite(achFriend.uid, achFriendName),
+  ]),
+);
+await expectAllowed(
+  "register achFollower profile",
+  await commit(achFollower.token, [
+    profileWrite(achFollower.uid, achFollowerName, { isPublic: false, allowFriendRequests: true }),
+    claimWrite(achFollower.uid, achFollowerName),
+  ]),
+);
+await expectAllowed(
+  "set up achievements accepted friendship",
+  await commit("owner", [friendshipWrite(achOwner.uid, achFriend.uid, "ACCEPTED")]),
+);
+await expectAllowed(
+  "achFollower follows public achOwner",
+  await commit(achFollower.token, [followWrite(achOwner.uid, achFollower.uid)]),
+);
+
+const achFirstDiscoveryPath = `users/${achOwner.uid}/achievements/first_discovery`;
+
+// 1. Owner writes & immutability
+await expectAllowed(
+  "owner can create valid achievement with REQUEST_TIME",
+  await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "first_discovery")]),
+);
+await expectDenied(
+  "owner cannot create achievement with unknown catalog ID",
+  await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "unknown_badge")]),
+);
+await expectDenied(
+  "owner cannot create achievement with client-supplied timestamp",
+  await commit(achOwner.token, [
+    {
+      update: {
+        name: documentName(`users/${achOwner.uid}/achievements/monuments_5`),
+        fields: {
+          id: { stringValue: "monuments_5" },
+          unlockedAt: { timestampValue: "2026-01-01T00:00:00.000Z" },
+        },
+      },
+    },
+  ]),
+);
+await expectDenied(
+  "owner cannot create achievement with mismatched id field",
+  await commit(achOwner.token, [
+    achievementCreateWrite(achOwner.uid, "monuments_5", { id: "monuments_10" }),
+  ]),
+);
+await expectDenied(
+  "owner cannot create achievement with extra unexpected field",
+  await commit(achOwner.token, [
+    achievementCreateWrite(achOwner.uid, "monuments_5", {
+      id: "monuments_5",
+      extra: "unexpected",
+    }),
+  ]),
+);
+await expectDenied(
+  "owner cannot update an existing unlocked achievement",
+  await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "first_discovery")]),
+);
+await expectDenied(
+  "owner cannot delete an existing unlocked achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achOwner.token, { method: "DELETE" }),
+);
+await expectDenied(
+  "accepted friend cannot create achievement in owner's collection",
+  await commit(achFriend.token, [achievementCreateWrite(achOwner.uid, "monuments_5")]),
+);
+
+// 2. Reads (get & list)
+await expectAllowed(
+  "owner can get own achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achOwner.token),
+);
+await expectAllowed(
+  "owner can list own achievements",
+  await queryAchievements(achOwner.token, achOwner.uid),
+);
+await expectAllowed(
+  "accepted non-blocked friend can get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFriend.token),
+);
+await expectAllowed(
+  "accepted non-blocked friend can list owner's achievements",
+  await queryAchievements(achFriend.token, achOwner.uid),
+);
+await expectAllowed(
+  "unidirectional follower of public account can get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFollower.token),
+);
+await expectAllowed(
+  "unidirectional follower of public account can list owner's achievements",
+  await queryAchievements(achFollower.token, achOwner.uid),
+);
+await expectDenied(
+  "stranger cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achStranger.token),
+);
+await expectDenied(
+  "stranger cannot list owner's achievements",
+  await queryAchievements(achStranger.token, achOwner.uid),
+);
+await expectDenied(
+  "unauthenticated client cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, null),
+);
+await expectDenied(
+  "unauthenticated client cannot list owner's achievements",
+  await queryAchievements(null, achOwner.uid),
+);
+
+// Follower denied once account switches to private
+await expectAllowed(
+  "achOwner switches account to private",
+  await commit(achOwner.token, [
+    profileWrite(achOwner.uid, achOwnerName, { isPublic: false, allowFriendRequests: true }),
+  ]),
+);
+await expectDenied(
+  "follower cannot get achievement after owner switches private",
+  await firestoreRequest(achFirstDiscoveryPath, achFollower.token),
+);
+await expectDenied(
+  "follower cannot list achievements after owner switches private",
+  await queryAchievements(achFollower.token, achOwner.uid),
+);
+
+// Switch back to public, then block both friend and follower to verify block enforcement
+await expectAllowed(
+  "achOwner switches account back to public",
+  await commit(achOwner.token, [
+    profileWrite(achOwner.uid, achOwnerName, { isPublic: true, allowFriendRequests: true }),
+  ]),
+);
+await expectAllowed(
+  "achOwner blocks achFriend and achFollower",
+  await commit(achOwner.token, [
+    blockedUserWrite(achOwner.uid, achFriend.uid),
+    blockedUserWrite(achOwner.uid, achFollower.uid),
+  ]),
+);
+await expectDenied(
+  "blocked friend cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFriend.token),
+);
+await expectDenied(
+  "blocked friend cannot list owner's achievements",
+  await queryAchievements(achFriend.token, achOwner.uid),
+);
+await expectDenied(
+  "blocked follower cannot get owner's achievement",
+  await firestoreRequest(achFirstDiscoveryPath, achFollower.token),
+);
+await expectDenied(
+  "blocked follower cannot list owner's achievements",
+  await queryAchievements(achFollower.token, achOwner.uid),
+);

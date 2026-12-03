@@ -1,0 +1,421 @@
+/*
+ * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ */
+
+package com.github.roamswent.roam.ui.profile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.github.roamswent.roam.R
+import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import com.github.roamswent.roam.ui.theme.accentIcon
+import com.github.roamswent.roam.ui.theme.cardContainer
+import com.github.roamswent.roam.ui.theme.guideCalloutContainer
+import com.github.roamswent.roam.ui.theme.photoButtonContainer
+import com.github.roamswent.roam.ui.theme.secondaryText
+
+/** Optional level information shown below a friend's name. */
+data class FriendProfileLevel(
+    val number: Int,
+    val name: String,
+)
+
+/** Summary statistics displayed below a friend's profile header. */
+data class FriendProfileStats(
+    val monumentsScanned: Int = 0,
+    val citiesVisited: Int = 0,
+    val friendsCount: Int = 0,
+)
+
+/** A selected monument displayed in a friend's profile showcase. */
+data class FriendShowcaseItem(
+    val id: String,
+    val title: String,
+    val location: String,
+    val photoReference: String? = null,
+    val isWishlisted: Boolean = false,
+)
+
+/**
+ * Displays a friend's profile header, summary statistics, and selected discoveries.
+ *
+ * @param friendName Name displayed in the profile title.
+ * @param avatarBytes Optional profile picture bytes.
+ * @param level Optional level information; no level text is shown when absent.
+ * @param stats Statistics displayed in the three summary cards.
+ * @param showcase Selected discoveries displayed in the monument showcase.
+ * @param onReadGuide Called with a showcase item when its guide link is selected.
+ * @param onWishlistClick Called with a showcase item when its wishlist button is selected.
+ * @param onBackClick Called when the user requests to return to the friends screen.
+ * @param modifier Modifier applied to the screen container.
+ */
+@Composable
+fun FriendProfileScreen(
+    friendName: String,
+    avatarBytes: ByteArray? = null,
+    level: FriendProfileLevel? = null,
+    stats: FriendProfileStats = FriendProfileStats(),
+    showcase: List<FriendShowcaseItem> = emptyList(),
+    onReadGuide: (FriendShowcaseItem) -> Unit = {},
+    onWishlistClick: (FriendShowcaseItem) -> Unit = {},
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Column(
+      modifier =
+          modifier
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(horizontal = 20.dp)
+              .semantics { testTag = C.Tag.friend_profile_screen },
+  ) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(
+          onClick = onBackClick,
+          modifier = Modifier.semantics { testTag = C.Tag.friend_profile_back_button },
+      ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.collection_back_description),
+            tint = MaterialTheme.colorScheme.onBackground,
+        )
+      }
+      Text(
+          text = stringResource(R.string.friend_profile_title, friendName),
+          style = MaterialTheme.typography.headlineMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onBackground,
+          modifier = Modifier.semantics { testTag = C.Tag.friend_profile_title },
+      )
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_content },
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+        Row(
+            modifier =
+                Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_header_card },
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          ProfilePicture(
+              name = friendName,
+              avatarBytes = avatarBytes,
+              modifier = Modifier.size(64.dp),
+              textStyle = MaterialTheme.typography.headlineSmall,
+          )
+          Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+                text = friendName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            level?.let {
+              Text(
+                  text = stringResource(R.string.friend_profile_level, it.number, it.name),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.secondaryText,
+                  modifier = Modifier.semantics { testTag = C.Tag.friend_profile_level },
+              )
+            }
+          }
+        }
+        Row(
+            modifier =
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(top = 16.dp).semantics {
+                  testTag = C.Tag.friend_profile_stats
+                },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FriendStatCard(
+              value = stats.monumentsScanned,
+              label = stringResource(R.string.friend_profile_scanned),
+              icon = Icons.Outlined.AccountBalance,
+              modifier = Modifier.weight(1f).fillMaxHeight(),
+          )
+          FriendStatCard(
+              value = stats.citiesVisited,
+              label = stringResource(R.string.friend_profile_cities_visited),
+              icon = Icons.Outlined.LocationOn,
+              modifier = Modifier.weight(1f).fillMaxHeight(),
+          )
+          FriendStatCard(
+              value = stats.friendsCount,
+              label = stringResource(R.string.friend_profile_friends_count),
+              icon = Icons.Outlined.Groups,
+              modifier = Modifier.weight(1f).fillMaxHeight(),
+          )
+        }
+      }
+    }
+    Text(
+        text = stringResource(R.string.friend_profile_showcase_title),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier =
+            Modifier.padding(top = 28.dp).semantics {
+              testTag = C.Tag.friend_profile_showcase_title
+            },
+    )
+    Text(
+        text = stringResource(R.string.friend_profile_showcase_subtitle, friendName),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.secondaryText,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    if (showcase.isEmpty()) {
+      Column(
+          modifier =
+              Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(top = 12.dp).semantics {
+                testTag = C.Tag.friend_profile_showcase
+              },
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+      ) {
+        Text(
+            text = stringResource(R.string.friend_profile_showcase_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.secondaryText,
+            modifier = Modifier.semantics { testTag = C.Tag.friend_profile_showcase_empty },
+        )
+      }
+    } else {
+      Column(
+          modifier =
+              Modifier.fillMaxWidth().padding(top = 12.dp).semantics {
+                testTag = C.Tag.friend_profile_showcase
+              },
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        showcase.forEach { item ->
+          FriendShowcaseCard(
+              item = item,
+              onReadGuide = { onReadGuide(item) },
+              onWishlistClick = { onWishlistClick(item) },
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun FriendStatCard(
+    value: Int,
+    label: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+  Card(
+      modifier = modifier.heightIn(min = 72.dp),
+      shape = RoundedCornerShape(16.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.guideCalloutContainer),
+  ) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.accentIcon,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = value.toString(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+      Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.secondaryText,
+      )
+    }
+  }
+}
+
+@Composable
+private fun FriendShowcaseCard(
+    item: FriendShowcaseItem,
+    onReadGuide: () -> Unit,
+    onWishlistClick: () -> Unit,
+) {
+  Card(
+      modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_showcase_card },
+      shape = RoundedCornerShape(16.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+  ) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      ShowcasePhoto(item)
+      Column(
+          modifier = Modifier.weight(1f).heightIn(min = 96.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+        )
+        Text(
+            text = item.location,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.secondaryText,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = stringResource(R.string.friend_profile_read_guide),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.accentIcon,
+            modifier =
+                Modifier.padding(bottom = 8.dp).clickable(onClick = onReadGuide).semantics {
+                  testTag = C.Tag.friend_profile_read_guide
+                },
+        )
+      }
+      IconButton(
+          onClick = onWishlistClick,
+          modifier =
+              Modifier.align(Alignment.Bottom)
+                  .size(36.dp)
+                  .background(MaterialTheme.photoButtonContainer, CircleShape)
+                  .semantics { testTag = C.Tag.friend_profile_wishlist_button },
+      ) {
+        Icon(
+            imageVector =
+                if (item.isWishlisted) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+            contentDescription =
+                stringResource(
+                    if (item.isWishlisted) {
+                      R.string.collection_wishlist_remove
+                    } else {
+                      R.string.collection_wishlist_add
+                    }
+                ),
+            tint = MaterialTheme.accentIcon,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ShowcasePhoto(item: FriendShowcaseItem) {
+  Box(
+      modifier =
+          Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).semantics {
+            testTag = C.Tag.friend_profile_showcase_photo
+          },
+      contentAlignment = Alignment.Center,
+  ) {
+    if (!item.photoReference.isNullOrBlank()) {
+      AsyncImage(
+          model = item.photoReference,
+          contentDescription =
+              stringResource(R.string.friend_profile_photo_description, item.title),
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+      )
+    } else {
+      Box(
+          modifier =
+              Modifier.fillMaxSize()
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(MaterialTheme.guideCalloutContainer)
+      )
+    }
+  }
+}
+
+/** Preview of a populated friend profile with all profile sections visible. */
+@Preview(name = "Friend profile", showBackground = true, widthDp = 400, heightDp = 900)
+@Composable
+internal fun FriendProfileScreenPreview() {
+  SampleAppTheme {
+    FriendProfileScreen(
+        friendName = "Alice",
+        level = FriendProfileLevel(number = 3, name = "Explorer"),
+        stats = FriendProfileStats(monumentsScanned = 24, citiesVisited = 8, friendsCount = 12),
+        showcase =
+            listOf(
+                FriendShowcaseItem(
+                    "eiffel",
+                    "Eiffel Tower",
+                    "Paris, France",
+                    isWishlisted = true,
+                ),
+                FriendShowcaseItem("colosseum", "Colosseum", "Rome, Italy"),
+                FriendShowcaseItem("big-ben", "Big Ben", "London, United Kingdom"),
+            ),
+        onBackClick = {},
+    )
+  }
+}

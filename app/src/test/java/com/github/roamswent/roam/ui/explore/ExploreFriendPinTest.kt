@@ -7,13 +7,13 @@ import org.junit.Test
 
 class ExploreFriendPinTest {
   @Test
-  fun nearbyScansDoNotChainTogetherDistantPinsOrMergeDifferentLandmarks() {
+  fun onlyMatchingWikidataIdsGroupScans() {
     val groups =
         listOf(
-                shares("alice", pin("a", "Clock tower", 0.0)),
-                shares("bob", pin("b", " clock TOWER ", 0.00035)),
-                shares("cora", pin("c", "Clock tower", 0.00070)),
-                shares("dora", pin("d", "Town hall", 0.0)),
+                shares("alice", pin("a", "Clock tower", 0.0, "Q1")),
+                shares("bob", pin("b", "Tour de l’horloge", 1.0, "Q1")),
+                shares("cora", pin("c", "Clock tower", 0.0, "Q2")),
+                shares("dora", pin("d", "Clock tower", 0.0, null)),
                 shares("emma"),
             )
             .groupFriendPins()
@@ -28,7 +28,7 @@ class ExploreFriendPinTest {
   fun changingFriendOrderKeepsTheSameClustersAndAnchors() {
     val alice = shares("alice", pin("a", "Clock tower", 0.0))
     val bob = shares("bob", pin("b", "Clock tower", 0.00035))
-    val cora = shares("cora", pin("c", "Clock tower", 0.00070))
+    val cora = shares("cora", pin("c", "Clock tower", 0.00070, "Q2"))
     val orderings =
         listOf(
             listOf(alice, bob, cora),
@@ -50,17 +50,19 @@ class ExploreFriendPinTest {
   }
 
   @Test
-  fun canonicallyEquivalentNamesClusterButPunctuationStillDistinguishesNames() {
+  fun unidentifiedScansMatchByNormalizedNameAndDistanceFromTheAnchor() {
     val groups =
         listOf(
-                shares("alice", pin("a", "Caf\u00e9 de Paris", 0.0)),
-                shares("bob", pin("b", " CAFE\u0301 DE PARIS ", 0.0)),
-                shares("cora", pin("c", "Caf\u00e9-de-Paris", 0.0)),
+                shares("alice", pin("a", "Caf\u00e9 clock tower", 0.0, null)),
+                shares("bob", pin("b", " CAFE\u0301 CLOCK TOWER ", 0.00035, null)),
+                shares("cora", pin("c", "Caf\u00e9 clock tower", 0.00070, null)),
+                shares("dora", pin("d", "Town hall", 0.0, null)),
+                shares("emma", pin("e", "Caf\u00e9 clock tower", 0.0, "Q1")),
             )
             .groupFriendPins()
 
     assertEquals(
-        listOf(listOf("a", "b"), listOf("c")),
+        listOf(listOf("a", "b"), listOf("d"), listOf("e"), listOf("c")),
         groups.map { group -> group.pins.map { it.monument.guideId } },
     )
   }
@@ -83,8 +85,8 @@ class ExploreFriendPinTest {
     assertEquals(setOf("a", "a2", "b", "c", "d"), group.pins.map { it.monument.guideId }.toSet())
   }
 
-  private fun pin(guideId: String, name: String, latitude: Double) =
-      ExploreMonument(guideId, name, Coordinates(latitude, 0.0))
+  private fun pin(guideId: String, name: String, latitude: Double, wikidataId: String? = "Q1") =
+      ExploreMonument(guideId, name, Coordinates(latitude, 0.0), wikidataId = wikidataId)
 
   private fun shares(owner: String, vararg pins: ExploreMonument) =
       ExploreFriendMonuments(owner, null, pins.toList())
