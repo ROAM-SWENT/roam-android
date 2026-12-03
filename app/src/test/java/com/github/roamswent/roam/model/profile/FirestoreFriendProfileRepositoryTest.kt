@@ -9,6 +9,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationName
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -65,8 +66,18 @@ class FirestoreFriendProfileRepositoryTest {
     assertEquals(PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7), result.profile)
     assertEquals(
         listOf(
-                FriendShowcaseEntry("guide-1", "Tower", "Geneva, Switzerland"),
-                FriendShowcaseEntry("guide-3", "Tower", "Geneva, Switzerland"),
+                FriendShowcaseEntry(
+                    "guide-1",
+                    "Tower",
+                    "Geneva, Switzerland",
+                    wishlistKey = WishlistMonumentKey.forGuide("friend-1", guide),
+                ),
+                FriendShowcaseEntry(
+                    "guide-3",
+                    "Tower",
+                    "Geneva, Switzerland",
+                    wishlistKey = WishlistMonumentKey.forGuide("friend-1", guide),
+                ),
             )
             .map { it.copy(photoBytes = null) },
         result.showcase.map { it.copy(photoBytes = null) },

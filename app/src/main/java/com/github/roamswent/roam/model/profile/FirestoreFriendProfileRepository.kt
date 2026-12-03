@@ -7,6 +7,7 @@ package com.github.roamswent.roam.model.profile
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -54,6 +55,7 @@ class FirestoreFriendProfileRepository(
             title = guide.monumentName,
             location = location,
             photoBytes = guide.photoBytes,
+            wishlistKey = WishlistMonumentKey.forGuide(friendUid, guide),
         )
       }
     }

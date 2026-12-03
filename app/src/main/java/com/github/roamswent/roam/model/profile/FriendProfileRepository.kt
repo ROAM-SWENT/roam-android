@@ -15,6 +15,9 @@ data class FriendShowcaseEntry(
      * profile.
      */
     val photoBytes: ByteArray? = null,
+    /** Canonical key used by the signed-in user's wishlist. */
+    val wishlistKey: String = "",
+    val isWishlisted: Boolean = false,
 )
 
 /** Public profile data available to the signed-in viewer. */

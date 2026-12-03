@@ -864,6 +864,11 @@ internal fun RoamApp(
                           monumentSharingRepository = monumentSharingRepository,
                           locationNameResolver = AndroidLocationNameResolver(context),
                       ),
+              wishlistRepository =
+                  testOverrides?.wishlistRepository
+                      ?: FirestoreWishlistRepository(
+                          publicProfileRepository = publicProfileRepository,
+                      ),
           )
         }
         val friendProfileState by friendProfileViewModel.uiState.collectAsStateWithLifecycle()
@@ -889,11 +894,13 @@ internal fun RoamApp(
                         location = entry.location,
                         photoReference = entry.photoReference,
                         photoBytes = entry.photoBytes,
+                        isWishlisted = entry.isWishlisted,
                     )
                   },
               onReadGuide = { item ->
                 navController.navigate(Routes.sharedMonumentDetail(friendUid, item.id))
               },
+              onWishlistClick = { item -> friendProfileViewModel.toggleWishlist(item.id) },
               onBackClick = { navController.popBackStack() },
               modifier =
                   Modifier.padding(

@@ -8,6 +8,8 @@ import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.wishlist.WishlistItem
+import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -57,6 +59,125 @@ class FriendProfileViewModelTest {
 
     assertTrue(viewModel.uiState.value.error is IllegalStateException)
     assertTrue(!viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun loadPublishesWishlistMembership() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "Geneva, Switzerland",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val wishlist = FakeWishlistRepository()
+    wishlist.items.value =
+        listOf(
+            WishlistItem(
+                monumentKey = entry.wishlistKey,
+                sourceOwnerUid = "friend-1",
+                sourceGuideId = entry.id,
+                monumentName = entry.title,
+                addedAt = 1L,
+            )
+        )
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+  }
+
+  @Test
+  fun toggleWishlistAddsAndUpdatesState() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val wishlist = FakeWishlistRepository()
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertEquals(entry.wishlistKey, wishlist.items.value.single().monumentKey)
+    assertEquals("friend-1", wishlist.items.value.single().sourceOwnerUid)
+  }
+
+  @Test
+  fun toggleWishlistRemovesAndUpdatesState() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+            isWishlisted = true,
+        )
+    val wishlist = FakeWishlistRepository()
+    wishlist.items.value =
+        listOf(
+            WishlistItem(
+                monumentKey = entry.wishlistKey,
+                sourceOwnerUid = "friend-1",
+                sourceGuideId = entry.id,
+                monumentName = entry.title,
+                addedAt = 1L,
+            )
+        )
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
+    advanceUntilIdle()
+
+    assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(wishlist.items.value.isEmpty())
+  }
+
+  @Test
+  fun toggleWishlistPublishesMutationErrors() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val wishlist = FakeWishlistRepository().apply { writeError = IllegalStateException("failed") }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.error is IllegalStateException)
+    assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
   }
 
   private class FakeRepository(
