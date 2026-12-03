@@ -785,8 +785,13 @@ internal fun RoamApp(
               onFriendCollectionClicked = { friend ->
                 navController.navigate(Routes.friendCollection(friend.id, friend.username))
               },
+              onSharedGuideClicked = { ownerUid, guideId ->
+                navController.navigate(Routes.sharedMonumentDetail(ownerUid, guideId))
+              },
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
+              monumentSharingRepository = monumentSharingRepository,
+              wishlistRepository = testOverrides?.wishlistRepository,
           )
         }
       }
@@ -869,7 +874,7 @@ internal fun RoamApp(
           val showBackArrow =
               remember(backStackEntry) {
                 navController.previousBackStackEntry?.destination?.route in
-                    setOf(Routes.Collection, Routes.FriendCollectionPattern)
+                    setOf(Routes.Collection, Routes.FriendCollectionPattern, Routes.Friends)
               }
           SharedMonumentDetailRoute(
               ownerUid = friendUid,

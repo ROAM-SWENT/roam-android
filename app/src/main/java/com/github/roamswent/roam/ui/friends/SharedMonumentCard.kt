@@ -10,14 +10,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -137,13 +140,35 @@ fun SharedMonumentCard(
       shape = RoundedCornerShape(24.dp),
       color = cardBackgroundColor(),
   ) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      SharedByRow(state, onToggleWishlist)
-      Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        MonumentPhoto(state.photoBytes, state.monumentName)
-        MonumentDetails(state)
+    BoxWithConstraints {
+      // Large text on a narrow screen leaves no room beside the photo, so the actions go below it.
+      val actionsBesidePhoto =
+          maxWidth - CARD_PADDING * 2 - PHOTO_SIZE - PHOTO_GAP >=
+              MIN_ACTIONS_WIDTH * LocalDensity.current.fontScale
+      Column(
+          modifier = Modifier.padding(CARD_PADDING),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        SharedByRow(state, onToggleWishlist)
+        // The photo is as tall as the details, so it ends level with the actions.
+        Box {
+          Box(modifier = Modifier.matchParentSize()) {
+            MonumentPhoto(
+                state.photoBytes,
+                state.monumentName,
+                Modifier.width(PHOTO_SIZE).fillMaxHeight(),
+            )
+          }
+          MonumentDetails(
+              state,
+              onReadGuide,
+              showActions = actionsBesidePhoto,
+              modifier =
+                  Modifier.padding(start = PHOTO_SIZE + PHOTO_GAP).heightIn(min = PHOTO_SIZE),
+          )
+        }
+        if (!actionsBesidePhoto) MonumentActions(state, onReadGuide)
       }
-      MonumentActions(state, onReadGuide)
     }
   }
 }
@@ -196,11 +221,11 @@ private fun SharedByRow(state: SharedMonumentCardState, onToggleWishlist: () -> 
 }
 
 @Composable
-private fun MonumentPhoto(photoBytes: ByteArray?, monumentName: String) {
+private fun MonumentPhoto(photoBytes: ByteArray?, monumentName: String, modifier: Modifier) {
   Box(
       contentAlignment = Alignment.Center,
       modifier =
-          Modifier.size(96.dp)
+          modifier
               .clip(RoundedCornerShape(16.dp))
               .background(
                   if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface
@@ -228,8 +253,13 @@ private fun MonumentPhoto(photoBytes: ByteArray?, monumentName: String) {
 }
 
 @Composable
-private fun RowScope.MonumentDetails(state: SharedMonumentCardState) {
-  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun MonumentDetails(
+    state: SharedMonumentCardState,
+    onReadGuide: () -> Unit,
+    showActions: Boolean,
+    modifier: Modifier,
+) {
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
         text = state.monumentName,
         style = MaterialTheme.typography.titleLarge,
@@ -268,15 +298,18 @@ private fun RowScope.MonumentDetails(state: SharedMonumentCardState) {
         )
       }
     }
+    if (showActions) MonumentActions(state, onReadGuide)
   }
 }
 
 @Composable
 private fun MonumentActions(state: SharedMonumentCardState, onReadGuide: () -> Unit) {
+  // Side by side when they fit; otherwise the status wraps below instead of squeezing the link.
   FlowRow(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
       verticalArrangement = Arrangement.Center,
+      itemVerticalAlignment = Alignment.CenterVertically,
   ) {
     Row(
         modifier =
@@ -290,7 +323,6 @@ private fun MonumentActions(state: SharedMonumentCardState, onReadGuide: () -> U
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.linkText,
-          modifier = Modifier.weight(1f, fill = false),
       )
       Icon(
           imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -313,6 +345,10 @@ private fun MonumentActions(state: SharedMonumentCardState, onReadGuide: () -> U
 
 private fun now() = System.currentTimeMillis()
 
+private val PHOTO_SIZE = 96.dp
+private val PHOTO_GAP = 16.dp
+private val CARD_PADDING = 16.dp
+private val MIN_ACTIONS_WIDTH = 150.dp
 private const val DAYS_PER_WEEK = 7L
 private const val DAYS_PER_MONTH = 30L
 private const val DAYS_PER_YEAR = 365L

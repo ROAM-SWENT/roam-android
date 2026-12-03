@@ -228,7 +228,11 @@ class FriendsViewModel(
   }
 
   fun clearMessage() {
-    _uiState.update { it.copy(message = null, error = null) }
+    _uiState.update { it.copy(message = null) }
+  }
+
+  fun clearError() {
+    _uiState.update { it.copy(error = null) }
   }
 
   /**
