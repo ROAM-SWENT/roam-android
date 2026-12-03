@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementProgress
@@ -72,38 +73,48 @@ fun AchievementsPreviewCard(
       Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-            text = stringResource(R.string.profile_achievements_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.width(10.dp))
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.guideCalloutContainer,
-            modifier = Modifier.testTag(C.Tag.profile_achievements_count_badge),
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-              text =
-                  stringResource(
-                      R.string.profile_achievements_count_format,
-                      unlockedCount,
-                      totalCount,
-                  ),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.accentIcon,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              text = stringResource(R.string.profile_achievements_title),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
           )
+          Spacer(Modifier.width(10.dp))
+          Surface(
+              shape = CircleShape,
+              color = MaterialTheme.guideCalloutContainer,
+              modifier = Modifier.testTag(C.Tag.profile_achievements_count_badge),
+          ) {
+            Text(
+                text =
+                    stringResource(
+                        R.string.profile_achievements_count_format,
+                        unlockedCount,
+                        totalCount,
+                    ),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.accentIcon,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
         }
-        Spacer(Modifier.weight(1f))
         Text(
             text = stringResource(R.string.profile_achievements_see_all),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.accentIcon,
+            maxLines = 1,
             modifier = Modifier.testTag(C.Tag.profile_achievements_see_all),
         )
       }
