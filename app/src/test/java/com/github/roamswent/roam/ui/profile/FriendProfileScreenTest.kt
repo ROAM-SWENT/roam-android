@@ -132,6 +132,29 @@ class FriendProfileScreenTest {
   }
 
   @Test
+  fun rendersShowcasePhotoBytesWithoutNeedingAStoredReference() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase =
+                listOf(
+                    FriendShowcaseItem(
+                        "guide",
+                        "Tower",
+                        "Geneva, Switzerland",
+                        photoBytes = byteArrayOf(),
+                    )
+                ),
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_photo).assertIsDisplayed()
+  }
+
+  @Test
   fun rendersPopulatedPreview() {
     composeTestRule.setContent { FriendProfileScreenPreview() }
 

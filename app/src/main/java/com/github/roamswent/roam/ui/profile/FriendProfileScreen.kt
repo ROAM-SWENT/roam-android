@@ -4,6 +4,7 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -78,6 +80,7 @@ data class FriendShowcaseItem(
     val title: String,
     val location: String,
     val photoReference: String? = null,
+    val photoBytes: ByteArray? = null,
     val isWishlisted: Boolean = false,
 )
 
@@ -384,15 +387,36 @@ private fun ShowcasePhoto(item: FriendShowcaseItem) {
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize(),
       )
+    } else if (item.photoBytes != null) {
+      val bitmap =
+          androidx.compose.runtime.remember(item.photoBytes) {
+            BitmapFactory.decodeByteArray(item.photoBytes, 0, item.photoBytes.size)
+          }
+      if (bitmap != null) {
+        androidx.compose.foundation.Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription =
+                stringResource(R.string.friend_profile_photo_description, item.title),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+      } else {
+        MissingShowcasePhoto()
+      }
     } else {
-      Box(
-          modifier =
-              Modifier.fillMaxSize()
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(MaterialTheme.guideCalloutContainer)
-      )
+      MissingShowcasePhoto()
     }
   }
+}
+
+@Composable
+private fun MissingShowcasePhoto() {
+  Box(
+      modifier =
+          Modifier.fillMaxSize()
+              .clip(RoundedCornerShape(12.dp))
+              .background(MaterialTheme.guideCalloutContainer)
+  )
 }
 
 /** Preview of a populated friend profile with all profile sections visible. */

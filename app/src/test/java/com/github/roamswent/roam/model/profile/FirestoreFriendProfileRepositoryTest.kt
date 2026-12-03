@@ -1,0 +1,151 @@
+/*
+ * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ */
+
+package com.github.roamswent.roam.model.profile
+
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.MonumentSharingRepository
+import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.location.LocationName
+import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FirestoreFriendProfileRepositoryTest {
+  @Test
+  fun loadsProfileAndAccessibleShowcaseEntriesInStoredOrder() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val sharingRepository = mockk<MonumentSharingRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val guide =
+        Guide(
+            id = "guide-1",
+            photoBytes = byteArrayOf(1),
+            monumentName = "Tower",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            location = Coordinates(46.2, 6.1),
+        )
+    coEvery { profileRepository.getProfile("friend-1") } returns
+        PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7)
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", "guide-1") } returns guide
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", "guide-2") } returns null
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", "guide-3") } returns
+        guide.copy(id = "guide-3")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("guide-1", "guide-2", "guide-3", "ignored")
+
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            sharingRepository = sharingRepository,
+            document = document,
+            resolver = LocationNameResolver { LocationName("Geneva", "Switzerland") },
+        )
+
+    val result = checkNotNull(repository.getFriendProfile("friend-1"))
+    assertEquals(PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7), result.profile)
+    assertEquals(
+        listOf(
+                FriendShowcaseEntry("guide-1", "Tower", "Geneva, Switzerland"),
+                FriendShowcaseEntry("guide-3", "Tower", "Geneva, Switzerland"),
+            )
+            .map { it.copy(photoBytes = null) },
+        result.showcase.map { it.copy(photoBytes = null) },
+    )
+    result.showcase.forEach { entry ->
+      assertTrue(entry.photoBytes?.contentEquals(byteArrayOf(1)) == true)
+    }
+    verify(exactly = 1) { document.get() }
+  }
+
+  @Test
+  fun missingProfileReturnsNullWithoutReadingShowcase() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    coEvery { profileRepository.getProfile("friend-1") } returns null
+
+    assertNull(
+        repository(profileRepository = profileRepository, document = document)
+            .getFriendProfile("friend-1")
+    )
+    verify(exactly = 0) { document.get() }
+  }
+
+  @Test
+  fun malformedShowcaseValuesAreIgnoredAndAuthenticationIsRequired() = runTest {
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val sharingRepository = mockk<MonumentSharingRepository>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf(42, null, "guide-1")
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    coEvery { sharingRepository.getSharedGuideFrom("friend-1", "guide-1") } returns null
+
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            sharingRepository = sharingRepository,
+            document = document,
+        )
+    assertTrue(repository.getFriendProfile("friend-1")?.showcase?.isEmpty() == true)
+
+    val auth = mockk<FirebaseAuth>()
+    every { auth.currentUser } returns null
+    val unauthenticated =
+        repository(profileRepository = profileRepository, document = document, auth = auth)
+    var failed = false
+    try {
+      unauthenticated.getFriendProfile("friend-1")
+    } catch (_: IllegalStateException) {
+      failed = true
+    }
+    assertTrue(failed)
+  }
+
+  private fun repository(
+      profileRepository: PublicProfileRepository = mockk(),
+      sharingRepository: MonumentSharingRepository = mockk(relaxed = true),
+      document: DocumentReference = mockk(),
+      resolver: LocationNameResolver = LocationNameResolver { null },
+      auth: FirebaseAuth = authenticatedAuth(),
+  ): FirestoreFriendProfileRepository {
+    val firestore = mockk<FirebaseFirestore>()
+    val collection = mockk<CollectionReference>()
+    every { firestore.collection("publicProfiles") } returns collection
+    every { collection.document("friend-1") } returns document
+    return FirestoreFriendProfileRepository(
+        publicProfileRepository = profileRepository,
+        monumentSharingRepository = sharingRepository,
+        locationNameResolver = resolver,
+        firestore = firestore,
+        auth = auth,
+    )
+  }
+
+  private fun authenticatedAuth(): FirebaseAuth {
+    val auth = mockk<FirebaseAuth>()
+    val user = mockk<FirebaseUser>()
+    every { auth.currentUser } returns user
+    return auth
+  }
+}

@@ -75,7 +75,9 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
+import com.github.roamswent.roam.model.profile.FirestoreFriendProfileRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
+import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -127,6 +129,9 @@ import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionCon
 import com.github.roamswent.roam.ui.profile.EditShowcaseScreen
 import com.github.roamswent.roam.ui.profile.EditShowcaseViewModel
 import com.github.roamswent.roam.ui.profile.FriendProfileScreen
+import com.github.roamswent.roam.ui.profile.FriendProfileStats
+import com.github.roamswent.roam.ui.profile.FriendProfileViewModel
+import com.github.roamswent.roam.ui.profile.FriendShowcaseItem
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
 import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
@@ -226,6 +231,7 @@ internal data class RoamAppTestOverrides(
     val isOnline: Boolean? = null,
     val savedGuideRepository: SavedGuideRepository? = null,
     val publicProfileRepository: PublicProfileRepository? = null,
+    val friendProfileRepository: FriendProfileRepository? = null,
     val friendRepository: FriendRepository? = null,
     val monumentSharingRepository: MonumentSharingRepository? = null,
     val monumentSharingProvider: MonumentSharingProvider? = null,
@@ -846,15 +852,48 @@ internal fun RoamApp(
                   },
               ),
       ) { backStackEntry ->
+        val friendUid = backStackEntry.arguments?.getString(Routes.FriendUidArg).orEmpty()
         val friendName = backStackEntry.arguments?.getString(Routes.FriendNameArg).orEmpty()
+        val friendProfileViewModel: FriendProfileViewModel = viewModel {
+          FriendProfileViewModel(
+              friendUid = friendUid,
+              repository =
+                  testOverrides?.friendProfileRepository
+                      ?: FirestoreFriendProfileRepository(
+                          publicProfileRepository = publicProfileRepository,
+                          monumentSharingRepository = monumentSharingRepository,
+                          locationNameResolver = AndroidLocationNameResolver(context),
+                      ),
+          )
+        }
+        val friendProfileState by friendProfileViewModel.uiState.collectAsStateWithLifecycle()
         val dockClearance = dockContentClearance()
         DockedScaffold(containerColor = dockedScreenBackground) { innerPadding ->
           FriendProfileScreen(
-              friendName = friendName,
+              friendName = friendProfileState.profile?.profile?.username ?: friendName,
               avatarBytes =
-                  navController.previousBackStackEntry
-                      ?.savedStateHandle
-                      ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey),
+                  friendProfileState.profile?.profile?.avatarBytes
+                      ?: navController.previousBackStackEntry
+                          ?.savedStateHandle
+                          ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey),
+              stats =
+                  FriendProfileStats(
+                      monumentsScanned =
+                          friendProfileState.profile?.profile?.verifiedMonumentCount ?: 0,
+                  ),
+              showcase =
+                  friendProfileState.profile?.showcase.orEmpty().map { entry ->
+                    FriendShowcaseItem(
+                        id = entry.id,
+                        title = entry.title,
+                        location = entry.location,
+                        photoReference = entry.photoReference,
+                        photoBytes = entry.photoBytes,
+                    )
+                  },
+              onReadGuide = { item ->
+                navController.navigate(Routes.sharedMonumentDetail(friendUid, item.id))
+              },
               onBackClick = { navController.popBackStack() },
               modifier =
                   Modifier.padding(

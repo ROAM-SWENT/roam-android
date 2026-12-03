@@ -76,6 +76,9 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
+import com.github.roamswent.roam.model.profile.FriendProfileData
+import com.github.roamswent.roam.model.profile.FriendProfileRepository
+import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -2406,6 +2409,26 @@ class MainActivityNavigationTest {
                     )
             ),
         friendRepository = friendRepository,
+        friendProfileRepository =
+            object : FriendProfileRepository {
+              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
+                  FriendProfileData(
+                      profile =
+                          PublicProfile(
+                              uid = friendUid,
+                              username = "Alice",
+                              verifiedMonumentCount = 9,
+                          ),
+                      showcase =
+                          listOf(
+                              FriendShowcaseEntry(
+                                  id = "shared-guide",
+                                  title = "Louvre",
+                                  location = "Paris, France",
+                              )
+                          ),
+                  )
+            },
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
@@ -2417,6 +2440,8 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).assertTextEquals("Alice's profile")
+    composeTestRule.onNodeWithText("9").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Louvre").assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
 
@@ -2704,6 +2729,7 @@ class MainActivityNavigationTest {
       notificationNavigationEvents: Flow<NotificationNavigationRequest> = emptyFlow(),
       monumentSharingRepository: MonumentSharingRepository? = null,
       friendRepository: FriendRepository? = null,
+      friendProfileRepository: FriendProfileRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
   ) {
@@ -2760,6 +2786,7 @@ class MainActivityNavigationTest {
                           notificationInstallationRepositoryOverride,
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
+                      friendProfileRepository = friendProfileRepository,
                       wishlistRepository = wishlistRepository,
                   ),
               notificationNavigationOnLaunch = notificationNavigationOnLaunch,
