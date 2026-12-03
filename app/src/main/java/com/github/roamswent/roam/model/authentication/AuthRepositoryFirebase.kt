@@ -1,5 +1,6 @@
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
+ * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -8,10 +9,13 @@ import androidx.credentials.Credential
 import androidx.credentials.CustomCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -82,6 +86,122 @@ class AuthRepositoryFirebase(
         }
       }
 
+  override suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> =
+      try {
+        val user =
+            auth.currentUser
+                ?: return Result.failure(
+                    IllegalStateException("Password change failed: No user is signed in")
+                )
+        val email =
+            user.email
+                ?: return Result.failure(
+                    IllegalStateException("Password change failed: User email is unavailable")
+                )
+        val credential = EmailAuthProvider.getCredential(email, currentPassword)
+        user.reauthenticate(credential).await()
+        user.updatePassword(newPassword).await()
+        Result.success(Unit)
+      } catch (e: Exception) {
+        Result.failure(mapPasswordChangeError(e))
+      }
+
+  private fun mapPasswordChangeError(error: Exception): Exception {
+    val reason =
+        when ((error as? FirebaseAuthException)?.errorCode) {
+          "ERROR_WRONG_PASSWORD",
+          "ERROR_INVALID_CREDENTIAL" -> PasswordChangeFailureReason.INCORRECT_CURRENT_PASSWORD
+          "ERROR_WEAK_PASSWORD" -> PasswordChangeFailureReason.WEAK_PASSWORD
+          "ERROR_TOO_MANY_REQUESTS" -> PasswordChangeFailureReason.TOO_MANY_REQUESTS
+          "ERROR_NETWORK_REQUEST_FAILED" -> PasswordChangeFailureReason.NETWORK
+          "ERROR_REQUIRES_RECENT_LOGIN" -> PasswordChangeFailureReason.RECENT_LOGIN_REQUIRED
+          else -> null
+        } ?: if (error is FirebaseNetworkException) PasswordChangeFailureReason.NETWORK else null
+    return if (reason != null) {
+      PasswordChangeException(reason, error)
+    } else {
+      mapEmailAuthError("Password change", error)
+    }
+  }
+
+  override suspend fun addPasswordWithGoogle(
+      credential: Credential,
+      password: String,
+  ): Result<Unit> =
+      try {
+        val user =
+            auth.currentUser
+                ?: return Result.failure(
+                    IllegalStateException("Password setup failed: No user is signed in")
+                )
+        val uid = user.uid
+        if (user.providerData.none { it.providerId == GoogleAuthProvider.PROVIDER_ID }) {
+          return Result.failure(
+              IllegalStateException("Password setup failed: Google provider is not linked")
+          )
+        }
+        if (hasPasswordProvider()) {
+          return Result.failure(
+              IllegalStateException("Password setup failed: Password provider is already linked")
+          )
+        }
+        if (user.email == null) {
+          return Result.failure(
+              IllegalStateException("Password setup failed: User email is unavailable")
+          )
+        }
+        if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+          return Result.failure(
+              IllegalArgumentException("Password setup failed: Credential is not a Google ID")
+          )
+        }
+
+        val idTokenCredential = helper.extractIdTokenCredential(credential.data)
+        val googleCredential = helper.toFirebaseCredential(idTokenCredential.idToken)
+        user.reauthenticate(googleCredential).await()
+        if (auth.currentUser?.uid != uid) {
+          return Result.failure(
+              IllegalStateException("Password setup failed: Authenticated user changed")
+          )
+        }
+        user.updatePassword(password).await()
+        user.reload().await()
+        val refreshedUser =
+            auth.currentUser
+                ?: return Result.failure(
+                    IllegalStateException("Password setup failed: User signed out after linking")
+                )
+        if (refreshedUser.uid != uid || !hasPasswordProvider()) {
+          return Result.failure(
+              IllegalStateException("Password setup failed: Password provider was not linked")
+          )
+        }
+        refreshedUser.getIdToken(true).await()
+        Result.success(Unit)
+      } catch (error: Exception) {
+        Result.failure(mapPasswordSetupError(error))
+      }
+
+  private fun mapPasswordSetupError(error: Exception): Exception {
+    val reason =
+        when ((error as? FirebaseAuthException)?.errorCode) {
+          "ERROR_USER_MISMATCH",
+          "ERROR_INVALID_CREDENTIAL",
+          "ERROR_CREDENTIAL_ALREADY_IN_USE",
+          "ERROR_REQUIRES_RECENT_LOGIN" -> PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED
+          "ERROR_WEAK_PASSWORD" -> PasswordSetupFailureReason.WEAK_PASSWORD
+          "ERROR_TOO_MANY_REQUESTS" -> PasswordSetupFailureReason.TOO_MANY_REQUESTS
+          "ERROR_NETWORK_REQUEST_FAILED" -> PasswordSetupFailureReason.NETWORK
+          else -> null
+        } ?: if (error is FirebaseNetworkException) PasswordSetupFailureReason.NETWORK else null
+
+    return if (reason != null) {
+      PasswordSetupException(reason, error)
+    } else {
+      mapEmailAuthError("Password setup", error)
+    }
+  }
+
   override suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
 
   override suspend fun reloadEmailVerificationStatus(): Result<Boolean> =
@@ -150,6 +270,9 @@ class AuthRepositoryFirebase(
   override fun currentUser(): FirebaseUser? {
     return auth.currentUser
   }
+
+  override fun hasPasswordProvider(): Boolean =
+      auth.currentUser?.providerData?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
 
   /** Emits the currently signed-in user (or null when signed out) on every auth state change. */
   override fun currentUserFlow(): Flow<FirebaseUser?> = callbackFlow {

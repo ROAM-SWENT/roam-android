@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
+import com.github.roamswent.roam.model.authentication.PasswordPolicy
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseUser
@@ -244,7 +245,7 @@ class SignInViewModel(private val repository: AuthRepository = AuthRepositoryFir
     validateEmail(email)?.let {
       return it
     }
-    if (password.length < 6) return AuthError(R.string.auth_validation_password)
+    if (!PasswordPolicy.isValid(password)) return AuthError(R.string.auth_validation_password)
     return null
   }
 

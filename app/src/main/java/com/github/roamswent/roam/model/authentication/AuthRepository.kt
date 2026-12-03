@@ -1,5 +1,6 @@
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
+ * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -7,6 +8,31 @@ package com.github.roamswent.roam.model.authentication
 import androidx.credentials.Credential
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
+
+enum class PasswordChangeFailureReason {
+  INCORRECT_CURRENT_PASSWORD,
+  WEAK_PASSWORD,
+  TOO_MANY_REQUESTS,
+  NETWORK,
+  RECENT_LOGIN_REQUIRED,
+}
+
+class PasswordChangeException(
+    val reason: PasswordChangeFailureReason,
+    cause: Throwable,
+) : Exception(cause)
+
+enum class PasswordSetupFailureReason {
+  GOOGLE_REAUTHENTICATION_FAILED,
+  WEAK_PASSWORD,
+  TOO_MANY_REQUESTS,
+  NETWORK,
+}
+
+class PasswordSetupException(
+    val reason: PasswordSetupFailureReason,
+    cause: Throwable,
+) : Exception(cause)
 
 /** Handles authentication operations such as signing in with Google and signing out. */
 interface AuthRepository {
@@ -34,6 +60,14 @@ interface AuthRepository {
   suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
       Result.failure(UnsupportedOperationException("Password reset is not supported"))
 
+  /** Reauthenticates the current user with their current password, then updates it. */
+  suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Password changes are not supported"))
+
+  /** Reauthenticates with Google and sets a password on the current account. */
+  suspend fun addPasswordWithGoogle(credential: Credential, password: String): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Adding a password is not supported"))
+
   /** Resends a verification email to the currently signed-in user. */
   suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
 
@@ -57,6 +91,9 @@ interface AuthRepository {
 
   /** Returns the currently signed-in user, or null when signed out. */
   fun currentUser(): FirebaseUser?
+
+  /** Returns whether the current user has an email/password provider linked. */
+  fun hasPasswordProvider(): Boolean = false
 
   /** Emits the currently signed-in user (or null when signed out) on every auth state change. */
   fun currentUserFlow(): Flow<FirebaseUser?>
