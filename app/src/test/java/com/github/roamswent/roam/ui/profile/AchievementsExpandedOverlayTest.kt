@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -299,6 +301,23 @@ class AchievementsExpandedOverlayTest {
 
     composeTestRule.runOnIdle { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
     assertEquals(3, dismissCount)
+  }
+
+  @Test
+  fun tappingNonInteractiveOverlayContent_doesNotDismissOrExposeClickAction() {
+    var dismissCount = 0
+    renderOverlay(achievements = mixedAchievements(), onDismiss = { dismissCount++ })
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_achievements_overlay_card)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_title).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_obtained_header).performClick()
+
+    assertEquals(0, dismissCount)
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_overlay_card).assertIsDisplayed()
   }
 
   @Test
