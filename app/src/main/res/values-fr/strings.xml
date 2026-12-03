@@ -123,6 +123,10 @@
     <string name="edit_showcase_search_collection">Rechercher dans votre collection</string>
     <string name="edit_showcase_selection_footer">%1$d sur 3 sélectionnés · Vous pouvez modifier cela à tout moment</string>
     <string name="edit_showcase_drag_to_reorder">Faites glisser pour réorganiser vos découvertes.</string>
+    <string name="profile_showcase_title">Vitrine de monuments</string>
+    <string name="profile_showcase_subtitle">Vos meilleures découvertes</string>
+    <string name="profile_showcase_edit">Modifier la vitrine</string>
+    <string name="profile_showcase_empty">Aucune découverte à afficher pour le moment.</string>
     <string name="home_tab_explore">Explorer</string>
     <string name="home_tab_collection">Collection</string>
     <string name="home_scan_unavailable">Aucun appareil photo détecté sur cet appareil</string>

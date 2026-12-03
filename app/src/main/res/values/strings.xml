@@ -490,4 +490,8 @@
     <string name="profile_overview_error_message">Could not load your profile overview.</string>
     <string name="profile_overview_retry">Retry</string>
     <string name="profile_overview_offline_notice">You are offline. Some stats may be out of date.</string>
+    <string name="profile_showcase_title">Monument showcase</string>
+    <string name="profile_showcase_subtitle">Your best discoveries</string>
+    <string name="profile_showcase_edit">Edit showcase</string>
+    <string name="profile_showcase_empty">No discoveries to show yet.</string>
 </resources>
