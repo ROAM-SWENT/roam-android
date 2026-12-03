@@ -149,6 +149,13 @@
     <string name="explore_permission_required">Activez l\'autorisation de localisation pour voir où vous êtes sur la carte.</string>
     <string name="explore_location_unavailable">Impossible de déterminer votre position.</string>
     <string name="explore_retry">Réessayer</string>
+    <string name="explore_nearby_loading">Recherche de monuments à proximité…</string>
+    <string name="explore_nearby_empty">Aucun monument trouvé à proximité</string>
+    <string name="explore_nearby_offline">Impossible d’actualiser les monuments à proximité hors ligne</string>
+    <string name="explore_nearby_network_error">Connexion impossible pour charger les monuments à proximité</string>
+    <string name="explore_nearby_service_error">Impossible de charger les monuments à proximité</string>
+    <string name="explore_nearby_distance_metres">À %1$d m</string>
+    <string name="explore_nearby_distance_kilometres">À %1$.1f km</string>
     <string name="explore_friend_pin_group_marker">%1$s (%2$d guides partagés)</string>
     <string name="explore_friend_pin_unknown_owner">Ami %1$d</string>
     <string name="explore_friend_scanned_by">Scanné par %1$s</string>

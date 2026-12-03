@@ -134,6 +134,10 @@ val MaterialTheme.accentIcon: Color
 val MaterialTheme.linkText: Color
   @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
 
+/** The turquoise outline and pin on a Nearby marker's neutral surface. */
+val MaterialTheme.nearbyMarkerAccent: Color
+  @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
 /** Secondary text on a surface, such as a hint or an empty-state message. */
 val MaterialTheme.secondaryText: Color
   @Composable get() = if (isDark) colorScheme.onSurfaceVariant else HomeTextSecondary

@@ -281,6 +281,10 @@ class ExploreViewModel(
 
   private val locationPermissionGranted = MutableStateFlow(false)
   private val nearbyLandmarkRetries = MutableStateFlow(0)
+  private val _nearbyLocation = MutableStateFlow<Coordinates?>(null)
+
+  /** Latest position from the existing Nearby search stream, independent of camera framing. */
+  internal val nearbyLocation = _nearbyLocation.asStateFlow()
 
   /**
    * The last successfully loaded nearby landmarks, or null if none were loaded since location
@@ -329,7 +333,8 @@ class ExploreViewModel(
   ): Flow<NearbyLandmarksState> = flow {
     // Landmarks loaded before permission was revoked must not be shown again.
     if (lastNearbyLandmarks == null) emit(NearbyLandmarksState.Idle)
-    combine(locationProvider.locationUpdates(), nearbyLandmarkRetries) { center, _ -> center }
+    val positions = locationProvider.locationUpdates().onEach { _nearbyLocation.value = it }
+    combine(positions, nearbyLandmarkRetries) { center, _ -> center }
         // A search in progress is never interrupted; only the latest position is searched next.
         .conflate()
         .collect { center ->
@@ -366,7 +371,10 @@ class ExploreViewModel(
       isGranted: Boolean,
       decision: LocationPermissionDecision,
   ) {
-    if (!isGranted) lastNearbyLandmarks = null
+    if (!isGranted) {
+      lastNearbyLandmarks = null
+      _nearbyLocation.value = null
+    }
     locationPermissionGranted.value = isGranted
     if (!isGranted) {
       permissionGranted = false
