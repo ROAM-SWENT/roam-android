@@ -550,8 +550,8 @@ class ExploreScreenTest {
     composeTestRule
         .onNodeWithText("Turn on location permission to see where you are on the map.")
         .assertIsDisplayed()
-    // The profile bubble is the only additional action in the top app bar.
-    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(1)
+    // The only actions are the profile bubble and the four map filters.
+    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(5)
   }
 
   /** Verifies that the unavailable-location message and retry action are shown. */
@@ -662,6 +662,19 @@ class ExploreScreenTest {
   private fun mockExploreViewModel(): ExploreViewModel =
       mock<ExploreViewModel>().also { viewModel ->
         whenever(viewModel.nearbyLandmarks).thenReturn(MutableStateFlow(NearbyLandmarksState.Idle))
+        whenever(viewModel.nearbyLocation).thenReturn(MutableStateFlow(null))
+        whenever(viewModel.nearbyRefreshing).thenReturn(MutableStateFlow(false))
+        whenever(viewModel.filteredMap)
+            .thenReturn(
+                MutableStateFlow(
+                    filterExploreMap(
+                        ExploreFilterSelection(),
+                        emptyList(),
+                        emptyList(),
+                        NearbyLandmarksState.Idle,
+                    )
+                )
+            )
       }
 
   private fun permissionController(granted: Boolean): LocationPermissionController {

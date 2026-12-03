@@ -93,6 +93,38 @@ class ExploreFriendMonumentsTest {
       }
 
   @Test
+  fun friendSelectionPersistsAndReturnsToEveryoneWithoutReloadingFriends() =
+      runTest(dispatcher) {
+        val sharing =
+            FakeMonumentSharingRepository(mapOf("alice" to listOf(first), "bob" to listOf(second)))
+        setFriends("alice", "bob")
+        val savedSelections = mutableListOf<ExploreFilterSelection>()
+        viewModel = createViewModel(sharing, saveFilterSelection = { savedSelections += it })
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+
+        viewModel.selectFilter(ExploreFilter.FRIENDS)
+        viewModel.selectFriend("bob")
+        runCurrent()
+        assertEquals(listOf("bob"), viewModel.filteredMap.value.summaryOwners)
+        assertEquals(1, viewModel.filteredMap.value.summaryMonumentCount)
+
+        viewModel.selectFriend(null)
+        runCurrent()
+        assertEquals(listOf("alice", "bob"), viewModel.filteredMap.value.summaryOwners)
+        assertEquals(2, viewModel.filteredMap.value.summaryMonumentCount)
+        assertEquals(
+            listOf(
+                ExploreFilterSelection(ExploreFilter.FRIENDS),
+                ExploreFilterSelection(ExploreFilter.FRIENDS, "bob"),
+                ExploreFilterSelection(ExploreFilter.FRIENDS),
+            ),
+            savedSelections,
+        )
+        verify(friends).getFriends()
+      }
+
+  @Test
   fun emptyFriendListLeavesOnlyPersonalMonuments() =
       runTest(dispatcher) {
         val sharing = mock<MonumentSharingRepository>()
@@ -367,6 +399,7 @@ class ExploreFriendMonumentsTest {
       sharing: MonumentSharingRepository = FakeMonumentSharingRepository(),
       publicProfiles: PublicProfileRepository = profiles,
       wishlist: WishlistRepository? = null,
+      saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
   ): ExploreViewModel =
       ExploreViewModel(
           mock<LocationProvider>(),
@@ -376,6 +409,7 @@ class ExploreFriendMonumentsTest {
           publicProfiles,
           sharing,
           wishlist,
+          saveFilterSelection = saveFilterSelection,
       )
 
   private fun pins(owner: String, profile: PublicProfile?, guide: Guide) =

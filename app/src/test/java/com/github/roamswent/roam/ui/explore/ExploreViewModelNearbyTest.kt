@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -316,6 +317,68 @@ class ExploreViewModelNearbyTest {
       }
 
   @Test
+  fun explicitRefreshKeepsCachedPinsWhileRunningAndReleasesTheButtonAfterFailure() =
+      runTest(dispatcher) {
+        landmarks.result = listOf(cathedral)
+        val viewModel = loadedViewModel()
+        val gate = CompletableDeferred<Unit>()
+        landmarks.gate = gate
+        landmarks.failure = NearbyLandmarkException.Network()
+
+        viewModel.refreshNearbyLandmarks()
+        viewModel.refreshNearbyLandmarks()
+        runCurrent()
+
+        assertTrue(viewModel.nearbyRefreshing.value)
+        assertEquals(listOf(lausanne, lausanne), landmarks.requests)
+        assertEquals(
+            NearbyLandmarksState.Loaded(listOf(cathedral)),
+            viewModel.nearbyLandmarks.value,
+        )
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(viewModel.nearbyRefreshing.value)
+        assertEquals(
+            NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK, listOf(cathedral)),
+            viewModel.nearbyLandmarks.value,
+        )
+
+        landmarks.failure = null
+        landmarks.result = emptyList()
+        viewModel.refreshNearbyLandmarks()
+        runCurrent()
+        assertEquals(NearbyLandmarksState.Loaded(emptyList()), viewModel.nearbyLandmarks.value)
+      }
+
+  @Test
+  fun refreshCanRecoverPositionAfterTheLocationStreamReportsNoFix() =
+      runTest(dispatcher) {
+        val viewModel = createViewModel()
+        collect(viewModel)
+        viewModel.refreshNearbyLandmarks()
+        runCurrent()
+        assertTrue(landmarks.requests.isEmpty())
+
+        grant(viewModel)
+        runCurrent()
+        location.emit(null)
+        runCurrent()
+        assertNull(viewModel.nearbyLocation.value)
+
+        landmarks.result = listOf(cathedral)
+        viewModel.refreshNearbyLandmarks()
+        runCurrent()
+        assertEquals(2, location.currentCalls)
+        assertEquals(lausanne, viewModel.nearbyLocation.value)
+        assertEquals(listOf(lausanne), landmarks.requests)
+        assertFalse(viewModel.nearbyRefreshing.value)
+        assertEquals(
+            NearbyLandmarksState.Loaded(listOf(cathedral)),
+            viewModel.nearbyLandmarks.value,
+        )
+      }
+
+  @Test
   fun retryDoesNothingUnlessTheSearchFailed() =
       runTest(dispatcher) {
         landmarks.result = listOf(cathedral)
@@ -486,6 +549,8 @@ class ExploreViewModelNearbyTest {
   private fun createViewModel(
       repository: NearbyLandmarkRepository? = landmarks,
       savedGuides: FakeSavedGuideRepository = FakeSavedGuideRepository(),
+      initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
+      saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
   ) =
       ExploreViewModel(
           location,
@@ -495,11 +560,46 @@ class ExploreViewModelNearbyTest {
           publicProfileRepository = mock(),
           monumentSharingRepository = mock(),
           nearbyLandmarkRepository = repository,
+          initialFilterSelection = initialFilterSelection,
+          saveFilterSelection = saveFilterSelection,
       )
 
   private fun grant(viewModel: ExploreViewModel) {
     viewModel.onPermissionStateChanged(true, LocationPermissionDecision.GRANTED)
   }
+
+  @Test
+  fun selectingFiltersPersistsChangesWithoutRequeryingNearbyAndCanReturnToAll() =
+      runTest(dispatcher) {
+        val initial = ExploreFilterSelection(ExploreFilter.NEARBY)
+        val writes = mutableListOf<ExploreFilterSelection>()
+        val viewModel =
+            createViewModel(
+                initialFilterSelection = initial,
+                saveFilterSelection = { writes += it },
+            )
+        assertEquals(initial, viewModel.filteredMap.value.selection)
+        grant(viewModel)
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        landmarks.result = listOf(cathedral)
+        location.emit(lausanne)
+        runCurrent()
+        assertEquals(cathedral, viewModel.filteredMap.value.nearby.single().landmark)
+
+        viewModel.selectFilter(ExploreFilter.MINE)
+        viewModel.selectFilter(ExploreFilter.MINE)
+        runCurrent()
+        assertTrue(viewModel.filteredMap.value.nearby.isEmpty())
+        viewModel.selectFilter(ExploreFilter.ALL)
+        runCurrent()
+        assertEquals(cathedral, viewModel.filteredMap.value.nearby.single().landmark)
+        assertEquals(listOf(lausanne), landmarks.requests)
+        assertEquals(
+            listOf(ExploreFilterSelection(ExploreFilter.MINE), ExploreFilterSelection()),
+            writes,
+        )
+      }
 
   /** A view model with permission, collected by a UI, after one position at [lausanne]. */
   private fun TestScope.loadedViewModel(
