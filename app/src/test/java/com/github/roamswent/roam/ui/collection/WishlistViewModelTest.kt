@@ -10,6 +10,7 @@ import com.github.roamswent.roam.model.location.LocationName
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FriendScannedMonumentsSource
+import com.github.roamswent.roam.model.wishlist.FriendWishlistEntry
 import com.github.roamswent.roam.model.wishlist.FriendWishlistRepository
 import com.github.roamswent.roam.model.wishlist.FriendWishlistedMonumentsSource
 import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -319,8 +321,10 @@ class WishlistViewModelTest {
         val bobWishlist = MutableStateFlow(listOf("louvre"))
         coEvery { friends.getFriends() } returns
             listOf(Friendship("a", "alice"), Friendship("b", "bob"))
-        every { wishlists.observeWishlistedMonumentNames("alice") } returns aliceWishlist
-        every { wishlists.observeWishlistedMonumentNames("bob") } returns bobWishlist
+        every { wishlists.observeWishlistedMonuments("alice") } returns
+            aliceWishlist.map { names -> names.map(::FriendWishlistEntry) }
+        every { wishlists.observeWishlistedMonuments("bob") } returns
+            bobWishlist.map { names -> names.map(::FriendWishlistEntry) }
         val photo = byteArrayOf(3)
         coEvery { profiles.getProfile("alice") } returns
             PublicProfile("alice", "Alice", avatarBytes = photo)
@@ -343,6 +347,35 @@ class WishlistViewModelTest {
         bobWishlist.value = emptyList()
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.monuments.single().wishlistedBy.isEmpty())
+      }
+
+  @Test
+  fun qidKeyedEntryKeepsItsQidAndIsMatchedToFriendsByQid() =
+      runTest(dispatcher) {
+        val friends = mockk<FriendRepository>()
+        val wishlists = mockk<FriendWishlistRepository>()
+        val profiles = mockk<PublicProfileRepository>()
+        coEvery { friends.getFriends() } returns listOf(Friendship("a", "alice"))
+        every { wishlists.observeWishlistedMonuments("alice") } returns
+            MutableStateFlow(listOf(FriendWishlistEntry("Tour Eiffel", "Q243")))
+        coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+        val qidItem = WishlistItem("Q243", "friend", "guide", "Louvre", 10)
+        repository.items.value = listOf(qidItem)
+        repository.guides["Q243"] = guide.copy(location = null)
+        val viewModel =
+            WishlistViewModel(
+                repository,
+                friendWishlistsSource =
+                    FriendWishlistedMonumentsSource(friends, wishlists, profiles),
+            )
+
+        viewModel.loadWishlist()
+        viewModel.retryLoadingFriends()
+        advanceUntilIdle()
+
+        val monument = viewModel.uiState.value.monuments.single()
+        assertEquals("Q243", monument.wikidataId)
+        assertEquals(listOf("Alice"), monument.wishlistedBy.map { it.name })
       }
 
   @Test
@@ -1024,11 +1057,11 @@ class WishlistViewModelTest {
         val friends = mockk<FriendRepository>()
         val wishlists = mockk<FriendWishlistRepository>()
         coEvery { friends.getFriends() } returns listOf(Friendship("a", "alice"))
-        every { wishlists.observeWishlistedMonumentNames("alice") } answers
+        every { wishlists.observeWishlistedMonuments("alice") } answers
             {
               kotlinx.coroutines.flow.flow {
                 subscriptions++
-                emit(listOf("Louvre"))
+                emit(listOf(FriendWishlistEntry("Louvre")))
                 kotlinx.coroutines.awaitCancellation()
               }
             }

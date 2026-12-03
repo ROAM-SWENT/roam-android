@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.map
 /**
  * Monument scanned by accepted friends, derived from guides they share with the signed-in user.
  *
- * @property key Normalized name: trimmed, whitespace-collapsed and lowercased. Use it to match.
+ * @property key The Wikidata QID when the guides have one, else the normalized name (trimmed,
+ *   whitespace-collapsed and lowercased). Use it to match.
+ * @property wikidataId The QID of the monument, or null when it is matched by name.
  * @property displayName Name as first seen (trimmed, whitespace-collapsed), ordered by friend UID.
  * @property friends Unique friends who scanned it, ordered by UID; a friend without a public
  *   profile is kept with a null [FriendScanner.profile].
@@ -21,6 +23,7 @@ data class FriendScannedMonument(
     val key: String,
     val displayName: String,
     val friends: List<FriendScanner>,
+    val wikidataId: String? = null,
 ) {
   val friendCount: Int
     get() = friends.size
@@ -57,14 +60,15 @@ class FriendScannedMonumentsSource(
       aggregator.observe(
           namesOf = { uid ->
             monumentSharingRepository.observeSharedGuidesFrom(uid).map { guides ->
-              guides.map { FriendMonumentRef(it.monumentName, it.id) }
+              guides.map { FriendMonumentRef(it.monumentName, it.id, it.wikidataId) }
             }
           }
-      ) { key, displayName, friends ->
+      ) { key, displayName, wikidataId, friends ->
         FriendScannedMonument(
             key,
             displayName,
             friends.map { FriendScanner(it.uid, it.profile, it.ids) },
+            wikidataId,
         )
       }
 }

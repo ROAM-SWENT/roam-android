@@ -261,4 +261,61 @@ class WishlistMonumentKeyTest {
     }
     throw AssertionError("Expected IllegalArgumentException for $label")
   }
+
+  private fun guideWith(wikidataId: String?, location: Coordinates?) =
+      Guide(
+          photoBytes = ByteArray(0),
+          monumentName = "Eiffel Tower",
+          confidence = 1.0,
+          history = "",
+          facts = emptyList(),
+          culture = "",
+          location = location,
+          wikidataId = wikidataId,
+      )
+
+  @Test
+  fun forGuide_prefersQidOverCoordinatesAndSharesItAcrossScanSpots() {
+    val first = guideWith("Q243", Coordinates(48.8581, 2.2941))
+    val farAway = guideWith("Q243", Coordinates(48.9, 2.4))
+
+    assertEquals("Q243", WishlistMonumentKey.forGuide("alice", first))
+    assertEquals(
+        WishlistMonumentKey.forGuide("alice", first),
+        WishlistMonumentKey.forGuide("bob", farAway),
+    )
+    assertEquals("Q243", WishlistMonumentKey.forGuide("alice", guideWith("Q243", null)))
+  }
+
+  @Test
+  fun forGuide_keepsLegacyKeysWithoutValidQid() {
+    val location = Coordinates(48.8581, 2.2941)
+    val expected = WishlistMonumentKey.fromCoordinates(location)
+
+    assertEquals(expected, WishlistMonumentKey.forGuide("alice", guideWith(null, location)))
+    assertEquals(expected, WishlistMonumentKey.forGuide("alice", guideWith("q243", location)))
+    assertEquals(
+        WishlistMonumentKey.fromFallback("alice", "id"),
+        WishlistMonumentKey.forGuide("alice", guideWith(null, null).copy(id = "id")),
+    )
+  }
+
+  @Test
+  fun forSharedGuide_withGuideUsesQidOrFallsBackToGuideKey() {
+    assertEquals("Q243", WishlistMonumentKey.forSharedGuide("alice", guideWith("Q243", null)))
+    assertEquals(
+        "ref_alice~g1",
+        WishlistMonumentKey.forSharedGuide("alice", guideWith(null, null).copy(id = "g1")),
+    )
+  }
+
+  @Test
+  fun qidKeysAreValidAndRecognised() {
+    assertEquals("Q1", WishlistMonumentKey.fromWikidataId("Q1"))
+    assertTrue(WishlistMonumentKey.isValidKey("Q243"))
+    assertEquals("Q243", WishlistMonumentKey.wikidataIdOf("Q243"))
+    assertNull(WishlistMonumentKey.wikidataIdOf("48858_2294"))
+    assertNull(WishlistMonumentKey.wikidataIdOf("ref_alice~Q243"))
+    assertThrowsIllegalArgument("qid") { WishlistMonumentKey.fromWikidataId("243") }
+  }
 }

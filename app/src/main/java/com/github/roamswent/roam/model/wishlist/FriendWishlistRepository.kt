@@ -9,6 +9,14 @@ import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
+
+/**
+ * A monument in a friend's wishlist. [wikidataId] is its QID when the entry uses a QID key, and
+ * null for entries saved with the older coordinate or reference keys. The key itself is never
+ * exposed, since coordinate keys describe a place.
+ */
+data class FriendWishlistEntry(val name: String, val wikidataId: String? = null)
 
 /** Reads the wishlists of other users (accepted friends) in real time. */
 interface FriendWishlistRepository {
@@ -22,6 +30,15 @@ interface FriendWishlistRepository {
    *   Firestore listener fails.
    */
   fun observeWishlistedMonumentNames(friendUid: String): Flow<List<String>>
+
+  /**
+   * Like [observeWishlistedMonumentNames], with the Wikidata QID of each entry that has one, so
+   * monuments can be matched across friends without relying on their names.
+   */
+  fun observeWishlistedMonuments(friendUid: String): Flow<List<FriendWishlistEntry>> =
+      observeWishlistedMonumentNames(friendUid).map { names ->
+        names.map { FriendWishlistEntry(it) }
+      }
 }
 
 /** Firestore implementation listening to `users/{friendUid}/wishlist`. */
@@ -30,7 +47,10 @@ class FirestoreFriendWishlistRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
 ) : FriendWishlistRepository {
 
-  override fun observeWishlistedMonumentNames(friendUid: String): Flow<List<String>> {
+  override fun observeWishlistedMonumentNames(friendUid: String): Flow<List<String>> =
+      observeWishlistedMonuments(friendUid).map { entries -> entries.map { it.name } }
+
+  override fun observeWishlistedMonuments(friendUid: String): Flow<List<FriendWishlistEntry>> {
     if (auth.currentUser?.uid?.let(UID_REGEX::matches) != true) {
       throw WishlistRepositoryException.UnauthenticatedUser()
     }
@@ -46,13 +66,19 @@ class FirestoreFriendWishlistRepository(
                   close(WishlistRepositoryException.FirestoreFailure(error))
                   return@addSnapshotListener
                 }
-                val names =
-                    snapshot
-                        ?.documents
-                        .orEmpty()
-                        .mapNotNull { it.get("monumentName") as? String }
-                        .filter { it.isNotBlank() && it.length <= MAX_MONUMENT_NAME_LENGTH }
-                trySend(names)
+                val entries =
+                    snapshot?.documents.orEmpty().mapNotNull { document ->
+                      val name = document.get("monumentName") as? String
+                      name
+                          ?.takeIf { it.isNotBlank() && it.length <= MAX_MONUMENT_NAME_LENGTH }
+                          ?.let {
+                            FriendWishlistEntry(
+                                it,
+                                WishlistMonumentKey.wikidataIdOf(document.id),
+                            )
+                          }
+                    }
+                trySend(entries)
               }
       awaitClose { registration.remove() }
     }

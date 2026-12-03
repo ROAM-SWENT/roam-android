@@ -42,6 +42,8 @@ import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.ui.collection.CollectionSharingViewModel
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -131,6 +133,7 @@ fun ScanReviewRoute(
             )
             .asLazyEvaluator()
       }
+  val wishlistScanCleaner = remember { WishlistScanCleaner { FirestoreWishlistRepository() } }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {
         LoadingViewModel(
@@ -144,6 +147,7 @@ fun ScanReviewRoute(
             sharingRepository =
                 (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository(),
             achievementEvaluator = achievementEvaluator,
+            wishlistScanCleaner = wishlistScanCleaner,
         )
       }
   val resolvedProfileRepository =

@@ -425,6 +425,8 @@ service cloud.firestore {
         && loc.longitude <= 180;
     }
 
+    // The document ID is a Wikidata QID (`Q243`), a coarsened coordinate cell or a reference key
+    // from older entries; all fit the pattern below and none exposes an exact position.
     function validWishlistItem(data, monumentKey) {
       return monumentKey is string
         && monumentKey.matches('^[A-Za-z0-9_~-]{1,261}$')
