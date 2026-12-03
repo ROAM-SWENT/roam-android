@@ -307,6 +307,15 @@ class EditShowcaseScreenTest {
 
     composeTestRule.onNodeWithText("Valid bytes").assertIsDisplayed()
     composeTestRule.onNodeWithText("Invalid bytes").assertIsDisplayed()
+    composeTestRule.waitUntil(timeoutMillis = 2_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .size == 1
+    }
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.edit_showcase_missing_image, useUnmergedTree = true)
+        .assertCountEquals(1)
   }
 
   @Test

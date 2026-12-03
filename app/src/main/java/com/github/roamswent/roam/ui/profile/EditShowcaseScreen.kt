@@ -2,7 +2,6 @@
 
 package com.github.roamswent.roam.ui.profile
 
-import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -53,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -67,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import coil.compose.rememberAsyncImagePainter
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
@@ -184,13 +183,15 @@ internal fun EditShowcaseScreen(
                 onQueryChanged = viewModel::onSearchQueryChange,
             )
             Spacer(Modifier.height(16.dp))
+            val filteredMonuments =
+                remember(state.monuments, state.searchQuery) { state.filteredMonuments }
             if (state.monuments.isEmpty()) {
               ShowcaseEmpty(modifier = Modifier.weight(1f))
-            } else if (state.filteredMonuments.isEmpty()) {
+            } else if (filteredMonuments.isEmpty()) {
               ShowcaseNoSearchResults(modifier = Modifier.weight(1f))
             } else {
               ShowcaseMonumentList(
-                  monuments = state.filteredMonuments,
+                  monuments = filteredMonuments,
                   selectedIds =
                       remember(state.selectedMonumentIds) { state.selectedMonumentIds.toSet() },
                   onToggle = viewModel::toggleSelection,
@@ -601,25 +602,14 @@ private fun MonumentPhoto(
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
     )
-  } else if (monument.photoBytes != null) {
-    val bitmap =
-        remember(monument.photoBytes) {
-          BitmapFactory.decodeByteArray(
-              monument.photoBytes,
-              0,
-              monument.photoBytes.size,
-          )
-        }
-    if (bitmap != null) {
-      Image(
-          bitmap = bitmap.asImageBitmap(),
-          contentDescription = monument.name,
-          contentScale = ContentScale.Crop,
-          modifier = modifier.clip(RoundedCornerShape(12.dp)),
-      )
-    } else {
-      MissingMonumentPhoto(modifier)
-    }
+  } else if (monument.photoBytes?.isNotEmpty() == true) {
+    SubcomposeAsyncImage(
+        model = monument.photoBytes,
+        contentDescription = monument.name,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+        error = { MissingMonumentPhoto(Modifier.fillMaxSize()) },
+    )
   } else if (!monument.photoReference.isNullOrBlank()) {
     Image(
         painter = rememberAsyncImagePainter(monument.photoReference),

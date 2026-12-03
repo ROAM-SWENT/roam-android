@@ -21,6 +21,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
@@ -93,6 +95,34 @@ class FirestoreShowcaseRepositoryTest {
         listOf("Paris", "France", ""),
         repository.getAvailableMonuments().map { it.location },
     )
+  }
+
+  @Test
+  fun resolvesLocationsConcurrentlyWhilePreservingGuideOrder() = runTest {
+    val activeLookups = AtomicInteger(0)
+    val maximumConcurrentLookups = AtomicInteger(0)
+    val repository =
+        repositoryFor(
+            guides =
+                listOf(
+                    guide("first", Coordinates(1.0, 1.0)),
+                    guide("second", Coordinates(2.0, 2.0)),
+                ),
+            resolver =
+                LocationNameResolver { coordinates ->
+                  val active = activeLookups.incrementAndGet()
+                  maximumConcurrentLookups.updateAndGet { current -> maxOf(current, active) }
+                  delay(1)
+                  activeLookups.decrementAndGet()
+                  LocationName("City ${coordinates.latitude.toInt()}", "Country")
+                },
+        )
+
+    val result = repository.getAvailableMonuments()
+
+    assertEquals(listOf("first", "second"), result.map { it.id })
+    assertEquals(listOf("City 1, Country", "City 2, Country"), result.map { it.location })
+    assertTrue(maximumConcurrentLookups.get() > 1)
   }
 
   @Test

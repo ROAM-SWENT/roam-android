@@ -210,6 +210,31 @@ await expectAllowed(
 );
 
 await expectAllowed(
+  "profile accepts a valid showcase",
+  await commit(owner.token, [
+    profileWrite(owner.uid, "Roamer", { showcase: ["guide-one", "guide-two", "guide-three"] }),
+  ]),
+);
+await expectDenied(
+  "profile rejects non-string showcase entries",
+  await commit(owner.token, [profileWrite(owner.uid, "Roamer", { showcase: ["guide-one", 42] })]),
+);
+await expectDenied(
+  "profile rejects oversized showcase entries",
+  await commit(owner.token, [
+    profileWrite(owner.uid, "Roamer", { showcase: ["x".repeat(129)] }),
+  ]),
+);
+await expectDenied(
+  "profile rejects more than three showcase entries",
+  await commit(owner.token, [
+    profileWrite(owner.uid, "Roamer", {
+      showcase: ["guide-one", "guide-two", "guide-three", "guide-four"],
+    }),
+  ]),
+);
+
+await expectAllowed(
   "user can query their empty saved guides",
   await querySavedGuides(owner.token, owner.uid),
 );

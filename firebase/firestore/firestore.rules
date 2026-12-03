@@ -20,6 +20,26 @@ service cloud.firestore {
         && profile.data.usernameLower == usernameLower;
     }
 
+    function validShowcase(showcase) {
+      return showcase is list
+        && showcase.size() <= 3
+        && (showcase.size() < 1 || (
+          showcase[0] is string
+          && showcase[0].size() >= 1
+          && showcase[0].size() <= 128
+        ))
+        && (showcase.size() < 2 || (
+          showcase[1] is string
+          && showcase[1].size() >= 1
+          && showcase[1].size() <= 128
+        ))
+        && (showcase.size() < 3 || (
+          showcase[2] is string
+          && showcase[2].size() >= 1
+          && showcase[2].size() <= 128
+        ));
+    }
+
     function validProfileWrite(uid) {
       return request.resource.data.keys().hasAll(['uid', 'username', 'usernameLower'])
         && request.resource.data.keys().hasOnly([
@@ -42,8 +62,7 @@ service cloud.firestore {
         && (!('allowFriendRequests' in request.resource.data)
           || request.resource.data.allowFriendRequests is bool)
         && (!('showcase' in request.resource.data)
-          || (request.resource.data.showcase is list
-            && request.resource.data.showcase.size() <= 3))
+          || validShowcase(request.resource.data.showcase))
         && existsAfter(
           /databases/$(database)/documents/usernameClaims/$(request.resource.data.usernameLower)
         )

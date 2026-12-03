@@ -10,6 +10,9 @@ import com.github.roamswent.roam.model.location.LocationNameResolver
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -24,21 +27,31 @@ class FirestoreShowcaseRepository(
     private val firestore: FirebaseFirestore = RoamFirestore.instance,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
 ) : ShowcaseRepository {
-  override suspend fun getAvailableMonuments(): List<ShowcaseMonument> =
-      savedGuideRepository.getSavedGuides().map { guide ->
-        val location =
-            guide.location?.let { coordinates ->
-              locationNameResolver.resolve(coordinates)?.let { place ->
-                listOf(place.city, place.country).filter(String::isNotBlank).joinToString(", ")
-              }
-            } ?: ""
-        ShowcaseMonument(
-            id = guide.id,
-            name = guide.monumentName,
-            location = location,
-            photoBytes = guide.photoBytes,
-        )
-      }
+  override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
+    val guides = savedGuideRepository.getSavedGuides()
+    return coroutineScope {
+      guides
+          .map { guide ->
+            async {
+              val location =
+                  guide.location?.let { coordinates ->
+                    locationNameResolver.resolve(coordinates)?.let { place ->
+                      listOf(place.city, place.country)
+                          .filter(String::isNotBlank)
+                          .joinToString(", ")
+                    }
+                  } ?: ""
+              ShowcaseMonument(
+                  id = guide.id,
+                  name = guide.monumentName,
+                  location = location,
+                  photoBytes = guide.photoBytes,
+              )
+            }
+          }
+          .awaitAll()
+    }
+  }
 
   override suspend fun getSelectedMonumentIds(): List<String> =
       showcaseDocument().get().await().get(SHOWCASE_FIELD).asStringList()
