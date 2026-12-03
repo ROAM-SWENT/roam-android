@@ -65,17 +65,19 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
+/** Shows a shared marker's guides and wishlist actions in a map-managed preview. */
 @Composable
 internal fun ExploreFriendPreview(
     group: ExploreFriendPinGroup,
     friends: List<ExploreFriendMonuments>,
     mapArtwork: Map<String, FriendMarkerArtwork>,
     viewModel: ExploreViewModel,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onGuideClick: (ExploreSharedPin) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  var expanded by rememberSaveable { mutableStateOf(false) }
   var hasExpanded by rememberSaveable { mutableStateOf(false) }
   val first = group.first
   val monument = first.monument
@@ -133,7 +135,7 @@ internal fun ExploreFriendPreview(
       isExpanded = expanded,
       expandedHeightFraction = 1f,
       onExpand = {
-        expanded = true
+        onExpandedChange(true)
         hasExpanded = true
       },
   ) {
@@ -147,7 +149,7 @@ internal fun ExploreFriendPreview(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           PreviewTitle(monument.name, Modifier.weight(1f))
-          IconButton(onClick = { expanded = false }) {
+          IconButton(onClick = { onExpandedChange(false) }) {
             Icon(
                 Icons.Default.KeyboardArrowDown,
                 stringResource(R.string.explore_minimize_monument_description),
@@ -409,8 +411,9 @@ private fun PreviewLocation(locality: MonumentLocality?) {
   }
 }
 
+/** Supplies a localized, numbered label when a shared pin has no readable profile name. */
 @Composable
-private fun previewFriendName(profile: PublicProfile?, position: Int): String =
+internal fun previewFriendName(profile: PublicProfile?, position: Int): String =
     profile?.username?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.explore_friend_pin_unknown_owner, position)
 
@@ -427,8 +430,9 @@ private fun PreviewAvatar(
   )
 }
 
+/** Draws the map's avatar stack at the compact size used by Explore cards. */
 @Composable
-private fun PreviewAvatarStack(
+internal fun PreviewAvatarStack(
     avatars: List<FriendMarkerArtwork>,
     extra: Int,
     useWishlistColors: Boolean = false,

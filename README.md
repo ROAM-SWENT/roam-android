@@ -1,3 +1,4 @@
+<!-- Co-authored-by: Codex <codex@openai.com> -->
 # Roam
 
 > **Discover the story behind every place.**
@@ -146,12 +147,14 @@ AI access is performed through Firebase rather than by embedding a Gemini API ke
 
 ### Nearby Landmarks
 
-With location permission, Explore can recommend real-world landmarks around the user, such as monuments, castles, religious buildings, museums, towers, bridges and heritage sites. These recommendations come from [Wikidata](https://www.wikidata.org/) and are independent of ROAM data: they are never merged with or filtered against the user's scans, friends' scans or wishlist.
+Explore offers All, Mine, Friends, and Nearby filters. The chosen category and friend are saved per account on the device. Friends groups and counts shared monuments by Wikidata ID. When both guides lack an ID, they can share a group if their normalized names match and the scan is within 50 m of the group's anchor.
+
+With location permission, Explore recommends landmarks from [Wikidata](https://www.wikidata.org/). The Nearby sheet shows the search radius and distances and marks recommendations in the user's collection when a saved guide has the same Wikidata ID.
 
 Data flow:
 
 1. `ExploreViewModel` follows the user's position (`LocationProvider.locationUpdates()`, balanced power accuracy, about every 30 seconds or 100 m) while the Explore UI observes `nearbyLandmarks` and location permission is granted.
-2. For each position it asks a `NearbyLandmarkRepository`. `CachingNearbyLandmarkRepository` reuses the last search while the user is within 500 m of it and it is less than 15 minutes old, and runs one request at a time.
+2. For each position it asks a `NearbyLandmarkRepository`. `CachingNearbyLandmarkRepository` reuses the last search while the user is within 500 m of it and it is less than 15 minutes old, and runs one request at a time. The sheet's refresh action bypasses that cache and retains the last results while the request runs or if it fails.
 3. `WikidataNearbyLandmarkRepository` sends a SPARQL query to the Wikidata Query Service v2 (`https://query-next.wikidata.org/sparql`) for at most 40 landmarks within 2 km, ranked by number of Wikipedia articles, and returns their Wikidata ID, name, position and short description.
 
 These limits are tunable in `NearbySearchPolicy`. The ViewModel only depends on the repository interface, and no Firestore data, rules or indexes are involved.

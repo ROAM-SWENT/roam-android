@@ -81,15 +81,47 @@ class ExploreFriendMonumentsTest {
 
         assertEquals(
             mapOf("alice" to pins("alice", alice, first), "bob" to pins("bob", null, first)),
-            viewModel.friendMonuments.value.associateBy { it.ownerUid },
+            viewModel.friendMonuments.value.friends.associateBy { it.ownerUid },
         )
         sharing.guidesByOwner.value = mapOf("alice" to listOf(second))
         runCurrent()
 
-        assertEquals(listOf(pins("alice", alice, second)), viewModel.friendMonuments.value)
+        assertEquals(listOf(pins("alice", alice, second)), viewModel.friendMonuments.value.friends)
         verify(profiles).getProfile("alice")
         verify(profiles).getProfile("bob")
         verifyNoMoreInteractions(profiles)
+      }
+
+  @Test
+  fun friendSelectionPersistsAndReturnsToEveryoneWithoutReloadingFriends() =
+      runTest(dispatcher) {
+        val sharing =
+            FakeMonumentSharingRepository(mapOf("alice" to listOf(first), "bob" to listOf(second)))
+        setFriends("alice", "bob")
+        val savedSelections = mutableListOf<ExploreFilterSelection>()
+        viewModel = createViewModel(sharing, saveFilterSelection = { savedSelections += it })
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+
+        viewModel.selectFilter(ExploreFilter.FRIENDS)
+        viewModel.selectFriend("bob")
+        runCurrent()
+        assertEquals(listOf("bob"), viewModel.filteredMap.value.summaryOwners)
+        assertEquals(1, viewModel.filteredMap.value.summaryMonumentCount)
+
+        viewModel.selectFriend(null)
+        runCurrent()
+        assertEquals(listOf("alice", "bob"), viewModel.filteredMap.value.summaryOwners)
+        assertEquals(2, viewModel.filteredMap.value.summaryMonumentCount)
+        assertEquals(
+            listOf(
+                ExploreFilterSelection(ExploreFilter.FRIENDS),
+                ExploreFilterSelection(ExploreFilter.FRIENDS, "bob"),
+                ExploreFilterSelection(ExploreFilter.FRIENDS),
+            ),
+            savedSelections,
+        )
+        verify(friends).getFriends()
       }
 
   @Test
@@ -101,7 +133,7 @@ class ExploreFriendMonumentsTest {
         backgroundScope.launch { viewModel.monuments.collect {} }
         runCurrent()
 
-        assertTrue(viewModel.friendMonuments.value.isEmpty())
+        assertTrue(viewModel.friendMonuments.value.friends.isEmpty())
         assertEquals(listOf(first).toExploreMonuments(), viewModel.monuments.value)
         verifyNoInteractions(sharing, profiles)
       }
@@ -113,7 +145,7 @@ class ExploreFriendMonumentsTest {
         whenever(friends.getFriends()).thenThrow(IllegalStateException("Friend list unavailable"))
         observe(sharing)
 
-        assertTrue(viewModel.friendMonuments.value.isEmpty())
+        assertTrue(viewModel.friendMonuments.value.friends.isEmpty())
         verifyNoInteractions(sharing, profiles)
       }
 
@@ -136,12 +168,12 @@ class ExploreFriendMonumentsTest {
 
         assertEquals(
             setOf("alice", "bob"),
-            viewModel.friendMonuments.value.map { it.ownerUid }.toSet(),
+            viewModel.friendMonuments.value.friends.map { it.ownerUid }.toSet(),
         )
         loseAccess.complete(Unit)
         runCurrent()
 
-        assertEquals(listOf(pins("bob", null, second)), viewModel.friendMonuments.value)
+        assertEquals(listOf(pins("bob", null, second)), viewModel.friendMonuments.value.friends)
       }
 
   @Test
@@ -152,7 +184,7 @@ class ExploreFriendMonumentsTest {
             .thenThrow(IllegalStateException("Profile unavailable"))
         observe(FakeMonumentSharingRepository(mapOf("alice" to listOf(first))))
 
-        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value)
+        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value.friends)
       }
 
   @Test
@@ -162,7 +194,7 @@ class ExploreFriendMonumentsTest {
             FakeMonumentSharingRepository(mapOf("alice" to listOf(first), "bob" to listOf(second)))
         setFriends("alice")
         val subscription = observe(sharing)
-        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value)
+        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value.friends)
 
         subscription.cancel()
         advanceTimeBy(1_000)
@@ -170,7 +202,7 @@ class ExploreFriendMonumentsTest {
         backgroundScope.launch { viewModel.friendMonuments.collect {} }
         runCurrent()
 
-        assertEquals(listOf(pins("bob", null, second)), viewModel.friendMonuments.value)
+        assertEquals(listOf(pins("bob", null, second)), viewModel.friendMonuments.value.friends)
       }
 
   @Test
@@ -191,20 +223,97 @@ class ExploreFriendMonumentsTest {
             }
         setFriends("alice")
         val subscription = observe(sharing, slowProfiles)
-        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value)
+        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value.friends)
 
         subscription.cancel()
         advanceTimeBy(5_001)
         runCurrent()
         assertTrue(lookupCancelled)
-        assertTrue(viewModel.friendMonuments.value.isEmpty())
+        assertEquals(listOf(pins("alice", null, first)), viewModel.friendMonuments.value.friends)
 
         sharing.guidesByOwner.value = mapOf("alice" to listOf(second))
         pending.complete(profile)
         backgroundScope.launch { viewModel.friendMonuments.collect {} }
         runCurrent()
 
-        assertEquals(listOf(pins("alice", profile, second)), viewModel.friendMonuments.value)
+        assertEquals(
+            listOf(pins("alice", profile, second)),
+            viewModel.friendMonuments.value.friends,
+        )
+      }
+
+  @Test
+  fun reloadRetainsSelectedFriendUntilTheirSharesAreConfirmedEmpty() =
+      runTest(dispatcher) {
+        val sharing = mock<MonumentSharingRepository>()
+        val firstLoad = CompletableDeferred<List<Guide>>()
+        val reload = CompletableDeferred<List<Guide>>()
+        setFriends("alice", "bob")
+        whenever(sharing.observeSharedGuidesFrom("alice"))
+            .thenReturn(flow { emit(firstLoad.await()) }, flow { emit(reload.await()) })
+        whenever(sharing.observeSharedGuidesFrom("bob")).thenReturn(flow { emit(listOf(second)) })
+        val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "alice")
+        val savedSelections = mutableListOf<ExploreFilterSelection>()
+        viewModel =
+            createViewModel(
+                sharing,
+                initialFilterSelection = selected,
+                saveFilterSelection = { savedSelections += it },
+            )
+        val subscription = backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        assertEquals(ExploreFriendsStatus.LOADING, viewModel.filteredMap.value.friendsStatus)
+        assertEquals(selected, viewModel.filteredMap.value.selection)
+
+        firstLoad.complete(listOf(first))
+        runCurrent()
+        val loaded = viewModel.filteredMap.value
+        assertEquals(ExploreFriendsStatus.LOADED, loaded.friendsStatus)
+        assertEquals(listOf("alice"), loaded.summaryOwners)
+        subscription.cancel()
+        runCurrent()
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+
+        val refreshing = viewModel.filteredMap.value
+        assertEquals(ExploreFriendsStatus.LOADING, refreshing.friendsStatus)
+        assertEquals(selected, refreshing.selection)
+        assertEquals(loaded.friendGroups, refreshing.friendGroups)
+        assertEquals(loaded.summaryMonumentCount, refreshing.summaryMonumentCount)
+        assertTrue(savedSelections.isEmpty())
+
+        reload.complete(emptyList())
+        runCurrent()
+        val updated = viewModel.filteredMap.value
+        assertEquals(ExploreFriendsStatus.LOADED, updated.friendsStatus)
+        assertNull(updated.selection.friendUid)
+        assertEquals(listOf("bob"), updated.summaryOwners)
+        assertEquals(listOf(ExploreFilterSelection(ExploreFilter.FRIENDS)), savedSelections)
+      }
+
+  @Test
+  fun failedFriendListReloadRetainsTheSelectedFriendAndTheirPins() =
+      runTest(dispatcher) {
+        setFriends("alice")
+        val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "alice")
+        viewModel =
+            createViewModel(
+                FakeMonumentSharingRepository(mapOf("alice" to listOf(first))),
+                initialFilterSelection = selected,
+            )
+        val subscription = backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        assertEquals(listOf("alice"), viewModel.filteredMap.value.summaryOwners)
+        subscription.cancel()
+        runCurrent()
+
+        whenever(friends.getFriends()).thenThrow(IllegalStateException("Friend list unavailable"))
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        val failed = viewModel.filteredMap.value
+        assertEquals(ExploreFriendsStatus.FAILED, failed.friendsStatus)
+        assertEquals(selected, failed.selection)
+        assertEquals(listOf("alice"), failed.summaryOwners)
       }
 
   @Test
@@ -367,6 +476,8 @@ class ExploreFriendMonumentsTest {
       sharing: MonumentSharingRepository = FakeMonumentSharingRepository(),
       publicProfiles: PublicProfileRepository = profiles,
       wishlist: WishlistRepository? = null,
+      initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
+      saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
   ): ExploreViewModel =
       ExploreViewModel(
           mock<LocationProvider>(),
@@ -376,6 +487,8 @@ class ExploreFriendMonumentsTest {
           publicProfiles,
           sharing,
           wishlist,
+          initialFilterSelection = initialFilterSelection,
+          saveFilterSelection = saveFilterSelection,
       )
 
   private fun pins(owner: String, profile: PublicProfile?, guide: Guide) =

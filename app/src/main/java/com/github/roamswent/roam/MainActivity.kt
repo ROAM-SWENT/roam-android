@@ -95,6 +95,8 @@ import com.github.roamswent.roam.ui.collection.FriendCollectionRoute
 import com.github.roamswent.roam.ui.components.bottomdock.AppBottomDock
 import com.github.roamswent.roam.ui.components.bottomdock.DockDestination
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
+import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
+import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreScreen
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.friends.FriendsRoute
@@ -914,6 +916,16 @@ internal fun RoamApp(
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
         RefreshProfileOnResume(homeViewModel)
         val exploreViewModel: ExploreViewModel = viewModel {
+          val filterPreferences =
+              authUiState.user
+                  ?.uid
+                  ?.takeIf { testOverrides == null }
+                  ?.let {
+                    ExploreFilterPreferences(
+                        context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE),
+                        it,
+                    )
+                  }
           ExploreViewModel(
               testOverrides?.exploreLocationProvider ?: AndroidLocationProvider(context),
               savedGuideRepository.value,
@@ -928,6 +940,8 @@ internal fun RoamApp(
                       )
                   else testOverrides.wishlistRepository,
               nearbyLandmarkRepository = nearbyLandmarkRepository,
+              initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
+              saveFilterSelection = { filterPreferences?.save(it) },
           )
         }
         val explorePermissionController =
