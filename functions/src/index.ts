@@ -16,10 +16,13 @@ import {
   SavedGuideDocument,
   selectedRecipients,
 } from "./monument-share-message.js";
+import { deleteAccount } from "./account-deletion.js";
 
 if (getApps().length === 0) initializeApp();
 
 const firestore = getFirestore();
+
+export { deleteAccount };
 
 /**
  * Sends a high-priority data push when a new pending friend-request document is created.

@@ -34,6 +34,18 @@ class PasswordSetupException(
     cause: Throwable,
 ) : Exception(cause)
 
+enum class AccountDeletionFailureReason {
+  INCORRECT_CREDENTIAL,
+  RECENT_LOGIN_REQUIRED,
+  NETWORK,
+  FAILED,
+}
+
+class AccountDeletionException(
+    val reason: AccountDeletionFailureReason,
+    cause: Throwable,
+) : Exception(cause)
+
 /** Handles authentication operations such as signing in with Google and signing out. */
 interface AuthRepository {
 
@@ -67,6 +79,14 @@ interface AuthRepository {
   /** Reauthenticates with Google and sets a password on the current account. */
   suspend fun addPasswordWithGoogle(credential: Credential, password: String): Result<Unit> =
       Result.failure(UnsupportedOperationException("Adding a password is not supported"))
+
+  /** Reauthenticates the current account and requests permanent account deletion. */
+  suspend fun deleteAccount(currentPassword: String): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Account deletion is not supported"))
+
+  /** Reauthenticates the current account with Google and requests permanent account deletion. */
+  suspend fun deleteAccount(credential: Credential): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Account deletion is not supported"))
 
   /** Resends a verification email to the currently signed-in user. */
   suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()

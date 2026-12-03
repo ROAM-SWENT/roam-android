@@ -21,6 +21,8 @@ interface UserInterestsRepository {
   fun saveInterests(interests: List<String>)
 
   fun skipInterests()
+
+  fun clear() {}
 }
 
 /** Stores user interests locally. */
@@ -65,6 +67,10 @@ class SharedPreferencesUserInterestsRepository(context: Context) : UserInterests
         .putBoolean(HAS_BEEN_ASKED_KEY, true)
         .putString(INTERESTS_KEY, JSONArray().toString())
         .apply()
+  }
+
+  override fun clear() {
+    preferences.edit().clear().apply()
   }
 
   private companion object {
