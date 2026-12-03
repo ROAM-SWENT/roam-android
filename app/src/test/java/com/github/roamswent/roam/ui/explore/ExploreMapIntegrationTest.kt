@@ -3,6 +3,7 @@ package com.github.roamswent.roam.ui.explore
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.location.Address
 import android.location.Geocoder
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -48,6 +51,7 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.ImageResult
 import coil.size.Size
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.RoamApp
 import com.github.roamswent.roam.RoamAppTestOverrides
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -104,6 +108,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -774,7 +779,7 @@ class ExploreMapIntegrationTest {
               ByteArrayOutputStream()
                   .apply { photo.compress(Bitmap.CompressFormat.PNG, 100, this) }
                   .toByteArray()
-          val shared = monument.copy(name = "Shared tower")
+          val shared = monument.copy(name = "Shared tower", wikidataId = "Q243")
           ExploreFriendMonuments(
               name,
               PublicProfile(name, name, avatarBytes = avatar),
@@ -863,17 +868,41 @@ class ExploreMapIntegrationTest {
     readFriendGuide(3)
     composeTestRule.onNodeWithText("Scanned by 4 friends").assertDoesNotExist()
     composeTestRule.runOnIdle { assertEquals(listOf("Dora" to monument.guideId), opened) }
+
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick()
+    val summary = composeTestRule.onNodeWithTag("explore_friend_summary")
+    composeTestRule.onNodeWithText("1 shared monument").assertIsDisplayed()
+    composeTestRule.onNodeWithText("4 friends").assertIsDisplayed()
+    val summaryImage = summary.captureToImage().asAndroidBitmap()
+    val summaryPixels = IntArray(summaryImage.width * summaryImage.height)
+    summaryImage.getPixels(
+        summaryPixels,
+        0,
+        summaryImage.width,
+        0,
+        0,
+        summaryImage.width,
+        summaryImage.height,
+    )
+    val summaryColors = summaryPixels.toSet()
+    assertTrue(summaryColors.containsAll(colors.take(3)))
+    assertTrue(colors.last() !in summaryColors)
   }
 
   @Test
   fun groupPreviewSurvivesAnchorChangeAndClosesWhenSharesAreRemoved() {
-    val first = monument.copy(name = " Shared Tower ")
+    val first = monument.copy(name = " Shared Tower ", wikidataId = "Q243")
     val second = first.copy(name = "shared tower", coordinates = Coordinates(48.85850, 2.29448))
     val alice = ExploreFriendMonuments("alice", null, listOf(first))
     val bob = ExploreFriendMonuments("bob", PublicProfile("bob", ""), listOf(second))
     val moved = second.copy(coordinates = Coordinates(48.85825, 2.29448))
     val movedBob = bob.copy(monuments = listOf(moved))
-    val bridge = first.copy(name = "Old bridge", coordinates = Coordinates(48.85, 2.31))
+    val bridge =
+        first.copy(
+            name = "Old bridge",
+            coordinates = Coordinates(48.85, 2.31),
+            wikidataId = "Q183713",
+        )
     val otherGroup =
         listOf("cora", "dora").map { owner -> ExploreFriendMonuments(owner, null, listOf(bridge)) }
     val shares = MutableStateFlow(otherGroup + listOf(alice, bob))
@@ -928,7 +957,7 @@ class ExploreMapIntegrationTest {
   @Test
   fun groupWithoutCustomMarkerStillOpensTheSelectedGuide() {
     ExploreBitmapDescriptorShadow.failDescriptorCreation = true
-    val shared = monument.copy(name = "Shared tower")
+    val shared = monument.copy(name = "Shared tower", wikidataId = "Q243")
     val friends =
         listOf("Alice", "Bob").map { owner ->
           ExploreFriendMonuments(owner, PublicProfile(owner, owner), listOf(shared))
@@ -1173,7 +1202,7 @@ class ExploreMapIntegrationTest {
           countryName = "France"
           thoroughfare = "Private street"
         }
-    val tower = monument.copy(guideId = "first", name = "Shared tower")
+    val tower = monument.copy(guideId = "first", name = "Shared tower", wikidataId = "Q243")
     val owners = listOf("Alice", "Bob", "Cora", "Dora", "Eve")
     val today = LocalDate.now()
     val dates =
@@ -1261,7 +1290,7 @@ class ExploreMapIntegrationTest {
 
   @Test
   fun groupedPreviewUsesAnAvailablePhotoWithoutChangingGuideOwnership() {
-    val primary = monument.copy(guideId = "first", name = "Shared tower")
+    val primary = monument.copy(guideId = "first", name = "Shared tower", wikidataId = "Q243")
     val photo = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
     photo.eraseColor(0xff238f67.toInt())
     val bytes =
@@ -1324,11 +1353,230 @@ class ExploreMapIntegrationTest {
     composeTestRule.onAllNodesWithText("Read their guide")[index].performScrollTo().performClick()
   }
 
+  @Test
+  @Config(qualifiers = "w480dp-h800dp")
+  fun filtersChangePinsWithoutTurningOffLocationAndEveryoneRestoresTheSharedSummary() {
+    grantAndroidLocation()
+    val shared = monument.copy(guideId = "shared", name = "Shared tower", wikidataId = "Q243")
+    val bridge = shared.copy(guideId = "bridge", name = "Shared bridge", wikidataId = "Q122")
+    val alice = ExploreFriendMonuments("alice", PublicProfile("alice", "Alice"), listOf(shared))
+    val bob = ExploreFriendMonuments("bob", PublicProfile("bob", "Bob"), listOf(shared, bridge))
+    val shares = MutableStateFlow(listOf(alice, bob))
+    showExplore(
+        monument,
+        friendPins = shares,
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower))),
+    )
+    val summary = composeTestRule.onNodeWithTag("explore_friend_summary")
+    val everyone = composeTestRule.onNodeWithTag("explore_friend_everyone")
+    summary.assertDoesNotExist()
+    tapSharedMarker(nearbyTower.name)
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("explore_filter_mine").performClick().assertIsSelected()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertDoesNotExist()
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(monument.name), markers.map { it.title })
+      verify(ExploreMapViewShadow.map, never()).isMyLocationEnabled = false
+    }
+
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick().assertIsSelected()
+    everyone.assertIsSelected()
+    summary.assertIsDisplayed()
+    composeTestRule.onNodeWithText("2 shared monuments").assertIsDisplayed()
+    composeTestRule.onNodeWithText("2 friends").assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(
+          setOf("Shared tower (2 shared guides)", bridge.name),
+          markers.map { it.title }.toSet(),
+      )
+    }
+    composeTestRule.onNodeWithTag("explore_filter_friend_alice").performClick().assertIsSelected()
+    composeTestRule.onNodeWithText("1 shared monument").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1 friend").assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(listOf(shared.name), markers.map { it.title }) }
+    everyone.performClick().assertIsSelected()
+    composeTestRule.onNodeWithText("2 friends").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("explore_filter_friend_bob").performClick()
+    composeTestRule.runOnIdle { shares.value = listOf(alice) }
+    everyone.assertIsSelected()
+    composeTestRule.onNodeWithTag("explore_filter_friend_bob").assertDoesNotExist()
+    composeTestRule.runOnIdle { shares.value = emptyList() }
+    composeTestRule.onNodeWithText("0 shared monuments").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("explore_filter_empty").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("explore_filter_all").performClick().assertIsSelected()
+    summary.assertDoesNotExist()
+    everyone.assertDoesNotExist()
+    composeTestRule.runOnIdle {
+      assertEquals(setOf(monument.name, nearbyTower.name), markers.map { it.title }.toSet())
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "w480dp-h900dp")
+  fun nearbySheetSortsByDistanceAndKeepsResultsThroughRefreshAndOfflineFailure() {
+    grantAndroidLocation()
+    val nearby =
+        MutableStateFlow<NearbyLandmarksState>(
+            NearbyLandmarksState.Loaded(listOf(nearbyMuseum, nearbyTower))
+        )
+    val position = MutableStateFlow<Coordinates?>(coordinates)
+    val online = mutableStateOf(true)
+    val refreshing = MutableStateFlow(false)
+    val viewModel = mock<ExploreViewModel>()
+    showExplore(
+        monument,
+        viewModel = viewModel,
+        nearby = nearby,
+        nearbyPosition = position,
+        isOnline = { online.value },
+        refreshing = refreshing,
+        collectedWikidataIds = setOf(nearbyTower.id),
+    )
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick().assertIsSelected()
+    val sheet = composeTestRule.onNodeWithTag("explore_nearby_sheet")
+    val refresh = composeTestRule.onNodeWithTag("explore_nearby_refresh")
+    val near = composeTestRule.onNodeWithText(nearbyTower.name)
+    val far = composeTestRule.onNodeWithText(nearbyMuseum.name)
+    sheet.assertIsDisplayed()
+    composeTestRule.onNodeWithText("2 monuments · 2 km search radius").assertIsDisplayed()
+    assertTrue(near.getUnclippedBoundsInRoot().top < far.getUnclippedBoundsInRoot().top)
+    val collected = composeTestRule.onNodeWithText("In your collection")
+    assertTrue(collected.getUnclippedBoundsInRoot().left > near.getUnclippedBoundsInRoot().left)
+    composeTestRule.onNodeWithText("Not scanned yet").assertIsDisplayed()
+    refresh.assertIsEnabled().performClick()
+    composeTestRule.runOnIdle { verify(viewModel).refreshNearbyLandmarks() }
+    composeTestRule.runOnIdle { refreshing.value = true }
+    refresh.assertIsNotEnabled()
+    near.assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      refreshing.value = false
+      nearby.value =
+          NearbyLandmarksState.Failed(
+              NearbyLandmarksFailure.SERVICE,
+              listOf(nearbyTower, nearbyMuseum),
+          )
+    }
+    refresh.assertIsEnabled()
+    near.assertIsDisplayed()
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_nearby_service_error))
+        .assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      nearby.value =
+          NearbyLandmarksState.Failed(
+              NearbyLandmarksFailure.NETWORK,
+              listOf(nearbyTower, nearbyMuseum),
+          )
+    }
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_nearby_network_error))
+        .assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      online.value = false
+      position.value = nearbyMuseum.coordinates
+    }
+    refresh.assertIsNotEnabled()
+    assertTrue(far.getUnclippedBoundsInRoot().top < near.getUnclippedBoundsInRoot().top)
+    tapSharedMarker(nearbyTower.name)
+    sheet.assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_close).performClick()
+    sheet.assertIsDisplayed()
+  }
+
+  @Test
+  fun nearbySheetDistinguishesLocationLoadingUnavailableAndNoLandmarks() {
+    grantAndroidLocation()
+    val location = MutableStateFlow<ExploreUiState>(ExploreUiState.Loading)
+    val nearby = MutableStateFlow<NearbyLandmarksState>(NearbyLandmarksState.Idle)
+    showExplore(monument, nearby = nearby, locationState = location)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val refresh = composeTestRule.onNodeWithTag("explore_nearby_refresh")
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_loading_location))
+        .assertIsDisplayed()
+    refresh.assertIsNotEnabled()
+
+    composeTestRule.runOnIdle { location.value = ExploreUiState.LocationUnavailable }
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_location_unavailable))
+        .assertIsDisplayed()
+    refresh.assertIsEnabled()
+
+    composeTestRule.runOnIdle {
+      location.value = ExploreUiState.LocationAvailable(coordinates)
+      nearby.value = NearbyLandmarksState.Loaded(emptyList())
+    }
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_nearby_empty))
+        .assertIsDisplayed()
+    composeTestRule.runOnIdle { assertTrue(markers.isEmpty()) }
+  }
+
+  @Test
+  fun locationDenialLeavesPersonalAndSharedFiltersUsableOffline() {
+    val permission =
+        MutableStateFlow(LocationPermissionState(false, LocationPermissionDecision.DENIED))
+    val personal = monument.copy(guideId = "mine")
+    val shared = monument.copy(guideId = "theirs", name = "Shared tower")
+    showExplore(
+        personal,
+        permissionState = permission,
+        friendPins =
+            MutableStateFlow(listOf(ExploreFriendMonuments("alice", null, listOf(shared)))),
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower))),
+        isOnline = { false },
+    )
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+    composeTestRule.onNodeWithTag("explore_nearby_refresh").assertIsNotEnabled()
+    composeTestRule.onNodeWithText(nearbyTower.name).assertDoesNotExist()
+    composeTestRule.runOnIdle { assertTrue(markers.isEmpty()) }
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick()
+    composeTestRule.onNodeWithTag("explore_friend_everyone").assertIsSelected()
+    composeTestRule.runOnIdle { assertEquals(listOf(shared.name), markers.map { it.title }) }
+    composeTestRule.onNodeWithTag("explore_filter_mine").performClick()
+    composeTestRule.runOnIdle { assertEquals(listOf(personal.name), markers.map { it.title }) }
+  }
+
+  @Test
+  fun friendsShowsLoadingAndFailureBeforeShowingAConfirmedEmptyState() {
+    val status = MutableStateFlow(ExploreFriendsStatus.LOADING)
+    showExplore(monument, friendsStatus = status)
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick()
+    val feedback = composeTestRule.onNodeWithTag("explore_friends_status")
+    val summary = composeTestRule.onNodeWithTag("explore_friend_summary")
+    val empty = composeTestRule.onNodeWithTag("explore_filter_empty")
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_friends_loading))
+        .assertIsDisplayed()
+    summary.assertDoesNotExist()
+    empty.assertDoesNotExist()
+
+    composeTestRule.runOnIdle { status.value = ExploreFriendsStatus.FAILED }
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_friends_load_error))
+        .assertIsDisplayed()
+    summary.assertDoesNotExist()
+    empty.assertDoesNotExist()
+
+    composeTestRule.runOnIdle { status.value = ExploreFriendsStatus.LOADED }
+    feedback.assertDoesNotExist()
+    composeTestRule.onNodeWithText("0 shared monuments").assertIsDisplayed()
+    empty.assertIsDisplayed()
+  }
+
+  /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
   private fun showExplore(
       monument: ExploreMonument,
       permissionState: MutableStateFlow<LocationPermissionState> =
           MutableStateFlow(grantedLocationPermission),
       friendPins: MutableStateFlow<List<ExploreFriendMonuments>> = MutableStateFlow(emptyList()),
+      friendsStatus: MutableStateFlow<ExploreFriendsStatus> =
+          MutableStateFlow(ExploreFriendsStatus.LOADED),
       wishlistingFriends: List<PublicProfile> = emptyList(),
       wishlistWrite: MutableStateFlow<ExploreWishlistWrite?> = MutableStateFlow(null),
       wishlistStatus: ExploreWishlistStatus = ExploreWishlistStatus.UNAVAILABLE,
@@ -1336,16 +1584,65 @@ class ExploreMapIntegrationTest {
       nearby: MutableStateFlow<NearbyLandmarksState> = MutableStateFlow(NearbyLandmarksState.Idle),
       nearbyPosition: MutableStateFlow<Coordinates?> = MutableStateFlow(null),
       isOnline: () -> Boolean = { true },
+      refreshing: MutableStateFlow<Boolean> = MutableStateFlow(false),
+      collectedWikidataIds: Set<String> = emptySet(),
+      locationState: MutableStateFlow<ExploreUiState> =
+          MutableStateFlow(ExploreUiState.LocationAvailable(coordinates)),
       onSharedMonumentClick: (String, String) -> Unit = { _, _ -> },
   ) {
-    whenever(viewModel.friendMonuments).thenReturn(friendPins)
+    val selection = MutableStateFlow(ExploreFilterSelection())
+    val guides = collectedWikidataIds.map { id ->
+      Guide(
+          id = id,
+          photoBytes = ByteArray(0),
+          monumentName = id,
+          confidence = 1.0,
+          history = "",
+          facts = emptyList(),
+          culture = "",
+          wikidataId = id,
+      )
+    }
+    fun filtered(
+        filter: ExploreFilterSelection,
+        friends: List<ExploreFriendMonuments>,
+        landmarks: NearbyLandmarksState,
+        status: ExploreFriendsStatus,
+    ) =
+        filterExploreMap(filter, guides, friends, landmarks, status)
+            .copy(
+                personal =
+                    if (
+                        filter.category == ExploreFilter.ALL ||
+                            filter.category == ExploreFilter.MINE
+                    )
+                        listOf(monument)
+                    else emptyList()
+            )
+    val filteredMap =
+        MutableStateFlow(
+            filtered(selection.value, friendPins.value, nearby.value, friendsStatus.value)
+        )
+    doAnswer {
+          selection.value = selection.value.copy(category = it.getArgument(0))
+          null
+        }
+        .whenever(viewModel)
+        .selectFilter(any())
+    doAnswer {
+          selection.value = selection.value.copy(friendUid = it.getArgument(0))
+          null
+        }
+        .whenever(viewModel)
+        .selectFriend(anyOrNull())
+    whenever(viewModel.filteredMap).thenReturn(filteredMap)
+    whenever(viewModel.nearbyRefreshing).thenReturn(refreshing)
     whenever(viewModel.wishlistWrite).thenReturn(wishlistWrite)
     runBlocking {
       whenever(viewModel.checkWishlist(any())).thenReturn(wishlistStatus)
       whenever(viewModel.friendsWhoWishlisted(any())).thenReturn(wishlistingFriends)
     }
-    whenever(viewModel.uiState)
-        .thenReturn(MutableStateFlow(ExploreUiState.LocationAvailable(coordinates)))
+    whenever(viewModel.uiState).thenReturn(locationState)
     whenever(viewModel.monuments).thenReturn(MutableStateFlow(listOf(monument)))
     whenever(viewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
     whenever(viewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
@@ -1354,6 +1651,11 @@ class ExploreMapIntegrationTest {
     val permission = mock<LocationPermissionController>()
     whenever(permission.state).thenReturn(permissionState)
     composeTestRule.setContent {
+      LaunchedEffect(selection, friendPins, nearby, friendsStatus) {
+        combine(selection, friendPins, nearby, friendsStatus, ::filtered).collect {
+          filteredMap.value = it
+        }
+      }
       SampleAppTheme(darkTheme = darkTheme.value, dynamicColor = false) {
         CompositionLocalProvider(LocalDensity provides Density(density.value)) {
           Box(Modifier.fillMaxSize()) {

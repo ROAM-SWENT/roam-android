@@ -63,6 +63,7 @@ import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
@@ -78,6 +79,7 @@ import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
 import com.github.roamswent.roam.model.theme.DataStoreThemePreferencesRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
@@ -85,6 +87,7 @@ import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.EmailVerificationScreen
+import com.github.roamswent.roam.ui.authentication.ForgotPasswordScreen
 import com.github.roamswent.roam.ui.authentication.SignInScreen
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.authentication.SignUpScreen
@@ -94,6 +97,8 @@ import com.github.roamswent.roam.ui.collection.FriendCollectionRoute
 import com.github.roamswent.roam.ui.components.bottomdock.AppBottomDock
 import com.github.roamswent.roam.ui.components.bottomdock.DockDestination
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
+import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
+import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreScreen
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.friends.FriendsRoute
@@ -119,6 +124,8 @@ import com.github.roamswent.roam.ui.permission.rememberCameraAvailability
 import com.github.roamswent.roam.ui.permission.rememberCameraPermissionController
 import com.github.roamswent.roam.ui.permission.rememberLocationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
+import com.github.roamswent.roam.ui.profile.EditShowcaseScreen
+import com.github.roamswent.roam.ui.profile.EditShowcaseViewModel
 import com.github.roamswent.roam.ui.profile.FriendProfileScreen
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
@@ -559,10 +566,28 @@ internal fun RoamApp(
                   { onSignedIn(locationPermissionController) }
                 } ?: registerProfileViewModel::checkCurrentProfile,
             onSignUp = { navController.navigate(Routes.SignUp) },
+            onForgotPassword = { email -> navController.navigate(Routes.forgotPassword(email)) },
             onEmailVerification = {
               navController.navigate(Routes.EmailVerification) { launchSingleTop = true }
             },
             onSignInClickOverride = testOverrides?.onSignInClick,
+        )
+      }
+      composable(
+          route = Routes.ForgotPasswordPattern,
+          arguments =
+              listOf(
+                  navArgument(Routes.ForgotPasswordEmailArg) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                  }
+              ),
+      ) { backStackEntry ->
+        ForgotPasswordScreen(
+            authViewModel = authViewModel,
+            initialEmail =
+                backStackEntry.arguments?.getString(Routes.ForgotPasswordEmailArg).orEmpty(),
+            onBack = { navController.popBackStack() },
         )
       }
       composable(Routes.SignUp) {
@@ -630,6 +655,20 @@ internal fun RoamApp(
               },
           )
         }
+      }
+      composable(Routes.EditShowcase) {
+        val showcaseViewModel: EditShowcaseViewModel = viewModel {
+          EditShowcaseViewModel(
+              FirestoreShowcaseRepository(
+                  savedGuideRepository = savedGuideRepository.value,
+                  locationNameResolver = AndroidLocationNameResolver(context),
+              )
+          )
+        }
+        EditShowcaseScreen(
+            viewModel = showcaseViewModel,
+            onBackClick = { navController.popBackStack() },
+        )
       }
       composable(Routes.Scan) {
         ScanRoute(navController, galleryImageUriOverride = testOverrides?.galleryImageUri)
@@ -785,8 +824,13 @@ internal fun RoamApp(
               onFriendCollectionClicked = { friend ->
                 navController.navigate(Routes.friendCollection(friend.id, friend.username))
               },
+              onSharedGuideClicked = { ownerUid, guideId ->
+                navController.navigate(Routes.sharedMonumentDetail(ownerUid, guideId))
+              },
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
+              monumentSharingRepository = monumentSharingRepository,
+              wishlistRepository = testOverrides?.wishlistRepository,
           )
         }
       }
@@ -869,7 +913,7 @@ internal fun RoamApp(
           val showBackArrow =
               remember(backStackEntry) {
                 navController.previousBackStackEntry?.destination?.route in
-                    setOf(Routes.Collection, Routes.FriendCollectionPattern)
+                    setOf(Routes.Collection, Routes.FriendCollectionPattern, Routes.Friends)
               }
           SharedMonumentDetailRoute(
               ownerUid = friendUid,
@@ -890,6 +934,16 @@ internal fun RoamApp(
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
         RefreshProfileOnResume(homeViewModel)
         val exploreViewModel: ExploreViewModel = viewModel {
+          val filterPreferences =
+              authUiState.user
+                  ?.uid
+                  ?.takeIf { testOverrides == null }
+                  ?.let {
+                    ExploreFilterPreferences(
+                        context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE),
+                        it,
+                    )
+                  }
           ExploreViewModel(
               testOverrides?.exploreLocationProvider ?: AndroidLocationProvider(context),
               savedGuideRepository.value,
@@ -904,6 +958,8 @@ internal fun RoamApp(
                       )
                   else testOverrides.wishlistRepository,
               nearbyLandmarkRepository = nearbyLandmarkRepository,
+              initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
+              saveFilterSelection = { filterPreferences?.save(it) },
           )
         }
         val explorePermissionController =

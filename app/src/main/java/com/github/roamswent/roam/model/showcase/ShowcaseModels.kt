@@ -9,4 +9,32 @@ data class ShowcaseMonument(
     val location: String = "",
     /** Thumbnail URL or storage reference resolved by the showcase backend. */
     val photoReference: String? = null,
-)
+    /** Original collection image, used when the guide stores its photo as Firestore bytes. */
+    val photoBytes: ByteArray? = null,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is ShowcaseMonument) return false
+    return id == other.id &&
+        name == other.name &&
+        location == other.location &&
+        photoReference == other.photoReference &&
+        photoBytes.contentEqualsNullable(other.photoBytes)
+  }
+
+  override fun hashCode(): Int {
+    var result = id.hashCode()
+    result = 31 * result + name.hashCode()
+    result = 31 * result + location.hashCode()
+    result = 31 * result + (photoReference?.hashCode() ?: 0)
+    result = 31 * result + (photoBytes?.contentHashCode() ?: 0)
+    return result
+  }
+
+  private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
+      when {
+        this === other -> true
+        this == null || other == null -> false
+        else -> contentEquals(other)
+      }
+}

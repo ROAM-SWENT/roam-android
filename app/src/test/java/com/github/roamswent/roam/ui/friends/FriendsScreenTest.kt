@@ -14,6 +14,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -701,5 +703,199 @@ class FriendsScreenTest {
 
     composeTestRule.onNodeWithTag(C.Tag.friends_refresh_indicator).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.friends_initial_loading).assertCountEquals(0)
+  }
+
+  private fun sharedCard(guideId: String, name: String = "Panthéon") =
+      SharedMonumentCardState(
+          ownerUid = "ada",
+          guideId = guideId,
+          friendName = "Ada",
+          sharedAtMillis = 1_000L,
+          monumentName = name,
+          city = "Paris",
+          country = "France",
+      )
+
+  private fun openShared() {
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+  }
+
+  @Test
+  fun sharedTabShowsSpinnerWhileFirstLoadRuns() {
+    composeTestRule.setContent {
+      SampleAppTheme { FriendsScreen(sharedMonuments = SharedMonumentsUiState(isLoading = true)) }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+  }
+
+  @Test
+  fun sharedTabEmptyStateExplainsAndOpensAddFriends() {
+    composeTestRule.setContent {
+      SampleAppTheme { FriendsScreen(sharedMonuments = SharedMonumentsUiState(isLoading = false)) }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithText("Nothing shared yet").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(
+            "When a friend shares a monument with you, it shows up here and on your Explore map."
+        )
+        .assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_user_search).assertCountEquals(0)
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_shared_add_friends).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_user_search).assertIsDisplayed()
+  }
+
+  @Test
+  fun sharedTabShowsErrorInsteadOfEmptyStateWhenLoadFailed() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments = SharedMonumentsUiState(isLoading = false, error = Exception("x"))
+        )
+      }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_shared_error).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_shared_empty).assertCountEquals(0)
+  }
+
+  @Test
+  fun sharedTabForwardsCardActionsAndVisibility() {
+    val visibility = mutableListOf<Boolean>()
+    var toggled: SharedMonumentCardState? = null
+    var opened: SharedMonumentCardState? = null
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments = SharedMonumentsUiState(cards = listOf(sharedCard("g1"))),
+            sharedMonumentsActions =
+                SharedMonumentsActions(
+                    onVisibilityChanged = { visibility += it },
+                    onToggleWishlist = { toggled = it },
+                    onReadGuide = { opened = it },
+                ),
+        )
+      }
+    }
+    composeTestRule.runOnIdle { assertEquals(listOf(false), visibility) }
+    openShared()
+
+    composeTestRule.onNodeWithText("Panthéon").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Read the guide").performClick()
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").performClick()
+
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(false, true), visibility)
+      assertEquals("g1", opened?.guideId)
+      assertEquals("g1", toggled?.guideId)
+    }
+  }
+
+  @Test
+  fun sharedTabHidesPagerForSinglePageAndNavigatesBetweenPages() {
+    var page by mutableStateOf(1)
+    val selected = mutableListOf<Int>()
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments =
+                SharedMonumentsUiState(
+                    cards = listOf(sharedCard("g1")),
+                    pageIndex = page,
+                    pageCount = 8,
+                ),
+            sharedMonumentsActions = SharedMonumentsActions(onPageSelected = { selected += it }),
+        )
+      }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_shared_pager).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Page 2 of 8").assertIsSelected()
+    composeTestRule.onNodeWithContentDescription("Page 5 of 8").performClick()
+    composeTestRule.onNodeWithContentDescription("Page 6 of 8").assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription("Previous page").performClick()
+    composeTestRule.onNodeWithContentDescription("Next page").performClick()
+    composeTestRule.runOnIdle { assertEquals(listOf(4, 0, 2), selected) }
+  }
+
+  @Test
+  fun sharedTabDisablesPagerArrowsAtTheEnds() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments =
+                SharedMonumentsUiState(
+                    cards = listOf(sharedCard("g1")),
+                    pageIndex = 0,
+                    pageCount = 2,
+                )
+        )
+      }
+    }
+    openShared()
+    composeTestRule.onNodeWithContentDescription("Previous page").assertIsNotEnabled()
+    composeTestRule.onNodeWithContentDescription("Next page").assertIsEnabled()
+  }
+
+  @Test
+  fun sharedTabHasNoPagerForASinglePage() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(sharedMonuments = SharedMonumentsUiState(cards = listOf(sharedCard("g1"))))
+      }
+    }
+    openShared()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_shared_pager).assertCountEquals(0)
+  }
+
+  @Test
+  fun sharedTabPullToRefreshReloadsSharedMonuments() {
+    var refreshed = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments = SharedMonumentsUiState(isLoading = false),
+            sharedMonumentsActions = SharedMonumentsActions(onRefresh = { refreshed++ }),
+        )
+      }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_shared_list).performTouchInput { swipeDown() }
+
+    composeTestRule.runOnIdle { assertEquals(1, refreshed) }
+  }
+
+  @Test
+  fun sharedTabShowsRefreshIndicatorWhileReloadingExistingCards() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments =
+                SharedMonumentsUiState(cards = listOf(sharedCard("g1")), isLoading = true)
+        )
+      }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithText("Panthéon").assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_initial_loading).assertCountEquals(0)
+  }
+
+  @Test
+  fun pageWindowCentersOnCurrentPageWithinBounds() {
+    assertEquals(0..2, pageWindow(0, 3))
+    assertEquals(0..4, pageWindow(1, 10))
+    assertEquals(3..7, pageWindow(5, 10))
+    assertEquals(5..9, pageWindow(9, 10))
+    assertEquals(0..0, pageWindow(0, 1))
   }
 }

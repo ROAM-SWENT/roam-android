@@ -48,8 +48,11 @@ class FirestoreFriendWishlistRepositoryTest {
         registration
   }
 
-  private fun doc(name: Any?) =
-      mockk<DocumentSnapshot> { every { this@mockk.get("monumentName") } returns name }
+  private fun doc(name: Any?, id: String = "48858_2294") =
+      mockk<DocumentSnapshot> {
+        every { this@mockk.get("monumentName") } returns name
+        every { this@mockk.id } returns id
+      }
 
   private fun snapshot(vararg docs: DocumentSnapshot) =
       mockk<QuerySnapshot> { every { documents } returns docs.toList() }
@@ -117,4 +120,46 @@ class FirestoreFriendWishlistRepositoryTest {
         listener.captured.onEvent(null, failure)
         job.join()
       }
+
+  @Test
+  fun entriesCarryTheQidOfQidKeysOnly() =
+      runTest(UnconfinedTestDispatcher()) {
+        signedIn()
+        wireCollection("friend")
+        val emissions = mutableListOf<List<FriendWishlistEntry>>()
+        val job = launch {
+          repository.observeWishlistedMonuments("friend").collect { emissions += it }
+        }
+
+        listener.captured.onEvent(
+            snapshot(doc("Eiffel Tower", "Q243"), doc("Louvre"), doc("Ref", "ref_a~b")),
+            null,
+        )
+        job.cancel()
+
+        assertEquals(
+            listOf(
+                listOf(
+                    FriendWishlistEntry("Eiffel Tower", "Q243"),
+                    FriendWishlistEntry("Louvre"),
+                    FriendWishlistEntry("Ref"),
+                )
+            ),
+            emissions,
+        )
+      }
+
+  @Test
+  fun defaultMonumentObservationWrapsTheNamesWithoutQid() = runTest {
+    val namesOnly =
+        object : FriendWishlistRepository {
+          override fun observeWishlistedMonumentNames(friendUid: String) =
+              kotlinx.coroutines.flow.flowOf(listOf("Louvre", "Big Ben"))
+        }
+
+    assertEquals(
+        listOf(listOf(FriendWishlistEntry("Louvre"), FriendWishlistEntry("Big Ben"))),
+        namesOnly.observeWishlistedMonuments("friend").toList(),
+    )
+  }
 }

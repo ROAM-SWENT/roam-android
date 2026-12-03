@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
 import com.github.roamswent.roam.model.guide.Guide
@@ -16,21 +17,25 @@ data class ExploreMonument(
     val description: String = "",
     /** Existing photo shown when the monument marker is selected. */
     val photoBytes: ByteArray = ByteArray(0),
+    /** The guide's Wikidata identity, when the scan supplied one. */
+    val wikidataId: String? = null,
 ) {
   /**
-   * Marker identity remains based on the fields that determine its map position and label.
-   * Description and photo are display payload and do not affect marker-list change detection.
+   * Changes to position, label, or Wikidata identity invalidate derived map state. Description and
+   * photo are display payload and do not affect marker-list change detection.
    */
   override fun equals(other: Any?): Boolean =
       other is ExploreMonument &&
           guideId == other.guideId &&
           name == other.name &&
-          coordinates == other.coordinates
+          coordinates == other.coordinates &&
+          wikidataId == other.wikidataId
 
   override fun hashCode(): Int {
     var result = guideId.hashCode()
     result = 31 * result + name.hashCode()
     result = 31 * result + coordinates.hashCode()
+    result = 31 * result + (wikidataId?.hashCode() ?: 0)
     return result
   }
 }
@@ -47,6 +52,7 @@ fun List<Guide>.toExploreMonuments(): List<ExploreMonument> = mapNotNull { guide
         description = guide.history,
         photoBytes = guide.photoBytes,
         coordinates = it,
+        wikidataId = guide.wikidataId,
     )
   }
 }

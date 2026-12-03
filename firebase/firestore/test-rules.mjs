@@ -87,6 +87,15 @@ function savedGuideWrite(uid, guideId, data = { monumentName: "Test guide" }) {
   };
 }
 
+function showcaseWrite(uid, showcase) {
+  return {
+    update: {
+      name: documentName(`publicProfiles/${uid}/showcase/selection`),
+      fields: fields({ showcase }),
+    },
+  };
+}
+
 async function createUser() {
   const response = await fetch(authSignUpUrl, {
     method: "POST",
@@ -207,6 +216,29 @@ const stranger = await createUser();
 await expectAllowed(
   "authenticated registration",
   await commit(owner.token, [profileWrite(owner.uid, "Roamer"), claimWrite(owner.uid, "Roamer")]),
+);
+
+await expectAllowed(
+  "owner can create a valid protected showcase",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three"])]),
+);
+await expectDenied(
+  "showcase rejects non-string entries",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", 42])]),
+);
+await expectDenied(
+  "showcase rejects oversized entries",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["x".repeat(129)])]),
+);
+await expectDenied(
+  "showcase rejects more than three entries",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three", "guide-four"]),
+  ]),
+);
+await expectDenied(
+  "non-friend cannot read a private showcase",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, stranger.token),
 );
 
 await expectAllowed(
@@ -364,6 +396,11 @@ await expectDenied(
 await expectAllowed(
   "recipient can accept a pending request",
   await commit(otherUser.token, [friendshipWrite(owner.uid, otherUser.uid, "ACCEPTED")]),
+);
+
+await expectAllowed(
+  "accepted friend can read a private showcase",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, otherUser.token),
 );
 
 await expectFriendshipQuery(
@@ -1645,6 +1682,10 @@ await expectAllowed(
       wlBaseItem(wlKeyLoc, { location: { latitude: 48.8584, longitude: 2.2945 } }),
     ),
   ]),
+);
+await expectAllowed(
+  "wishlist owner can create item keyed by Wikidata QID",
+  await commit(wlOwner.token, [wishlistWrite(wlOwner.uid, "Q243", wlBaseItem("Q243"))]),
 );
 await expectAllowed(
   "wishlist owner can update item",

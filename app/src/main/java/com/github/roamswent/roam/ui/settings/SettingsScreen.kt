@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +75,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -203,9 +208,13 @@ fun SettingsScreen(
           }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
   val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
+  var showChangePasswordDialog by remember { mutableStateOf(false) }
+  var isSettingPassword by remember { mutableStateOf(false) }
   val notificationPermissionState by notificationPermissionController.state.collectAsState()
   val lifecycleOwner = LocalLifecycleOwner.current
   val logoutSuccessfulMessage = stringResource(R.string.settings_logout_successful)
+  val passwordChangeSuccessMessage = stringResource(R.string.settings_password_change_success)
+  val passwordSetSuccessMessage = stringResource(R.string.settings_password_set_success)
   val errorMessage = uiState.errorMsg?.let { stringResource(it) }
   val usernameError = uiState.usernameErrorMsg?.let { stringResource(it) }
   val avatarError = uiState.avatarErrorMsg?.let { stringResource(it) }
@@ -244,6 +253,16 @@ fun SettingsScreen(
     errorMessage?.let { message ->
       Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
       resolvedSettingsViewModel.clearErrorMsg()
+    }
+  }
+
+  LaunchedEffect(uiState.passwordChangeSucceeded) {
+    if (uiState.passwordChangeSucceeded) {
+      val message =
+          if (isSettingPassword) passwordSetSuccessMessage else passwordChangeSuccessMessage
+      Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+      showChangePasswordDialog = false
+      resolvedSettingsViewModel.clearPasswordChangeFeedback()
     }
   }
 
@@ -316,6 +335,33 @@ fun SettingsScreen(
         overviewUiState = overviewUiState,
         onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
+        hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
+        onChangePasswordClick = {
+          resolvedSettingsViewModel.clearPasswordChangeFeedback()
+          isSettingPassword = !uiState.hasEmailPasswordProvider
+          showChangePasswordDialog = true
+        },
+    )
+  }
+
+  if (showChangePasswordDialog) {
+    ChangePasswordDialog(
+        isLoading = uiState.isPasswordChanging,
+        errorMessageRes = uiState.passwordChangeErrorMsg,
+        isSettingPassword = isSettingPassword,
+        onChangePassword = resolvedSettingsViewModel::changePassword,
+        onSetPassword = { newPassword, confirmation ->
+          resolvedSettingsViewModel.setPassword(
+              context,
+              credentialManager,
+              newPassword,
+              confirmation,
+          )
+        },
+        onDismiss = {
+          showChangePasswordDialog = false
+          resolvedSettingsViewModel.clearPasswordChangeFeedback()
+        },
     )
   }
 }
@@ -336,6 +382,8 @@ private fun SettingsContent(
     interests: List<String>,
     onAddInterest: (String) -> Unit,
     onRemoveInterest: (String) -> Unit,
+    hasEmailPasswordProvider: Boolean,
+    onChangePasswordClick: () -> Unit,
     modifier: Modifier = Modifier,
     initialTab: ProfileTab,
     isOnline: Boolean,
@@ -424,6 +472,8 @@ private fun SettingsContent(
                   onRenameUsername = onRenameUsername,
                   onAvatarSelected = onAvatarSelected,
                   onRemoveAvatar = onRemoveAvatar,
+                  hasEmailPasswordProvider = hasEmailPasswordProvider,
+                  onChangePasswordClick = onChangePasswordClick,
               )
               PermissionsCard(
                   cameraPermissionGranted = cameraPermissionGranted,
@@ -622,6 +672,8 @@ private fun ProfileCard(
     onRenameUsername: (String) -> Unit,
     onAvatarSelected: () -> Unit,
     onRemoveAvatar: () -> Unit,
+    hasEmailPasswordProvider: Boolean,
+    onChangePasswordClick: () -> Unit,
 ) {
   var username by remember(profile.username) { mutableStateOf(profile.username) }
   Card(
@@ -721,6 +773,17 @@ private fun ProfileCard(
         )
       }
       Button(
+          onClick = onChangePasswordClick,
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_change_password_button),
+      ) {
+        Text(
+            stringResource(
+                if (hasEmailPasswordProvider) R.string.settings_change_password
+                else R.string.settings_set_password
+            )
+        )
+      }
+      Button(
           onClick = onSignOutClick,
           modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_sign_out_button),
           shape = RoundedCornerShape(14.dp),
@@ -736,6 +799,152 @@ private fun ProfileCard(
       }
     }
   }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    isLoading: Boolean,
+    errorMessageRes: Int?,
+    isSettingPassword: Boolean,
+    onChangePassword: (String, String, String) -> Unit,
+    onSetPassword: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  var currentPassword by remember { mutableStateOf("") }
+  var newPassword by remember { mutableStateOf("") }
+  var confirmation by remember { mutableStateOf("") }
+  var showCurrentPassword by remember { mutableStateOf(false) }
+  var showNewPassword by remember { mutableStateOf(false) }
+  var showConfirmation by remember { mutableStateOf(false) }
+
+  AlertDialog(
+      onDismissRequest = { if (!isLoading) onDismiss() },
+      modifier = Modifier.testTag(C.Tag.settings_change_password_dialog),
+      title = {
+        Text(
+            stringResource(
+                if (isSettingPassword) R.string.settings_set_password_title
+                else R.string.settings_change_password_title
+            )
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (!isSettingPassword) {
+            SettingsPasswordField(
+                value = currentPassword,
+                onValueChange = { currentPassword = it },
+                labelRes = R.string.settings_password_current_label,
+                fieldTag = C.Tag.settings_password_current_field,
+                isVisible = showCurrentPassword,
+                onVisibilityChange = { showCurrentPassword = !showCurrentPassword },
+                visibilityTag = C.Tag.settings_password_current_visibility,
+                enabled = !isLoading,
+            )
+          }
+          SettingsPasswordField(
+              value = newPassword,
+              onValueChange = { newPassword = it },
+              labelRes = R.string.settings_password_new_label,
+              fieldTag = C.Tag.settings_password_new_field,
+              isVisible = showNewPassword,
+              onVisibilityChange = { showNewPassword = !showNewPassword },
+              visibilityTag = C.Tag.settings_password_new_visibility,
+              enabled = !isLoading,
+          )
+          SettingsPasswordField(
+              value = confirmation,
+              onValueChange = { confirmation = it },
+              labelRes = R.string.sign_up_password_confirmation_label,
+              fieldTag = C.Tag.settings_password_confirmation_field,
+              isVisible = showConfirmation,
+              onVisibilityChange = { showConfirmation = !showConfirmation },
+              visibilityTag = C.Tag.settings_password_confirmation_visibility,
+              enabled = !isLoading,
+          )
+          errorMessageRes?.let { messageRes ->
+            Text(
+                text = stringResource(messageRes),
+                color = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+            onClick = {
+              if (isSettingPassword) {
+                onSetPassword(newPassword, confirmation)
+              } else {
+                onChangePassword(currentPassword, newPassword, confirmation)
+              }
+            },
+            enabled = !isLoading,
+            modifier = Modifier.testTag(C.Tag.settings_password_submit),
+        ) {
+          if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+          } else {
+            Text(
+                stringResource(
+                    if (isSettingPassword) R.string.settings_password_set_submit
+                    else R.string.settings_password_change_submit
+                )
+            )
+          }
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            enabled = !isLoading,
+            modifier = Modifier.testTag(C.Tag.settings_password_cancel),
+        ) {
+          Text(stringResource(R.string.settings_cancel))
+        }
+      },
+  )
+}
+
+@Composable
+private fun SettingsPasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    labelRes: Int,
+    fieldTag: String,
+    isVisible: Boolean,
+    onVisibilityChange: () -> Unit,
+    visibilityTag: String,
+    enabled: Boolean,
+) {
+  OutlinedTextField(
+      value = value,
+      onValueChange = onValueChange,
+      modifier = Modifier.fillMaxWidth().testTag(fieldTag),
+      label = { Text(stringResource(labelRes)) },
+      singleLine = true,
+      enabled = enabled,
+      visualTransformation =
+          if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+      trailingIcon = {
+        IconButton(
+            onClick = onVisibilityChange,
+            enabled = enabled,
+            modifier = Modifier.testTag(visibilityTag),
+        ) {
+          Icon(
+              imageVector =
+                  if (isVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+              contentDescription =
+                  stringResource(
+                      if (isVisible) R.string.settings_password_hide
+                      else R.string.settings_password_show
+                  ),
+          )
+        }
+      },
+  )
 }
 
 @Composable

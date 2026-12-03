@@ -2,13 +2,19 @@
 
 package com.github.roamswent.roam.model.authentication
 
+import android.os.Bundle
+import androidx.credentials.CustomCredential
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -124,6 +130,53 @@ class AuthRepositoryFirebaseEmulatorTest {
 
       assertTrue(result.isFailure)
       assertNull(client.repository.currentUser())
+    }
+  }
+
+  @Test
+  fun addPasswordWithGoogle_reauthenticatesAndPreservesExistingAccount() = runBlocking {
+    withClient { client ->
+      val email = uniqueEmail()
+      val tokenPayload = """{"sub":"${UUID.randomUUID()}","email":"$email","email_verified":true}"""
+      val encoder = Base64.getUrlEncoder().withoutPadding()
+      val encodedHeader = encoder.encodeToString("""{"alg":"none"}""".toByteArray())
+      val encodedPayload = encoder.encodeToString(tokenPayload.toByteArray())
+      val encodedSignature = encoder.encodeToString("signature".toByteArray())
+      val googleIdToken = "$encodedHeader.$encodedPayload.$encodedSignature"
+      val googleCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
+      val googleUser =
+          requireNotNull(client.auth.signInWithCredential(googleCredential).await().user)
+      val originalUid = googleUser.uid
+      assertTrue(googleUser.providerData.none { it.providerId == "password" })
+      val idTokenCredential =
+          GoogleIdTokenCredential.Builder().setId(email).setIdToken(googleIdToken).build()
+      val helper =
+          object : GoogleSignInHelper {
+            override fun extractIdTokenCredential(bundle: Bundle) = idTokenCredential
+
+            override fun toFirebaseCredential(idToken: String) =
+                GoogleAuthProvider.getCredential(idToken, null)
+          }
+      val repository = AuthRepositoryFirebase(client.auth, helper)
+      val credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+
+      repository.addPasswordWithGoogle(credential, password).getOrThrow()
+
+      val updatedUser = requireNotNull(client.auth.currentUser)
+      assertEquals(originalUid, updatedUser.uid)
+      assertTrue(updatedUser.providerData.any { it.providerId == "password" })
+      assertTrue(updatedUser.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID })
+      assertNotNull(updatedUser.getIdToken(false).await().token)
+
+      client.auth.signOut()
+      val emailUser = client.auth.signInWithEmailAndPassword(email, password).await().user
+      assertEquals(originalUid, emailUser?.uid)
+      assertTrue(
+          emailUser?.providerData?.any { it.providerId == GoogleAuthProvider.PROVIDER_ID } == true
+      )
+      client.auth.signOut()
+      val googleUserAfterSetup = client.auth.signInWithCredential(googleCredential).await().user
+      assertEquals(originalUid, googleUserAfterSetup?.uid)
     }
   }
 

@@ -3,6 +3,7 @@
 package com.github.roamswent.roam.model.wishlist
 
 import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.monument.WikidataId
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import kotlinx.coroutines.CancellationException
@@ -20,12 +21,21 @@ internal data class FriendProfile(
     val ids: Set<String> = emptySet(),
 )
 
-/** A monument name a friend exposes, with the id of the document behind it when there is one. */
-internal data class FriendMonumentRef(val name: String, val id: String? = null)
+/**
+ * A monument name a friend exposes, with the id of the document behind it and the monument's
+ * Wikidata QID when there are some.
+ */
+internal data class FriendMonumentRef(
+    val name: String,
+    val id: String? = null,
+    val wikidataId: String? = null,
+)
 
 /**
  * Groups the monument names that accepted friends expose (shared guides, wishlist entries, ...) by
- * normalized name, so each source only decides where the names come from.
+ * Wikidata QID, or by normalized name for those without one. A name without QID joins the QID group
+ * of the same name when that name belongs to exactly one QID, so legacy entries are not lost. So
+ * each source only decides where the names come from.
  */
 internal class FriendMonumentAggregator(
     private val friendRepository: FriendRepository,
@@ -39,12 +49,18 @@ internal class FriendMonumentAggregator(
    * when that friend has a named monument.
    *
    * @param namesOf Observes the monuments of the friend with the given UID.
-   * @param build Builds a result from the normalized key, the display name as first seen and the
-   *   friends who have it, ordered by UID.
+   * @param build Builds a result from the key (QID or normalized name), the display name as first
+   *   seen, the QID when there is one and the friends who have it, ordered by UID.
    */
   fun <T> observe(
       namesOf: (String) -> Flow<List<FriendMonumentRef>>,
-      build: (key: String, displayName: String, friends: List<FriendProfile>) -> T,
+      build:
+          (
+              key: String,
+              displayName: String,
+              wikidataId: String?,
+              friends: List<FriendProfile>,
+          ) -> T,
   ): Flow<List<T>> = flow {
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct().sorted()
     if (friendUids.isEmpty()) {
@@ -55,14 +71,17 @@ internal class FriendMonumentAggregator(
     emitAll(
         combine(perFriendNames) { namesByFriend ->
           val groups = linkedMapOf<String, Pair<String, MutableMap<String, MutableSet<String>>>>()
+          val qidsByName = qidsByName(namesByFriend.asList().flatten())
           namesByFriend.forEachIndexed { index, refs ->
             val uid = friendUids[index]
             for (ref in refs) {
               val name = ref.name.collapse()
               if (name.isEmpty()) continue
+              val normalized = normalizeSharedMonumentName(name)
+              val groupKey = ref.wikidataId ?: qidsByName[normalized] ?: normalized
               val ids =
                   groups
-                      .getOrPut(normalizeSharedMonumentName(name)) { name to linkedMapOf() }
+                      .getOrPut(groupKey) { name to linkedMapOf() }
                       .second
                       .getOrPut(uid) { linkedSetOf() }
               ref.id?.let(ids::add)
@@ -73,6 +92,7 @@ internal class FriendMonumentAggregator(
             build(
                 key,
                 displayName,
+                key.takeIf(WikidataId::isValid),
                 idsByUid.map { (uid, ids) -> FriendProfile(uid, profileOrNull(uid), ids) },
             )
           }
@@ -94,6 +114,15 @@ internal class FriendMonumentAggregator(
           } catch (_: Exception) {
             null
           }
+
+  /** Maps a normalized name to its QID when every QID-backed ref with that name shares one. */
+  private fun qidsByName(refs: List<FriendMonumentRef>): Map<String, String> =
+      refs
+          .filter { it.wikidataId != null && it.name.isNotBlank() }
+          .groupBy({ normalizeSharedMonumentName(it.name) }, { checkNotNull(it.wikidataId) })
+          .mapValues { it.value.distinct() }
+          .filterValues { it.size == 1 }
+          .mapValues { it.value.single() }
 
   private fun String.collapse(): String = trim().replace(WHITESPACE, " ")
 

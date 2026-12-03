@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.model.nearby
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -14,6 +15,9 @@ interface NearbyLandmarkRepository {
    * @throws NearbyLandmarkException when the landmarks cannot be retrieved.
    */
   suspend fun landmarksAround(center: Coordinates): List<NearbyLandmark>
+
+  /** Explicitly refreshes this position, bypassing cached results when supported. */
+  suspend fun refreshAround(center: Coordinates): List<NearbyLandmark> = landmarksAround(center)
 }
 
 /** Why nearby landmarks could not be retrieved. */

@@ -79,6 +79,25 @@ class EditShowcaseViewModelTest {
   }
 
   @Test
+  fun searchQueryUsesCollectionMatchingForNamesAndLocations() = runTest {
+    val viewModel =
+        EditShowcaseViewModel(
+            FakeShowcaseRepository(
+                monuments =
+                    listOf(
+                        ShowcaseMonument("tower", "Eiffel Tower", "Paris, France"),
+                        ShowcaseMonument("bridge", "Tower Bridge", "London, United Kingdom"),
+                    )
+            )
+        )
+    advanceUntilIdle()
+
+    viewModel.onSearchQueryChange("paris")
+
+    assertEquals(listOf("tower"), viewModel.uiState.value.filteredMonuments.map { it.id })
+  }
+
+  @Test
   fun reorderSelectedMonument_ignoresInvalidAndUnchangedPositions() = runTest {
     val viewModel =
         EditShowcaseViewModel(

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.model.nearby
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -130,6 +131,21 @@ class CachingNearbyLandmarkRepositoryTest {
 
     assertSame(first, again)
     assertEquals(listOf(lausanne, paris), source.requests)
+  }
+
+  @Test
+  fun refreshBypassesFreshCacheAndReplacesItOnlyOnSuccess() = runTest {
+    val cached = repository.landmarksAround(lausanne)
+    source.failure = NearbyLandmarkException.Network()
+    assertTrue(failureOf { repository.refreshAround(lausanne) } is NearbyLandmarkException.Network)
+    assertSame(cached, repository.landmarksAround(lausanne))
+
+    source.failure = null
+    source.empty = true
+    val refreshed = repository.refreshAround(lausanne)
+    assertTrue(refreshed.isEmpty())
+    assertSame(refreshed, repository.landmarksAround(lausanne))
+    assertEquals(listOf(lausanne, lausanne, lausanne), source.requests)
   }
 
   @Test

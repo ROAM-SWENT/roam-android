@@ -31,6 +31,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -39,9 +40,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
@@ -285,6 +289,28 @@ class MainActivityNavigationTest {
   }
 
   @Test
+  fun forgotPasswordNavigatesWithPrefilledEmailAndBackToSignIn() {
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState()),
+        onNavControllerReady = { navController[0] = it },
+    )
+
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.sign_in_email).performTextInput("traveler@example.com")
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.forgot_password_screen_container)
+    composeTestRule
+        .onNodeWithTag(C.Tag.forgot_password_email)
+        .assertTextEquals("Email", "traveler@example.com", includeEditableText = true)
+    composeTestRule.onNodeWithTag(C.Tag.forgot_password_back).performClick()
+
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+    assertEquals(Routes.SignIn, navController[0]?.currentDestination?.route)
+  }
+
+  @Test
   fun unverifiedEmailUserIsBlockedAtEmailVerification() {
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
@@ -468,6 +494,31 @@ class MainActivityNavigationTest {
     composeTestRule.runOnIdle { navController[0]?.popBackStack() }
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController[0]?.currentDestination?.route)
+  }
+
+  @Test
+  fun sharedMonumentOpenedFromFriendsShowsBackArrow() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        monumentSharingRepository = FakeMonumentSharingRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+
+    composeTestRule.runOnIdle {
+      checkNotNull(navController[0]).navigate(Routes.sharedMonumentDetail("friend", "guide"))
+    }
+    waitAndAssertDisplayed(C.Tag.shared_monument_detail_not_found)
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_back_button)
+        .assertContentDescriptionEquals("Back")
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_back_button).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
   }
 
   /** Existing server tokens are removed when notification permission is not granted. */
@@ -798,8 +849,14 @@ class MainActivityNavigationTest {
     navigateToSettings(navController)
     waitAndAssertDisplayed(C.Tag.profile_tab_settings)
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
-    waitAndAssertDisplayed(C.Tag.settings_manage_permissions_button)
-    composeTestRule.onNodeWithTag(C.Tag.settings_manage_permissions_button).performClick()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_manage_permissions_button)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performSemanticsAction(SemanticsActions.OnClick)
+
+    composeTestRule.waitForIdle()
 
     val intent = shadowOf(composeTestRule.activity).nextStartedActivity
     assertNotNull(intent)
@@ -840,6 +897,20 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.collection_grid)
     composeTestRule.onAllNodesWithTag(C.Tag.collection_card).assertCountEquals(1)
+  }
+
+  @Test
+  fun editShowcaseDestinationRendersAndBackReturnsHome() {
+    lateinit var navController: NavHostController
+    showAuthenticatedHome(onNavControllerReady = { navController = it })
+
+    composeTestRule.runOnIdle { navController.navigate(Routes.EditShowcase) }
+
+    waitAndAssertDisplayed(C.Tag.edit_showcase_screen)
+    assertEquals(Routes.EditShowcase, navController.currentDestination?.route)
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_back_button).performClick()
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertEquals(Routes.Home, navController.currentDestination?.route)
   }
 
   @Test
@@ -2439,6 +2510,52 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController[0]?.currentDestination?.route)
     assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+  }
+
+  @Test
+  fun readingASharedGuideFromFriendsOpensItsDetail() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    val guide =
+        Guide(
+            id = "guide-1",
+            photoBytes = byteArrayOf(1),
+            monumentName = "Panthéon",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS),
+        )
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        publicProfileRepositoryOverride =
+            TestPublicProfileRepository(
+                profiles = mapOf("friend-uid" to PublicProfile("friend-uid", "Alice"))
+            ),
+        friendRepository = friendRepository,
+        monumentSharingRepository =
+            FakeMonumentSharingRepository(mapOf("friend-uid" to listOf(guide))),
+        wishlistRepository = FakeWishlistRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithText("Read the guide").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Read the guide").performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+    }
   }
 
   @Test

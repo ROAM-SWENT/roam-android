@@ -35,9 +35,12 @@ class AuthRepositoryDefaultTest {
     assertTrue(repository.signUpWithEmail("user@example.com", "password").isFailure)
     assertTrue(repository.signInWithEmail("user@example.com", "password").isFailure)
     assertTrue(repository.sendEmailVerification().isFailure)
+    assertTrue(repository.sendPasswordResetEmail("user@example.com").isFailure)
+    assertTrue(repository.changePassword("current", "newpass").isFailure)
     assertTrue(repository.resendEmailVerification().isFailure)
     assertTrue(repository.reloadEmailVerificationStatus().isFailure)
     assertFalse(repository.isEmailVerified())
+    assertFalse(repository.hasPasswordProvider())
   }
 
   @Test
@@ -113,6 +116,14 @@ class AuthRepositoryDefaultTest {
     assertEquals(
         "Email verification is not supported",
         repository.sendEmailVerification().exceptionOrNull()?.message,
+    )
+    assertEquals(
+        "Password reset is not supported",
+        repository.sendPasswordResetEmail("user@example.com").exceptionOrNull()?.message,
+    )
+    assertEquals(
+        "Password changes are not supported",
+        repository.changePassword("current", "newpass").exceptionOrNull()?.message,
     )
     assertEquals(
         "Email verification status is not supported",
