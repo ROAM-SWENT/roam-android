@@ -11,11 +11,15 @@ import androidx.credentials.CustomCredential
 import com.google.android.gms.tasks.Tasks
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GetTokenResult
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserInfo
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -625,5 +629,167 @@ class AuthRepositoryFirebaseTest {
     val result = mapError("Sign-in", Exception())
 
     assertEquals("Sign-in failed: Unexpected error", result.message)
+  }
+
+  @Test
+  fun addPasswordWithGoogle_success() = runTest {
+    mockGooglePasswordSetup()
+    val google = mock<UserInfo>()
+    val password = mock<UserInfo>()
+    whenever(google.providerId).thenReturn(GoogleAuthProvider.PROVIDER_ID)
+    whenever(password.providerId).thenReturn(EmailAuthProvider.PROVIDER_ID)
+    whenever(user.providerData)
+        .thenReturn(
+            listOf(google),
+            listOf(google),
+            listOf(google, password),
+        )
+
+    assertTrue(repository.addPasswordWithGoogle(credential, "password123").isSuccess)
+
+    verify(user).updatePassword("password123")
+    verify(user).reload()
+    verify(user).getIdToken(true)
+  }
+
+  @Test
+  fun addPasswordWithGoogle_rejectsInvalidUserStates() = runTest {
+    mockGooglePasswordSetup()
+    val providers = user.providerData
+
+    whenever(auth.currentUser).thenReturn(null)
+    assertEquals(
+        "Password setup failed: No user is signed in",
+        repository.addPasswordWithGoogle(credential, "password123").exceptionOrNull()?.message,
+    )
+
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.providerData).thenReturn(emptyList())
+    assertEquals(
+        "Password setup failed: Google provider is not linked",
+        repository.addPasswordWithGoogle(credential, "password123").exceptionOrNull()?.message,
+    )
+
+    val password = mock<UserInfo>()
+    whenever(password.providerId).thenReturn(EmailAuthProvider.PROVIDER_ID)
+    whenever(user.providerData).thenReturn(providers + password)
+    assertEquals(
+        "Password setup failed: Password provider is already linked",
+        repository.addPasswordWithGoogle(credential, "password123").exceptionOrNull()?.message,
+    )
+
+    whenever(user.providerData).thenReturn(providers)
+    whenever(user.email).thenReturn(null)
+    assertEquals(
+        "Password setup failed: User email is unavailable",
+        repository.addPasswordWithGoogle(credential, "password123").exceptionOrNull()?.message,
+    )
+
+    verify(user, never()).updatePassword(any())
+  }
+
+  @Test
+  fun addPasswordWithGoogle_rejectsInvalidCredentials() = runTest {
+    mockGooglePasswordSetup()
+
+    listOf(mock<Credential>(), CustomCredential("invalid", Bundle())).forEach {
+      val result = repository.addPasswordWithGoogle(it, "password123")
+      assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    verify(user, never()).reauthenticate(any())
+  }
+
+  @Test
+  fun addPasswordWithGoogle_rejectsUserChanges() = runTest {
+    mockGooglePasswordSetup()
+    val otherUser = mock<FirebaseUser>()
+    whenever(otherUser.uid).thenReturn("other-uid")
+
+    val cases =
+        listOf(
+            listOf(user, user, otherUser) to "Authenticated user changed",
+            listOf(user, user, user, null) to "User signed out after linking",
+            listOf(user, user, user, otherUser) to "Password provider was not linked",
+            listOf(user, user, user, user) to "Password provider was not linked",
+        )
+
+    cases.forEach { (users, message) ->
+      whenever(auth.currentUser).thenReturn(users.first(), *users.drop(1).toTypedArray())
+      val result = repository.addPasswordWithGoogle(credential, "password123")
+      assertEquals("Password setup failed: $message", result.exceptionOrNull()?.message)
+    }
+
+    verify(user, never()).getIdToken(any())
+  }
+
+  @Test
+  fun addPasswordWithGoogle_mapsErrors() = runTest {
+    val firebaseCredential = mockGooglePasswordSetup()
+
+    val cases =
+        mapOf(
+                "ERROR_USER_MISMATCH" to PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED,
+                "ERROR_INVALID_CREDENTIAL" to
+                    PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED,
+                "ERROR_CREDENTIAL_ALREADY_IN_USE" to
+                    PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED,
+                "ERROR_REQUIRES_RECENT_LOGIN" to
+                    PasswordSetupFailureReason.GOOGLE_REAUTHENTICATION_FAILED,
+                "ERROR_WEAK_PASSWORD" to PasswordSetupFailureReason.WEAK_PASSWORD,
+                "ERROR_TOO_MANY_REQUESTS" to PasswordSetupFailureReason.TOO_MANY_REQUESTS,
+                "ERROR_NETWORK_REQUEST_FAILED" to PasswordSetupFailureReason.NETWORK,
+            )
+            .mapKeys { FirebaseAuthException(it.key, "Error") } +
+            (FirebaseNetworkException("Network") to PasswordSetupFailureReason.NETWORK)
+
+    cases.forEach { (error, reason) ->
+      whenever(user.reauthenticate(firebaseCredential)).thenReturn(Tasks.forException(error))
+      val result = repository.addPasswordWithGoogle(credential, "password123")
+      assertEquals(reason, (result.exceptionOrNull() as PasswordSetupException).reason)
+    }
+
+    verify(user, never()).updatePassword(any())
+  }
+
+  @Test
+  fun addPasswordWithGoogle_mapsUnknownError() = runTest {
+    val firebaseCredential = mockGooglePasswordSetup()
+    whenever(user.reauthenticate(firebaseCredential))
+        .thenReturn(Tasks.forException(IllegalStateException("Unexpected")))
+
+    assertTrue(repository.addPasswordWithGoogle(credential, "password123").isFailure)
+  }
+
+  @Test
+  fun changePassword_mapsUnknownError() = runTest {
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.email).thenReturn("test@example.com")
+    whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+    whenever(user.updatePassword(any()))
+        .thenReturn(Tasks.forException(IllegalStateException("Unexpected")))
+
+    assertTrue(repository.changePassword("oldPassword", "newPassword").isFailure)
+  }
+
+  private fun mockGooglePasswordSetup(): AuthCredential {
+    val provider = mock<UserInfo>()
+    val token = mock<GoogleIdTokenCredential>()
+    val firebaseCredential = mock<AuthCredential>()
+
+    whenever(auth.currentUser).thenReturn(user)
+    whenever(user.uid).thenReturn("uid")
+    whenever(user.email).thenReturn("test@example.com")
+    whenever(provider.providerId).thenReturn(GoogleAuthProvider.PROVIDER_ID)
+    whenever(user.providerData).thenReturn(listOf(provider))
+    whenever(token.idToken).thenReturn("token")
+    whenever(helper.extractIdTokenCredential(any())).thenReturn(token)
+    whenever(helper.toFirebaseCredential("token")).thenReturn(firebaseCredential)
+    whenever(user.reauthenticate(firebaseCredential)).thenReturn(Tasks.forResult(null))
+    whenever(user.updatePassword(any())).thenReturn(Tasks.forResult(null))
+    whenever(user.reload()).thenReturn(Tasks.forResult(null))
+    whenever(user.getIdToken(true)).thenReturn(Tasks.forResult(mock<GetTokenResult>()))
+
+    return firebaseCredential
   }
 }

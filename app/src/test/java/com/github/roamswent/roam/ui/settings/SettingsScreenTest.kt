@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -81,6 +84,7 @@ import org.mockito.Mockito
 import org.mockito.Mockito.timeout
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -1072,6 +1076,214 @@ class SettingsScreenTest {
 
     verify(viewModel, never()).uploadAvatar(any())
     verify(viewModel, never()).setAvatarError(any())
+  }
+
+  @Test
+  fun changePasswordDialog_submitsPasswordsAndClosesOnSuccess() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_current_field)
+        .performTextInput("oldPassword123")
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_new_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_confirmation_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_submit).performClick()
+
+    verify(viewModel)
+        .changePassword(
+            "oldPassword123",
+            "newPassword123",
+            "newPassword123",
+        )
+
+    state.value = state.value.copy(passwordChangeSucceeded = true)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertDoesNotExist()
+
+    assertEquals(
+        context.getString(R.string.settings_password_change_success),
+        ShadowToast.getTextOfLatestToast(),
+    )
+
+    verify(viewModel, times(2)).clearPasswordChangeFeedback()
+  }
+
+  @Test
+  fun setPasswordDialog_submitsPasswordsAndClosesOnSuccess() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = false))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_set_password_title))
+        .assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_current_field).assertDoesNotExist()
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_new_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_password_confirmation_field)
+        .performTextInput("newPassword123")
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_submit).performClick()
+
+    verify(viewModel)
+        .setPassword(
+            any(),
+            any(),
+            eq("newPassword123"),
+            eq("newPassword123"),
+        )
+
+    state.value = state.value.copy(passwordChangeSucceeded = true)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertDoesNotExist()
+
+    assertEquals(
+        context.getString(R.string.settings_password_set_success),
+        ShadowToast.getTextOfLatestToast(),
+    )
+
+    verify(viewModel, times(2)).clearPasswordChangeFeedback()
+  }
+
+  @Test
+  fun changePasswordDialog_passwordVisibilityCanBeToggled() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true)))
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    val fields =
+        listOf(
+            C.Tag.settings_password_current_field to C.Tag.settings_password_current_visibility,
+            C.Tag.settings_password_new_field to C.Tag.settings_password_new_visibility,
+            C.Tag.settings_password_confirmation_field to
+                C.Tag.settings_password_confirmation_visibility,
+        )
+
+    fields.forEach { (fieldTag, visibilityTag) ->
+      val field = composeTestRule.onNodeWithTag(fieldTag)
+      val toggle =
+          composeTestRule.onNodeWithTag(
+              visibilityTag,
+              useUnmergedTree = true,
+          )
+
+      field.performTextInput("password123")
+
+      field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+
+      toggle.assert(hasContentDescription(context.getString(R.string.settings_password_show)))
+
+      toggle.performClick()
+
+      field.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+
+      toggle.assert(hasContentDescription(context.getString(R.string.settings_password_hide)))
+
+      toggle.performClick()
+
+      field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+    }
+  }
+
+  @Test
+  fun changePasswordDialog_loadingDisablesAllControls() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    state.value = state.value.copy(isPasswordChanging = true)
+    composeTestRule.waitForIdle()
+
+    val disabledTags =
+        listOf(
+            C.Tag.settings_password_current_field,
+            C.Tag.settings_password_new_field,
+            C.Tag.settings_password_confirmation_field,
+            C.Tag.settings_password_current_visibility,
+            C.Tag.settings_password_new_visibility,
+            C.Tag.settings_password_confirmation_visibility,
+            C.Tag.settings_password_submit,
+            C.Tag.settings_password_cancel,
+        )
+
+    disabledTags.forEach { tag ->
+      composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    composeTestRule
+        .onNode(
+            hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate),
+            useUnmergedTree = true,
+        )
+        .assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertIsDisplayed()
+  }
+
+  @Test
+  fun changePasswordDialog_displaysErrorAndRemainsOpen() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    val errorRes = R.string.settings_error_sign_out
+
+    state.value = state.value.copy(passwordChangeErrorMsg = errorRes)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText(context.getString(errorRes)).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertIsDisplayed()
+  }
+
+  @Test
+  fun changePasswordDialog_cancelClosesDialogAndClearsFeedback() {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState)
+        .thenReturn(MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true)))
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_button).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_password_cancel).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_change_password_dialog).assertDoesNotExist()
+
+    verify(viewModel, times(2)).clearPasswordChangeFeedback()
+    verify(viewModel, never()).changePassword(any(), any(), any())
   }
 
   private fun renderSettingsWithPickerResult(
