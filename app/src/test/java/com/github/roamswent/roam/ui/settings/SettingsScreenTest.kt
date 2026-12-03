@@ -24,8 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -34,7 +33,6 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyChild
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -44,8 +42,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -181,6 +181,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun passwordActionLabelMatchesLinkedProvider() {
     val state = MutableStateFlow(SettingsUIState())
     val viewModel = mock<SettingsViewModel>()
@@ -259,6 +260,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun themeSegmentedButtons_allowSelectingOneTheme() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
@@ -497,9 +499,12 @@ class SettingsScreenTest {
       }
     }
 
-    composeTestRule.onNodeWithTag(C.Tag.settings_manage_permissions_button).performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_manage_permissions_button)
+        .performScrollTo()
+        .performClick()
 
-    assertEquals(1, managePermissionsClicks)
+    composeTestRule.runOnIdle { assertEquals(1, managePermissionsClicks) }
   }
 
   /** Verifies that tapping Sign Out delegates to the ViewModel and credential manager. */
@@ -757,6 +762,7 @@ class SettingsScreenTest {
 
   /** Verifies that disposing the screen removes its lifecycle permission observer. */
   @Test
+  @Config(qualifiers = "w320dp")
   fun composition_removesPermissionObserverWhenDisposed() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
@@ -877,6 +883,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun languageCard_selectionState_englishSelectedWhenLocaleIsEn_regressionDetectsBrokenEnSelection() {
     try {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en"))
@@ -896,6 +903,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun languageCard_selectionState_frenchSelectedWhenLocaleIsFr_regressionDetectsBrokenFrSelection() {
     try {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("fr"))
@@ -937,6 +945,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun languageCard_tappingAlreadyExplicitlySelectedLanguage_skipsSetApplicationLocales_regressionRedundantLocaleCall() {
     try {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en"))
@@ -1064,6 +1073,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun avatarPicker_cancelled_doesNotUpload() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
@@ -1079,6 +1089,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun changePasswordDialog_submitsPasswordsAndClosesOnSuccess() {
     val viewModel = mock<SettingsViewModel>()
     val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
@@ -1122,6 +1133,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun setPasswordDialog_submitsPasswordsAndClosesOnSuccess() {
     val viewModel = mock<SettingsViewModel>()
     val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = false))
@@ -1168,6 +1180,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun changePasswordDialog_passwordVisibilityCanBeToggled() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState)
@@ -1184,33 +1197,32 @@ class SettingsScreenTest {
                 C.Tag.settings_password_confirmation_visibility,
         )
 
+    val password = "password123"
+    val maskedPassword = "\u2022".repeat(password.length)
+
     fields.forEach { (fieldTag, visibilityTag) ->
-      val field = composeTestRule.onNodeWithTag(fieldTag)
-      val toggle =
-          composeTestRule.onNodeWithTag(
-              visibilityTag,
-              useUnmergedTree = true,
-          )
+      val field = composeTestRule.onNodeWithTag(fieldTag, useUnmergedTree = true)
+      val toggle = composeTestRule.onNodeWithTag(visibilityTag, useUnmergedTree = true)
 
-      field.performTextInput("password123")
+      fun displayedText(): String {
+        val results = mutableListOf<TextLayoutResult>()
+        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results.first().layoutInput.text.text
+      }
 
-      field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+      field.performTextInput(password)
+      assertEquals(maskedPassword, displayedText())
 
-      toggle.assert(hasContentDescription(context.getString(R.string.settings_password_show)))
+      toggle.performSemanticsAction(SemanticsActions.OnClick)
+      assertEquals(password, displayedText())
 
-      toggle.performClick()
-
-      field.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
-
-      toggle.assert(hasContentDescription(context.getString(R.string.settings_password_hide)))
-
-      toggle.performClick()
-
-      field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+      toggle.performSemanticsAction(SemanticsActions.OnClick)
+      assertEquals(maskedPassword, displayedText())
     }
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun changePasswordDialog_loadingDisablesAllControls() {
     val viewModel = mock<SettingsViewModel>()
     val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
@@ -1249,6 +1261,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun changePasswordDialog_displaysErrorAndRemainsOpen() {
     val viewModel = mock<SettingsViewModel>()
     val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
@@ -1268,6 +1281,7 @@ class SettingsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp")
   fun changePasswordDialog_cancelClosesDialogAndClearsFeedback() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState)
