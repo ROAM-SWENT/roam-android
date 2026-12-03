@@ -398,6 +398,15 @@
     <string name="monument_detail_shared_with_others">Shared with %1$s, %2$s and %3$d others</string>
     <string name="monument_detail_share_unavailable_title">Can\'t be added to Explore or shared</string>
     <string name="monument_detail_share_unavailable_message">This photo was taken too far from %1$s. The guide stays in your collection, for you only.</string>
+    <string name="friends_tab_shared">Shared with you</string>
+    <string name="friends_shared_empty_title">Nothing shared yet</string>
+    <string name="friends_shared_empty_message">When a friend shares a monument with you, it shows up here and on your Explore map.</string>
+    <string name="friends_shared_error">Couldn’t load shared monuments. Pull down to try again.</string>
+    <string name="friends_shared_wishlist_error">Couldn’t update your wishlist. Try again.</string>
+    <string name="friends_shared_page_description">Page %1$d of %2$d</string>
+    <string name="friends_shared_page_number">%1$d</string>
+    <string name="friends_shared_previous_page">Previous page</string>
+    <string name="friends_shared_next_page">Next page</string>
     <string name="friends_shared_monument_shared">shared · %1$s</string>
     <string name="friends_shared_monument_shared_unknown">shared</string>
     <string name="friends_shared_monument_unknown_friend">Friend</string>

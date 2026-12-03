@@ -42,6 +42,7 @@ data class WishlistMonument(
     val location: Coordinates? = null,
     val sourceOwnerUid: String? = null,
     val sourceGuideId: String? = null,
+    val wikidataId: String? = null,
 )
 
 data class WishlistFriend(
@@ -256,12 +257,12 @@ class WishlistViewModel(
     scansJob = viewModelScope.launch {
       try {
         source.observe().collect { scans ->
-          friendScans = scans.associateBy { it.key }
+          friendScans = byQidAndName(scans, { it.key }, { it.wikidataId }, { it.displayName })
           _uiState.update { state ->
             state.copy(
                 monuments =
                     state.monuments.map { monument ->
-                      monument.copy(scannedBy = friendsFor(monument.name, monument.sourceOwnerUid))
+                      monument.copy(scannedBy = friendsFor(monument))
                     },
                 scannedByError = null,
             )
@@ -295,12 +296,13 @@ class WishlistViewModel(
     wishlistsJob = viewModelScope.launch {
       try {
         source.observe().collect { wishlists ->
-          friendWishlists = wishlists.associateBy { it.key }
+          friendWishlists =
+              byQidAndName(wishlists, { it.key }, { it.wikidataId }, { it.displayName })
           _uiState.update { state ->
             state.copy(
                 monuments =
                     state.monuments.map { monument ->
-                      monument.copy(wishlistedBy = wishlistingFriendsFor(monument.name))
+                      monument.copy(wishlistedBy = wishlistingFriendsFor(monument))
                     },
                 wishlistedByError = null,
             )
@@ -361,6 +363,8 @@ class WishlistViewModel(
                 location = result.guide.location ?: item.location,
                 sourceOwnerUid = item.sourceOwnerUid,
                 sourceGuideId = item.sourceGuideId,
+                wikidataId =
+                    result.guide.wikidataId ?: WishlistMonumentKey.wikidataIdOf(item.monumentKey),
             )
         // A guide that cannot be read must not keep showing what it used to share.
         else ->
@@ -374,6 +378,7 @@ class WishlistViewModel(
                 location = item.location,
                 sourceOwnerUid = item.sourceOwnerUid,
                 sourceGuideId = null,
+                wikidataId = WishlistMonumentKey.wikidataIdOf(item.monumentKey),
             )
       }
 
@@ -382,8 +387,8 @@ class WishlistViewModel(
     return monument.copy(
         city = name?.city.orEmpty(),
         country = name?.country.orEmpty(),
-        scannedBy = friendsFor(monument.name, monument.sourceOwnerUid),
-        wishlistedBy = wishlistingFriendsFor(monument.name),
+        scannedBy = friendsFor(monument),
+        wishlistedBy = wishlistingFriendsFor(monument),
     )
   }
 
@@ -425,16 +430,39 @@ class WishlistViewModel(
         }
   }
 
-  private fun wishlistingFriendsFor(name: String): List<WishlistFriend> =
-      friendWishlists[normalizeSharedMonumentName(name)]?.friends.orEmpty().map {
+  /**
+   * Indexes monuments by key, and also by name for those matched by QID, so a monument without QID
+   * still finds the friends who have it under a QID. A QID key always wins over a name.
+   */
+  private fun <T> byQidAndName(
+      monuments: List<T>,
+      key: (T) -> String,
+      wikidataId: (T) -> String?,
+      displayName: (T) -> String,
+  ): Map<String, T> {
+    val index = linkedMapOf<String, T>()
+    monuments.forEach { index[key(it)] = it }
+    monuments
+        .filter { wikidataId(it) != null }
+        .forEach { index.putIfAbsent(normalizeSharedMonumentName(displayName(it)), it) }
+    return index
+  }
+
+  /** Matches by QID, then by name for monuments or friends' entries without one. */
+  private fun <T> Map<String, T>.lookup(qid: String?, name: String): T? =
+      qid?.let(::get) ?: get(normalizeSharedMonumentName(name))
+
+  private fun wishlistingFriendsFor(monument: WishlistMonument): List<WishlistFriend> =
+      friendWishlists.lookup(monument.wikidataId, monument.name)?.friends.orEmpty().map {
         WishlistFriend(name = it.profile?.username.orEmpty(), avatarBytes = it.profile?.avatarBytes)
       }
 
-  private fun friendsFor(name: String, ownerUid: String?): List<WishlistFriend> =
-      friendScans[normalizeSharedMonumentName(name)]
+  private fun friendsFor(monument: WishlistMonument): List<WishlistFriend> =
+      friendScans
+          .lookup(monument.wikidataId, monument.name)
           ?.friends
           .orEmpty()
-          .sortedBy { it.uid != ownerUid }
+          .sortedBy { it.uid != monument.sourceOwnerUid }
           .map {
             WishlistFriend(
                 name = it.profile?.username.orEmpty(),
@@ -463,7 +491,7 @@ class WishlistViewModel(
       if (existing.isNotEmpty()) {
         updateWishlist(existing, false)
       } else {
-        val key = WishlistMonumentKey.forSharedGuide(ownerUid, guide.id)
+        val key = WishlistMonumentKey.forSharedGuide(ownerUid, guide)
         val item =
             WishlistItem(
                 monumentKey = key,

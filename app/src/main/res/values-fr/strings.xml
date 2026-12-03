@@ -400,6 +400,15 @@
     <string name="monument_detail_shared_with_others">Partagé avec %1$s, %2$s et %3$d autres</string>
     <string name="monument_detail_share_unavailable_title">Impossible d’ajouter à Explorer ou de partager</string>
     <string name="monument_detail_share_unavailable_message">Cette photo a été prise trop loin de %1$s. Le guide reste dans votre collection, pour vous uniquement.</string>
+    <string name="friends_tab_shared">Partagés avec vous</string>
+    <string name="friends_shared_empty_title">Rien de partagé pour l’instant</string>
+    <string name="friends_shared_empty_message">Quand un ami partage un monument avec vous, il apparaît ici et sur votre carte Explorer.</string>
+    <string name="friends_shared_error">Impossible de charger les monuments partagés. Tirez vers le bas pour réessayer.</string>
+    <string name="friends_shared_wishlist_error">Impossible de mettre à jour vos envies. Réessayez.</string>
+    <string name="friends_shared_page_description">Page %1$d sur %2$d</string>
+    <string name="friends_shared_page_number">%1$d</string>
+    <string name="friends_shared_previous_page">Page précédente</string>
+    <string name="friends_shared_next_page">Page suivante</string>
     <string name="friends_shared_monument_shared">partagé · %1$s</string>
     <string name="friends_shared_monument_shared_unknown">partagé</string>
     <string name="friends_shared_monument_unknown_friend">Ami</string>

@@ -148,7 +148,7 @@ internal class SharedMonumentsViewModel(
         if (saved.isNotEmpty()) {
           saved.forEach { wishlistRepository.removeFromWishlist(it.monumentKey) }
         } else {
-          val key = WishlistMonumentKey.forSharedGuide(entry.ownerUid, entry.guide.id)
+          val key = WishlistMonumentKey.forSharedGuide(entry.ownerUid, entry.guide)
           wishlistRepository.addToWishlist(
               WishlistItem(
                   monumentKey = key,

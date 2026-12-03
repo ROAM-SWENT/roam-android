@@ -40,6 +40,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -493,6 +494,31 @@ class MainActivityNavigationTest {
     composeTestRule.runOnIdle { navController[0]?.popBackStack() }
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController[0]?.currentDestination?.route)
+  }
+
+  @Test
+  fun sharedMonumentOpenedFromFriendsShowsBackArrow() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        monumentSharingRepository = FakeMonumentSharingRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+
+    composeTestRule.runOnIdle {
+      checkNotNull(navController[0]).navigate(Routes.sharedMonumentDetail("friend", "guide"))
+    }
+    waitAndAssertDisplayed(C.Tag.shared_monument_detail_not_found)
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_back_button)
+        .assertContentDescriptionEquals("Back")
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_back_button).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
   }
 
   /** Existing server tokens are removed when notification permission is not granted. */
@@ -2470,6 +2496,52 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController[0]?.currentDestination?.route)
     assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+  }
+
+  @Test
+  fun readingASharedGuideFromFriendsOpensItsDetail() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    val guide =
+        Guide(
+            id = "guide-1",
+            photoBytes = byteArrayOf(1),
+            monumentName = "Panthéon",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS),
+        )
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+        publicProfileRepositoryOverride =
+            TestPublicProfileRepository(
+                profiles = mapOf("friend-uid" to PublicProfile("friend-uid", "Alice"))
+            ),
+        friendRepository = friendRepository,
+        monumentSharingRepository =
+            FakeMonumentSharingRepository(mapOf("friend-uid" to listOf(guide))),
+        wishlistRepository = FakeWishlistRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    waitAndAssertDisplayed(C.Tag.friends_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithText("Read the guide").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Read the guide").performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+    }
   }
 
   @Test

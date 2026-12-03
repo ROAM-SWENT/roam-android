@@ -112,6 +112,8 @@ internal fun FriendsContent(
     hasLeaderboardError: Boolean,
     isLeaderboardLoading: Boolean,
     hasLoadedLeaderboard: Boolean,
+    sharedMonuments: SharedMonumentsUiState,
+    sharedMonumentsActions: SharedMonumentsActions,
     modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
@@ -136,14 +138,15 @@ internal fun FriendsContent(
     // leaderboard it shows for any load the spinner does not cover, such as a retry after a failed
     // first load.
     val isRefreshing =
-        if (selectedTab == FriendsTab.Leaderboard) {
-          isLeaderboardLoading && !isLeaderboardInitialLoading
-        } else {
-          isLoading && hasLoaded
+        when (selectedTab) {
+          FriendsTab.Leaderboard -> isLeaderboardLoading && !isLeaderboardInitialLoading
+          FriendsTab.Shared -> sharedMonuments.isLoading && sharedMonuments.cards.isNotEmpty()
+          FriendsTab.Friends -> isLoading && hasLoaded
         }
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
+        onRefresh =
+            if (selectedTab == FriendsTab.Shared) sharedMonumentsActions.onRefresh else onRefresh,
         modifier = Modifier.fillMaxWidth().weight(1f),
         state = pullRefreshState,
         indicator = {
@@ -159,7 +162,14 @@ internal fun FriendsContent(
           )
         },
     ) {
-      if (selectedTab == FriendsTab.Leaderboard) {
+      if (selectedTab == FriendsTab.Shared) {
+        SharedMonumentsList(
+            state = sharedMonuments,
+            actions = sharedMonumentsActions,
+            onAddFriendsClicked = onAddFriendsClicked,
+            modifier = Modifier.matchParentSize(),
+        )
+      } else if (selectedTab == FriendsTab.Leaderboard) {
         LeaderboardList(
             entries = leaderboard,
             currentUserUid = currentUserUid,
@@ -220,9 +230,10 @@ internal fun FriendsContent(
   }
 }
 
-/** The two views of the Friends tab. */
+/** The views of the Friends tab. */
 internal enum class FriendsTab {
   Friends,
+  Shared,
   Leaderboard,
 }
 
@@ -231,6 +242,7 @@ private fun FriendsTabSelector(selectedTab: FriendsTab, onTabSelected: (FriendsT
   val tabs =
       listOf(
           Triple(FriendsTab.Friends, R.string.friends_tab_friends, C.Tag.friends_tab_friends),
+          Triple(FriendsTab.Shared, R.string.friends_tab_shared, C.Tag.friends_tab_shared),
           Triple(
               FriendsTab.Leaderboard,
               R.string.friends_tab_leaderboard,
@@ -245,7 +257,7 @@ private fun FriendsTabSelector(selectedTab: FriendsTab, onTabSelected: (FriendsT
           shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
           modifier = Modifier.semantics { testTag = tag },
       ) {
-        Text(stringResource(labelRes))
+        Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
   }
