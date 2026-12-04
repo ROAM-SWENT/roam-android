@@ -25,6 +25,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +40,50 @@ class FirestoreFriendProfileRepositoryTest {
     assertEquals(first, same)
     assertEquals(first.hashCode(), same.hashCode())
     assertTrue(first != different)
+  }
+
+  @Test
+  fun showcaseEntryEqualityIncludesEveryFieldAndNullablePhotos() {
+    val entry =
+        FriendShowcaseEntry(
+            id = "id",
+            title = "Name",
+            location = "Paris",
+            photoReference = "photo",
+            photoBytes = byteArrayOf(1, 2),
+            wishlistKey = "Q243",
+            isWishlisted = true,
+            isPrivate = true,
+        )
+    val equal = entry.copy(photoBytes = byteArrayOf(1, 2))
+    val different =
+        listOf(
+            entry.copy(id = "other"),
+            entry.copy(title = "Other"),
+            entry.copy(location = "Other"),
+            entry.copy(photoReference = null),
+            entry.copy(photoReference = "other"),
+            entry.copy(photoBytes = null),
+            entry.copy(photoBytes = byteArrayOf(1, 3)),
+            entry.copy(wishlistKey = "Q1"),
+            entry.copy(isWishlisted = false),
+            entry.copy(isPrivate = false),
+        )
+
+    assertEquals(entry, entry)
+    assertNotEquals(entry, null)
+    assertNotEquals(entry, "not a showcase entry")
+    assertEquals(entry, equal)
+    assertEquals(entry.hashCode(), equal.hashCode())
+    different.forEach {
+      assertNotEquals(entry, it)
+      assertNotEquals(it, entry)
+    }
+
+    val withoutPhoto = entry.copy(photoReference = null, photoBytes = null)
+    val sameWithoutPhoto = withoutPhoto.copy()
+    assertEquals(withoutPhoto, sameWithoutPhoto)
+    assertEquals(withoutPhoto.hashCode(), sameWithoutPhoto.hashCode())
   }
 
   @Test

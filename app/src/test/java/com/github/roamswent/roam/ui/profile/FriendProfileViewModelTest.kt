@@ -152,6 +152,71 @@ class FriendProfileViewModelTest {
   }
 
   @Test
+  fun wishlistReadCancellationStopsLoadingAndCanBeRetried() = runTest {
+    val entries =
+        listOf(
+            FriendShowcaseEntry("first", "First", "", wishlistKey = "first"),
+            FriendShowcaseEntry("second", "Second", "", wishlistKey = "second"),
+        )
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted("first") } throws CancellationException("cancelled")
+    coEvery { wishlist.isWishlisted("second") } returns false
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
+            wishlist,
+        )
+
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertEquals(null, viewModel.uiState.value.profile)
+    assertEquals(null, viewModel.uiState.value.error)
+    assertEquals(null, viewModel.uiState.value.wishlistError)
+    coVerify(exactly = 0) { wishlist.isWishlisted("second") }
+
+    coEvery { wishlist.isWishlisted("first") } returns true
+    viewModel.load()
+    advanceUntilIdle()
+    assertEquals(
+        listOf(true, false),
+        viewModel.uiState.value.profile!!.showcase.map { it.isWishlisted },
+    )
+  }
+
+  @Test
+  fun wishlistReadErrorsKeepFirstFailureAndStillLoadProfile() = runTest {
+    val entries =
+        listOf(
+            FriendShowcaseEntry("first", "First", "", wishlistKey = "first"),
+            FriendShowcaseEntry("second", "Second", "", wishlistKey = "second"),
+            FriendShowcaseEntry("third", "Third", "", wishlistKey = "third"),
+        )
+    val firstError = IllegalStateException("first failure")
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted("first") } throws firstError
+    coEvery { wishlist.isWishlisted("second") } throws IllegalStateException("second failure")
+    coEvery { wishlist.isWishlisted("third") } returns true
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
+            wishlist,
+        )
+
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    val profile = checkNotNull(state.profile)
+    assertTrue(!state.isLoading)
+    assertEquals(null, state.error)
+    assertEquals(firstError, state.wishlistError)
+    assertEquals(entries.take(2), profile.showcase.take(2))
+    assertTrue(profile.showcase.last().isWishlisted)
+  }
+
+  @Test
   fun toggleWishlistAddsAndUpdatesState() = runTest {
     val entry =
         FriendShowcaseEntry(
