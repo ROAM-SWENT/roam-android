@@ -55,7 +55,6 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.location.MonumentLocality
 import com.github.roamswent.roam.model.location.resolveMonumentLocality
 import com.github.roamswent.roam.model.profile.PublicProfile
-import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.theme.OnBrand
 import com.github.roamswent.roam.ui.theme.accentIcon
@@ -93,12 +92,14 @@ internal fun ExploreFriendPreview(
       produceState<MonumentLocality?>(null, monument.coordinates, context) {
         value = resolveMonumentLocality(context, monument.coordinates)
       }
-  val monumentKey =
-      remember(monument.coordinates) { WishlistMonumentKey.fromCoordinates(monument.coordinates) }
+  val monumentKey = remember(first) { first.wishlistKey() }
+  val alternateKeys = remember(group) { group.wishlistKeys() - monumentKey }
   var wishlistCheckAttempt by remember(monumentKey) { mutableStateOf(0) }
   val wishlistStatus by
       key(monumentKey, wishlistCheckAttempt) {
-        produceState(ExploreWishlistStatus.LOADING) { value = viewModel.checkWishlist(monumentKey) }
+        produceState(ExploreWishlistStatus.LOADING) {
+          value = viewModel.checkWishlist(monumentKey, alternateKeys)
+        }
       }
   val write by viewModel.wishlistWrite.collectAsStateWithLifecycle()
   val selectedWriteStatus = write?.takeIf { it.key == monumentKey }?.status
@@ -116,7 +117,7 @@ internal fun ExploreFriendPreview(
       )
   val wishlistingFriends by
       produceState(emptyList<PublicProfile>(), monumentKey, hasExpanded) {
-        if (hasExpanded) value = viewModel.friendsWhoWishlisted(monumentKey)
+        if (hasExpanded) value = viewModel.friendsWhoWishlisted(monumentKey, alternateKeys)
       }
   val wishlistFailed = selectedWriteStatus == ExploreWishlistWrite.Status.FAILED && !saved
   val friendCount = group.ownerUids.size

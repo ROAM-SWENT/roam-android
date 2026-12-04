@@ -22,8 +22,8 @@ import kotlin.math.roundToInt
  *
  * Shared guides use [forSharedGuide], which yields either the `ref_<owner>~<guide>` key or, when
  * the guide ID is not a valid key segment, a `guide_<sha256>` key. These keys identify one guide,
- * not one monument, so they do not match the coordinate keys that Explore saves and looks up with
- * [fromCoordinates]: until Explore migrates, the same monument can exist under both formats.
+ * not one monument, so they do not match coordinate keys: Explore therefore recognises the QID, the
+ * per-guide and the coordinate key of a monument, and writes the QID key when it has one.
  */
 object WishlistMonumentKey {
   /**

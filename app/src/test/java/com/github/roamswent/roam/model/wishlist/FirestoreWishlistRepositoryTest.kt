@@ -561,6 +561,40 @@ class FirestoreWishlistRepositoryTest {
   }
 
   @Test
+  fun getUsersWhoWishlisted_matchesUsersSavedUnderAnyAlternateKey() = runTest {
+    val legacyKey = "48858_2294"
+    val newDoc = stubWishlistDoc("u-new", VALID_KEY)
+    every { newDoc.get() } returns Tasks.forResult(existenceSnapshot(true))
+    val oldMissing = stubWishlistDoc("u-old", VALID_KEY)
+    every { oldMissing.get() } returns Tasks.forResult(existenceSnapshot(false))
+    val oldDoc = stubWishlistDoc("u-old", legacyKey)
+    every { oldDoc.get() } returns Tasks.forResult(existenceSnapshot(true))
+    val noneMissing = stubWishlistDoc("u-none", VALID_KEY)
+    every { noneMissing.get() } returns Tasks.forResult(existenceSnapshot(false))
+    val noneLegacy = stubWishlistDoc("u-none", legacyKey)
+    every { noneLegacy.get() } returns Tasks.forResult(existenceSnapshot(false))
+    val newProfile = PublicProfile("u-new", "New")
+    val oldProfile = PublicProfile("u-old", "Old")
+    coEvery { publicProfileRepository.getProfile("u-new") } returns newProfile
+    coEvery { publicProfileRepository.getProfile("u-old") } returns oldProfile
+
+    val result =
+        repository.getUsersWhoWishlisted(
+            VALID_KEY,
+            setOf("u-new", "u-old", "u-none"),
+            setOf(legacyKey),
+        )
+
+    assertEquals(listOf(newProfile, oldProfile), result)
+    assertTrue(
+        captureFailure {
+          repository.getUsersWhoWishlisted(VALID_KEY, setOf("u-new"), setOf("bad/key"))
+        }
+            is WishlistRepositoryException.InvalidMonumentKey
+    )
+  }
+
+  @Test
   fun getFriendsWhoWishlisted_excludesSelfHandlesEmptyAndMapsFriendRepositoryErrors() = runTest {
     coEvery { friendRepository.getFriends() } returns emptyList()
     assertEquals(emptyList<PublicProfile>(), repository.getFriendsWhoWishlisted(VALID_KEY))

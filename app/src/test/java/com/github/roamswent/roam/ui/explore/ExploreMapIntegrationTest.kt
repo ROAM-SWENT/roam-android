@@ -124,6 +124,7 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -1104,7 +1105,7 @@ class ExploreMapIntegrationTest {
     val shared = monument.copy(guideId = "alice-guide", name = "Shared tower")
     val alice = PublicProfile("alice", "Alice")
     val shares = MutableStateFlow(listOf(ExploreFriendMonuments(alice.uid, alice, listOf(shared))))
-    val key = WishlistMonumentKey.fromCoordinates(shared.coordinates)
+    val key = ExploreSharedPin("alice", shared).wishlistKey()
     val previousKey = WishlistMonumentKey.fromCoordinates(Coordinates(46.0, 7.0))
     val write =
         MutableStateFlow<ExploreWishlistWrite?>(
@@ -1162,10 +1163,10 @@ class ExploreMapIntegrationTest {
     val shared = monument.copy(guideId = "shared", name = "Shared tower")
     val shares = MutableStateFlow(listOf(ExploreFriendMonuments("alice", null, listOf(shared))))
     val viewModel = mock<ExploreViewModel>()
-    val key = WishlistMonumentKey.fromCoordinates(shared.coordinates)
+    val key = ExploreSharedPin("alice", shared).wishlistKey()
     showExplore(monument, friendPins = shares, viewModel = viewModel)
     runBlocking {
-      whenever(viewModel.checkWishlist(key))
+      whenever(viewModel.checkWishlist(eq(key), any()))
           .thenReturn(
               ExploreWishlistStatus.CHECK_FAILED,
               ExploreWishlistStatus.CHECK_FAILED,
@@ -1179,7 +1180,9 @@ class ExploreMapIntegrationTest {
     lookupError.assertIsDisplayed()
     composeTestRule.onNodeWithContentDescription("Add to wishlist").assertIsNotEnabled()
     retry.performClick()
-    composeTestRule.runOnIdle { runBlocking { verify(viewModel, times(2)).checkWishlist(key) } }
+    composeTestRule.runOnIdle {
+      runBlocking { verify(viewModel, times(2)).checkWishlist(eq(key), any()) }
+    }
 
     expandFriendPreview(shared.name)
     lookupError.performScrollTo().assertIsDisplayed()
@@ -1190,7 +1193,9 @@ class ExploreMapIntegrationTest {
     lookupError.assertDoesNotExist()
     retry.assertDoesNotExist()
     add.performScrollTo().assertIsEnabled()
-    composeTestRule.runOnIdle { runBlocking { verify(viewModel, times(3)).checkWishlist(key) } }
+    composeTestRule.runOnIdle {
+      runBlocking { verify(viewModel, times(3)).checkWishlist(eq(key), any()) }
+    }
     verify(viewModel, never()).addToWishlist(any())
   }
 
@@ -1639,8 +1644,8 @@ class ExploreMapIntegrationTest {
     whenever(viewModel.nearbyRefreshing).thenReturn(refreshing)
     whenever(viewModel.wishlistWrite).thenReturn(wishlistWrite)
     runBlocking {
-      whenever(viewModel.checkWishlist(any())).thenReturn(wishlistStatus)
-      whenever(viewModel.friendsWhoWishlisted(any())).thenReturn(wishlistingFriends)
+      whenever(viewModel.checkWishlist(any(), any())).thenReturn(wishlistStatus)
+      whenever(viewModel.friendsWhoWishlisted(any(), any())).thenReturn(wishlistingFriends)
     }
     whenever(viewModel.uiState).thenReturn(locationState)
     whenever(viewModel.monuments).thenReturn(MutableStateFlow(listOf(monument)))
