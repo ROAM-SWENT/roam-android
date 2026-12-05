@@ -1,12 +1,12 @@
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.authentication
 
 import androidx.credentials.Credential
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
 
 enum class PasswordChangeFailureReason {
@@ -52,16 +52,16 @@ interface AuthRepository {
   /**
    * Signs in the user using a Google account through the Credential Manager API.
    *
-   * @return A [Result] containing a [FirebaseUser] on success, or an exception on failure.
+   * @return A [Result] containing an [AuthenticatedUser] on success, or an exception on failure.
    */
-  suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser>
+  suspend fun signInWithGoogle(credential: Credential): Result<AuthenticatedUser>
 
-  /** Creates a Firebase user with an email and password. */
-  suspend fun signUpWithEmail(email: String, password: String): Result<FirebaseUser> =
+  /** Creates a user with an email and password. */
+  suspend fun signUpWithEmail(email: String, password: String): Result<AuthenticatedUser> =
       Result.failure(UnsupportedOperationException("Email/password sign-up is not supported"))
 
-  /** Signs in a Firebase user with an email and password. */
-  suspend fun signInWithEmail(email: String, password: String): Result<FirebaseUser> =
+  /** Signs in a user with an email and password. */
+  suspend fun signInWithEmail(email: String, password: String): Result<AuthenticatedUser> =
       Result.failure(UnsupportedOperationException("Email/password sign-in is not supported"))
 
   /** Sends a verification email to the currently signed-in user. */
@@ -102,21 +102,21 @@ interface AuthRepository {
   suspend fun signUpWithEmailAndPassword(
       email: String,
       password: String,
-  ): Result<FirebaseUser> = signUpWithEmail(email, password)
+  ): Result<AuthenticatedUser> = signUpWithEmail(email, password)
 
   suspend fun signInWithEmailAndPassword(
       email: String,
       password: String,
-  ): Result<FirebaseUser> = signInWithEmail(email, password)
+  ): Result<AuthenticatedUser> = signInWithEmail(email, password)
 
   /** Returns the currently signed-in user, or null when signed out. */
-  fun currentUser(): FirebaseUser?
+  fun currentUser(): AuthenticatedUser?
 
   /** Returns whether the current user has an email/password provider linked. */
   fun hasPasswordProvider(): Boolean = false
 
   /** Emits the currently signed-in user (or null when signed out) on every auth state change. */
-  fun currentUserFlow(): Flow<FirebaseUser?>
+  fun currentUserFlow(): Flow<AuthenticatedUser?>
 
   /**
    * Signs out the currently authenticated user and clears the credential state.
