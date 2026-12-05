@@ -279,13 +279,25 @@ private fun WeekdayLabels(slot: Dp, locale: Locale) {
   }
 }
 
-/** Labels a week with its month when the month starts in it, or for the first week. */
+/**
+ * Date whose month labels [week], or `null` for no label: the first of a month when the month
+ * starts in [week], else the start of the graph's first week when that still falls in the month's
+ * first seven days, so the oldest month is named without repeating a label the next week shows.
+ */
+internal fun monthLabelDate(week: ActivityWeek, isFirstWeek: Boolean): LocalDate? {
+  val firstOfMonth = week.days.firstOrNull { it.date.dayOfMonth == 1 }?.date
+  return firstOfMonth ?: week.startDate.takeIf { isFirstWeek && it.dayOfMonth <= 7 }
+}
+
+/** Labels a week with its month as decided by [monthLabelDate]. */
 @Composable
 private fun MonthLabel(week: ActivityWeek, isFirstWeek: Boolean, locale: Locale) {
-  val firstOfMonth = week.days.firstOrNull { it.date.dayOfMonth == 1 }?.date
-  val labelledDate = firstOfMonth ?: week.startDate.takeIf { isFirstWeek && it.dayOfMonth <= 7 }
   GraphLabel(
-      text = labelledDate?.month?.getDisplayName(TextStyle.SHORT, locale).orEmpty(),
+      text =
+          monthLabelDate(week, isFirstWeek)
+              ?.month
+              ?.getDisplayName(TextStyle.SHORT, locale)
+              .orEmpty(),
       // Month names are wider than a column; they overflow into the following empty labels.
       modifier =
           Modifier.wrapContentWidth(Alignment.Start, unbounded = true).clearAndSetSemantics {},
