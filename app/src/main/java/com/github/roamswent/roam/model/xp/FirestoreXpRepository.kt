@@ -45,7 +45,7 @@ class FirestoreXpRepository(
         } else {
           observeXpForUid(uid)
         }
-      }
+      }.distinctUntilChanged()
 
   private fun observeCurrentUid(): Flow<String?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
