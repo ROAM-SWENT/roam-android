@@ -731,6 +731,9 @@ internal fun RoamApp(
               isOnline = isOnline,
               onManagePermissionsClick = { permissionController.openAppSettings() },
               onEditShowcaseClick = { navController.navigate(Routes.EditShowcase) },
+              onMonumentClick = { guideId ->
+                navController.navigate(Routes.monumentDetail(guideId))
+              },
               onSignedOut = {
                 NotificationCleanup.cancelAccountNotifications(context)
                 authViewModel.clearSignedInUser()
