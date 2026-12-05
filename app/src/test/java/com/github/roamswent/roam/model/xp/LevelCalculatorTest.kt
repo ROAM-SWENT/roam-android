@@ -81,4 +81,33 @@ class LevelCalculatorTest {
 
     assertNotNull(exception)
   }
+
+  @Test
+  fun getLevel_rejectsInvalidXp() {
+    for (xp in listOf(-1L, Long.MAX_VALUE)) {
+      val exception =
+          try {
+            LevelCalculator.getLevel(xp)
+            null
+          } catch (e: IllegalArgumentException) {
+            e
+          }
+
+      assertNotNull(exception)
+    }
+  }
+
+  @Test
+  fun handlesMaximumLevel() {
+    val maxLevel = 13_421_773
+    val maxXp = 9_007_198_852_087_800L
+
+    assertEquals(maxXp, LevelCalculator.getRequiredXp(maxLevel))
+    assertEquals(maxLevel - 1, LevelCalculator.getLevel(maxXp - 1))
+    assertEquals(maxLevel, LevelCalculator.getLevel(maxXp))
+    assertEquals(1L, LevelCalculator.getXpForNextLevel(maxXp - 1))
+    assertEquals(0L, LevelCalculator.getXpForNextLevel(maxXp))
+    assertEquals(0L, LevelCalculator.getXpInCurrentLevel(maxXp))
+    assertEquals(1f, LevelCalculator.getProgress(maxXp), 0.0001f)
+  }
 }
