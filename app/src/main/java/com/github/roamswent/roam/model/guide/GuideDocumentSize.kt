@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.model.guide
 
 /** Conservative size check for the Firestore 1 MiB document limit. */
@@ -82,6 +83,13 @@ internal object GuideDocumentSize {
     guide.wikidataId?.let {
       fieldsSize += fieldSize(GuideFirestoreMapper.WIKIDATA_ID_FIELD, it.firestoreStringSize())
     }
+
+    guide.language
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let {
+          fieldsSize += fieldSize(GuideFirestoreMapper.LANGUAGE_FIELD, it.firestoreStringSize())
+        }
 
     fieldsSize += fieldSize(GuideFirestoreMapper.FAVORITE_FIELD, BOOLEAN_SIZE_BYTES)
     fieldsSize +=
