@@ -2,7 +2,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.model.ai
 
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -18,12 +20,19 @@ import kotlinx.coroutines.withContext
  * location is omitted from the prompt if it is still unavailable. A request that disables
  * [DiscoveryRequest.useDeviceLocation], such as a gallery photo, never asks [LocationProvider]: its
  * location is the one it carries, or none.
+ *
+ * A QID from the AI is kept only when [wikidataIdVerifier] confirms it against the observed
+ * location. The AI's own monument position is never used for this, since a wrong QID could come
+ * with matching wrong coordinates. Without an observed location, or when the check fails or is
+ * inconclusive, the guide is returned without a QID; this check never fails the guide. The default
+ * verifier confirms nothing.
  */
 class GuideRepositoryImpl(
     private val imagePreparer: ImagePreparer,
     private val imageScreen: ImageScreen,
     private val geminiClient: GeminiClient,
     private val locationProvider: LocationProvider,
+    private val wikidataIdVerifier: WikidataIdVerifier = WikidataIdVerifier { _, _ -> null },
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) : MonumentGuideRepository {
 
@@ -59,7 +68,24 @@ class GuideRepositoryImpl(
         interestCount = interests.size,
         location = location,
         photo = photo,
+        // Only the observed location is independent of the AI, so it is the only one checked.
+        wikidataId = guide.wikidataId?.let { verifiedWikidataId(it, location) },
     )
+  }
+
+  /**
+   * Returns [wikidataId] when [wikidataIdVerifier] confirms it near [position], or null. Only
+   * cancellation is thrown, so a failed check never fails the guide.
+   */
+  private suspend fun verifiedWikidataId(wikidataId: String, position: Coordinates?): String? {
+    if (position == null) return null
+    return try {
+      wikidataIdVerifier.verify(wikidataId, position)?.takeIf { it == wikidataId }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
   }
 
   /**
