@@ -62,6 +62,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.model.ai.ImagePayload
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
@@ -104,10 +105,7 @@ import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
 import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.UserInfo
 import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.coEvery
 import io.mockk.every
@@ -194,7 +192,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
     )
@@ -212,7 +210,7 @@ class MainActivityNavigationTest {
   @Test
   fun onboardingGetStartedRequestsLocationPermission() {
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
     )
     registerUsername()
@@ -232,7 +230,7 @@ class MainActivityNavigationTest {
     renderApp(authState)
     waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.onboarding_screen).assertDoesNotExist()
@@ -244,7 +242,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         notificationNavigationOnLaunch =
             NotificationNavigationRequest(
@@ -343,7 +341,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         notificationNavigationOnLaunch =
             NotificationNavigationRequest(
@@ -381,7 +379,7 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
     assertNotEquals(Routes.Friends, navController[0]?.currentDestination?.route)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
       navController[0]?.currentDestination?.route == Routes.Friends
@@ -396,7 +394,7 @@ class MainActivityNavigationTest {
     val notificationEvents =
         MutableSharedFlow<NotificationNavigationRequest>(extraBufferCapacity = 1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         notificationNavigationEvents = notificationEvents,
     )
@@ -445,7 +443,7 @@ class MainActivityNavigationTest {
             culture = "Culture",
         )
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         notificationNavigationEvents = notificationEvents,
         monumentSharingRepository = FakeMonumentSharingRepository(mapOf("alice" to listOf(guide))),
@@ -486,7 +484,7 @@ class MainActivityNavigationTest {
             culture = "Culture",
         )
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         notificationNavigationOnLaunch =
             NotificationNavigationRequest(
@@ -513,7 +511,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         monumentSharingRepository = FakeMonumentSharingRepository(),
     )
@@ -543,7 +541,7 @@ class MainActivityNavigationTest {
     val installationRepository = FakeNotificationInstallationRepository()
 
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         notificationInstallationRepositoryOverride = installationRepository,
     )
 
@@ -561,7 +559,7 @@ class MainActivityNavigationTest {
     val installationRepository = FakeNotificationInstallationRepository()
 
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         notificationInstallationRepositoryOverride = installationRepository,
     )
 
@@ -581,7 +579,7 @@ class MainActivityNavigationTest {
         FakeNotificationInstallationRepository(synchronizeFailure = IllegalStateException())
 
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         notificationInstallationRepositoryOverride = installationRepository,
     )
 
@@ -597,7 +595,7 @@ class MainActivityNavigationTest {
         FakeNotificationInstallationRepository(removeFailure = IllegalStateException())
 
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         notificationInstallationRepositoryOverride = installationRepository,
     )
 
@@ -613,7 +611,7 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
     waitForGone(C.Tag.home_screen_container)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     val request = waitForLocationPermissionRequest()
     assertEquals(locationPermissions.toSet(), request.requestedPermissions.toSet())
@@ -629,7 +627,7 @@ class MainActivityNavigationTest {
   fun authenticatedUserWithoutPublicProfileMustRegisterBeforeLocationPermission() {
     val repository = TestPublicProfileRepository(initialProfile = null)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
 
@@ -642,14 +640,14 @@ class MainActivityNavigationTest {
     val authState = MutableStateFlow(AuthUIState())
     renderApp(authState, publicProfileRepositoryOverride = repository)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     registerProfileAndContinue(repository)
   }
 
   @Test
   fun backFromUsernameRegistrationSignsOutAndReturnsToSignIn() {
-    val authState = MutableStateFlow(AuthUIState(user = mock()))
+    val authState = MutableStateFlow(AuthUIState(user = testUser()))
     renderApp(
         authState,
         publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
@@ -666,7 +664,7 @@ class MainActivityNavigationTest {
   @Test
   fun backFromUsernameRegistrationSignOutFailureShowsErrorAndStaysOnRegistration() {
     val failure = IllegalStateException("Unable to sign out")
-    val authState = MutableStateFlow(AuthUIState(user = mock()))
+    val authState = MutableStateFlow(AuthUIState(user = testUser()))
     renderApp(
         authState,
         publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
@@ -691,7 +689,7 @@ class MainActivityNavigationTest {
   fun profileCheckFailureShowsLocalizedFallbackToast() {
     val repository = TestPublicProfileRepository(profileCheckFailure = Exception())
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
     val expectedMessage = composeTestRule.activity.getString(R.string.register_profile_check_error)
@@ -709,7 +707,7 @@ class MainActivityNavigationTest {
             profileCheckFailure = IllegalStateException(failureMessage),
         )
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
 
@@ -726,7 +724,7 @@ class MainActivityNavigationTest {
             registrationFailure = Exception(""),
         )
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
     waitAndAssertDisplayed(C.Tag.register_profile_screen_container)
@@ -777,6 +775,7 @@ class MainActivityNavigationTest {
                 RoamAppTestOverrides(
                     onSignInClick = { _ -> signInClickCount++ },
                     publicProfileRepository = TestPublicProfileRepository(),
+                    authRepository = fakeAuthRepository(authState),
                 ),
         )
       }
@@ -787,7 +786,7 @@ class MainActivityNavigationTest {
     assertEquals(1, signInClickCount)
     composeTestRule.waitForIdle()
     waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
   }
@@ -798,7 +797,7 @@ class MainActivityNavigationTest {
     val authState = MutableStateFlow(AuthUIState())
     renderApp(authState)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
@@ -810,7 +809,7 @@ class MainActivityNavigationTest {
     val authState = MutableStateFlow(AuthUIState())
     renderApp(authState)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     val request = waitForLocationPermissionRequest()
     dispatchLocationPermissionResult(request, granted = false)
@@ -837,7 +836,7 @@ class MainActivityNavigationTest {
     val authState = MutableStateFlow(AuthUIState())
     renderApp(authState)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     val request = waitForNotificationPermissionRequest()
     assertEquals(
@@ -1592,7 +1591,7 @@ class MainActivityNavigationTest {
         context,
         FriendRequestNotificationData("sign-out-request", "alice", "Alice", "user"),
     )
-    val authState = MutableStateFlow(AuthUIState(user = mock()))
+    val authState = MutableStateFlow(AuthUIState(user = testUser()))
     val settingsViewModel = mock<SettingsViewModel>()
     whenever(settingsViewModel.uiState)
         .thenReturn(MutableStateFlow(SettingsUIState(signedOut = true)))
@@ -1633,14 +1632,14 @@ class MainActivityNavigationTest {
   @Test
   fun signedOutUserCannotRestorePreviousNavigationState() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
-    val authState = MutableStateFlow(AuthUIState(user = mock()))
+    val authState = MutableStateFlow(AuthUIState(user = testUser()))
     val settingsState = MutableStateFlow(SettingsUIState())
     val settingsViewModel = mock<SettingsViewModel>()
     whenever(settingsViewModel.uiState).thenReturn(settingsState)
     lateinit var navController: NavHostController
     renderApp(
         authState,
-        onSignInClickOverride = { _ -> authState.value = AuthUIState(user = mock()) },
+        onSignInClickOverride = { _ -> authState.value = AuthUIState(user = testUser()) },
         onNavControllerReady = { navController = it },
         settingsViewModel = settingsViewModel,
     )
@@ -1711,14 +1710,14 @@ class MainActivityNavigationTest {
   @Test
   fun loginCanBeStartedAgainFromSignedOutState() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
-    val authState = MutableStateFlow(AuthUIState(user = mock()))
+    val authState = MutableStateFlow(AuthUIState(user = testUser()))
     var signInClickCount = 0
     lateinit var navController: NavHostController
     renderApp(
         authState,
         onSignInClickOverride = { _ ->
           signInClickCount++
-          authState.value = AuthUIState(user = mock())
+          authState.value = AuthUIState(user = testUser())
         },
         onNavControllerReady = { navController = it },
     )
@@ -1743,7 +1742,7 @@ class MainActivityNavigationTest {
     val authState = MutableStateFlow(AuthUIState())
     renderApp(authState)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
@@ -1878,8 +1877,8 @@ class MainActivityNavigationTest {
   fun scanReviewWithUriDisplaysReviewScreen() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val authViewModel = mock<SignInViewModel>()
-    val user = mock<FirebaseUser>()
-    whenever(authViewModel.uiState).thenReturn(MutableStateFlow(AuthUIState(user = user)))
+    val authState = MutableStateFlow(AuthUIState(user = testUser()))
+    whenever(authViewModel.uiState).thenReturn(authState)
 
     lateinit var navController: NavHostController
 
@@ -1892,7 +1891,10 @@ class MainActivityNavigationTest {
             authViewModel,
             controller,
             testOverrides =
-                RoamAppTestOverrides(publicProfileRepository = TestPublicProfileRepository()),
+                RoamAppTestOverrides(
+                    publicProfileRepository = TestPublicProfileRepository(),
+                    authRepository = fakeAuthRepository(authState),
+                ),
         )
       }
     }
@@ -2038,7 +2040,7 @@ class MainActivityNavigationTest {
   fun usernameRegistrationTrimsWhitespaceBeforeSubmission() {
     val repository = TestPublicProfileRepository(initialProfile = null)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
 
@@ -2200,8 +2202,7 @@ class MainActivityNavigationTest {
                 )
         )
 
-    val user = mock<FirebaseUser>()
-    whenever(user.uid).thenReturn("test-user")
+    val user = testUser(uid = "test-user")
 
     val authRepository = mock<AuthRepository>()
     whenever(authRepository.currentUser()).thenReturn(user)
@@ -2316,7 +2317,7 @@ class MainActivityNavigationTest {
     val authState = MutableStateFlow(AuthUIState())
     renderApp(authState)
 
-    authState.value = AuthUIState(user = mock())
+    authState.value = AuthUIState(user = testUser())
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
@@ -2332,7 +2333,7 @@ class MainActivityNavigationTest {
   ) {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = onNavControllerReady,
         savedGuideRepository = savedGuideRepository,
         isOnlineOverride = isOnlineOverride,
@@ -2358,7 +2359,7 @@ class MainActivityNavigationTest {
         )
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         monumentSharingRepository =
             FakeMonumentSharingRepository(mapOf("friend-uid" to listOf(shared))),
@@ -2403,7 +2404,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         publicProfileRepositoryOverride =
             TestPublicProfileRepository(
@@ -2505,7 +2506,7 @@ class MainActivityNavigationTest {
       } returns friendProfile
       coEvery { anyConstructed<FirestoreWishlistRepository>().isWishlisted(any()) } returns true
       renderApp(
-          MutableStateFlow(AuthUIState(user = mock())),
+          MutableStateFlow(AuthUIState(user = testUser())),
           publicProfileRepositoryOverride =
               TestPublicProfileRepository(
                   profiles = mapOf("friend-uid" to PublicProfile("friend-uid", "Alice"))
@@ -2557,7 +2558,7 @@ class MainActivityNavigationTest {
     wishlist.guides[key] = shared
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         monumentSharingRepository =
             FakeMonumentSharingRepository(mapOf("friend-uid" to listOf(shared))),
@@ -2593,7 +2594,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         publicProfileRepositoryOverride =
             TestPublicProfileRepository(
@@ -2641,7 +2642,7 @@ class MainActivityNavigationTest {
         )
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
         publicProfileRepositoryOverride =
             TestPublicProfileRepository(
@@ -2675,7 +2676,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride =
             TestPublicProfileRepository(
                 profiles = mapOf("friend-uid" to PublicProfile("friend-uid", ""))
@@ -2872,6 +2873,7 @@ class MainActivityNavigationTest {
                       friendRepository = friends,
                       friendProfileRepository = friendProfileRepository,
                       wishlistRepository = wishlistRepository,
+                      authRepository = fakeAuthRepository(authState),
                   ),
               notificationNavigationOnLaunch = notificationNavigationOnLaunch,
               notificationNavigationEvents = notificationNavigationEvents,
@@ -2906,13 +2908,12 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.sign_up_screen_container)
 
-    val provider = mock<UserInfo>()
-    whenever(provider.providerId).thenReturn("password")
-
-    val user = mock<FirebaseUser>()
-    whenever(user.isEmailVerified).thenReturn(false)
-    whenever(user.providerData).thenReturn(listOf(provider))
-    whenever(user.email).thenReturn("roam@example.com")
+    val user =
+        testUser(
+            email = "roam@example.com",
+            isEmailVerified = false,
+            hasEmailPasswordProvider = true,
+        )
 
     composeTestRule.runOnIdle { authState.value = AuthUIState(user = user) }
 
@@ -2926,15 +2927,40 @@ class MainActivityNavigationTest {
     }
   }
 
-  private fun mockEmailUser(): FirebaseUser {
-    val provider = mock<UserInfo>()
-    whenever(provider.providerId).thenReturn(EmailAuthProvider.PROVIDER_ID)
-    return mock<FirebaseUser>().also { user ->
-      whenever(user.uid).thenReturn("test-user")
-      whenever(user.isEmailVerified).thenReturn(false)
-      whenever(user.providerData).thenReturn(listOf(provider))
-    }
-  }
+  private fun testUser(
+      uid: String = "test-user",
+      displayName: String? = "Test User",
+      email: String? = "test@example.com",
+      isEmailVerified: Boolean = true,
+      hasEmailPasswordProvider: Boolean = false,
+  ): AuthenticatedUser =
+      AuthenticatedUser(
+          uid = uid,
+          displayName = displayName,
+          email = email,
+          isEmailVerified = isEmailVerified,
+          hasEmailPasswordProvider = hasEmailPasswordProvider,
+      )
+
+  private fun mockEmailUser(): AuthenticatedUser =
+      testUser(
+          uid = "test-user",
+          isEmailVerified = false,
+          hasEmailPasswordProvider = true,
+      )
+
+  private fun fakeAuthRepository(authState: MutableStateFlow<AuthUIState>): AuthRepository =
+      object : AuthRepository {
+        override suspend fun signInWithGoogle(
+            credential: androidx.credentials.Credential
+        ): Result<AuthenticatedUser> = Result.failure(UnsupportedOperationException())
+
+        override fun currentUser(): AuthenticatedUser? = authState.value.user
+
+        override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
+
+        override fun signOut(): Result<Unit> = Result.success(Unit)
+      }
 
   private class RecordingActivityResultRegistry : ActivityResultRegistry() {
     private var launchedRequestCode: Int? = null

@@ -40,6 +40,7 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.ai.GeminiClient
 import com.github.roamswent.roam.model.ai.GuideRepositoryImpl
 import com.github.roamswent.roam.model.ai.ImagePayload
@@ -49,6 +50,7 @@ import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.ai.NetworkUnavailableException
 import com.github.roamswent.roam.model.ai.ScreenVerdict
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
@@ -57,6 +59,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
+import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
@@ -190,6 +193,8 @@ class UserJourneyEndToEndTest {
             authRepository = FakeAuthRepository(),
             profileRepository = FakeProfileRepository(),
             userInterestsRepository = interestsRepository,
+            notificationInstallationRepository = FakeNotificationInstallationRepository(),
+            pendingAchievementEvaluationStore = FakePendingAchievementEvaluationStore(),
         )
 
     composeTestRule.runOnUiThread {
@@ -987,16 +992,31 @@ private class FakeFirebaseSignIn {
 private class FakeAuthRepository : AuthRepository {
   override suspend fun signInWithGoogle(
       credential: androidx.credentials.Credential
-  ): Result<com.google.firebase.auth.FirebaseUser> =
+  ): Result<AuthenticatedUser> =
       Result.failure(AssertionError("The fake sign-in override should handle this interaction"))
 
-  override fun currentUser(): com.google.firebase.auth.FirebaseUser? = null
+  override fun currentUser(): AuthenticatedUser? = null
 
-  override fun currentUserFlow():
-      kotlinx.coroutines.flow.Flow<com.google.firebase.auth.FirebaseUser?> =
+  override fun currentUserFlow(): kotlinx.coroutines.flow.Flow<AuthenticatedUser?> =
       kotlinx.coroutines.flow.flowOf(null)
 
   override fun signOut(): Result<Unit> = Result.success(Unit)
+}
+
+private class FakeNotificationInstallationRepository : NotificationInstallationRepository {
+  override suspend fun synchronizeCurrentInstallation() = Unit
+
+  override suspend fun saveInstallationId(installationId: String) = Unit
+
+  override suspend fun removeCurrentInstallation() = Unit
+}
+
+private class FakePendingAchievementEvaluationStore : PendingAchievementEvaluationStore {
+  override fun isPending(): Boolean = false
+
+  override fun markPending() = Unit
+
+  override fun clearPending() = Unit
 }
 
 private class FakeProfileRepository : ProfileRepository {

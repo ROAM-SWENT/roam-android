@@ -1,6 +1,7 @@
 /*
  * Portions of this code were generated and/or refined with the help of ChatGPT.
  * Portions of this code were generated with the help of GitHub Copilot.
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -56,6 +57,7 @@ class AuthRepositoryFirebaseTest {
   private lateinit var repository: AuthRepositoryFirebase
   private lateinit var credential: CustomCredential
   private lateinit var user: FirebaseUser
+  private lateinit var expectedUser: AuthenticatedUser
   private lateinit var functions: FirebaseFunctions
   private lateinit var callable: HttpsCallableReference
 
@@ -70,6 +72,19 @@ class AuthRepositoryFirebaseTest {
     repository = AuthRepositoryFirebase(auth, helper, functions)
     credential = CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
     user = mock()
+    whenever(user.uid).thenReturn("user-uid")
+    whenever(user.displayName).thenReturn("Roam Traveler")
+    whenever(user.email).thenReturn("roam@example.com")
+    whenever(user.isEmailVerified).thenReturn(true)
+    whenever(user.providerData).thenReturn(emptyList())
+    expectedUser =
+        AuthenticatedUser(
+            uid = "user-uid",
+            displayName = "Roam Traveler",
+            email = "roam@example.com",
+            isEmailVerified = true,
+            hasEmailPasswordProvider = false,
+        )
   }
 
   /**
@@ -90,7 +105,7 @@ class AuthRepositoryFirebaseTest {
     val result = repository.signInWithGoogle(credential)
 
     assertTrue(result.isSuccess)
-    assertEquals(user, result.getOrNull())
+    assertEquals(expectedUser, result.getOrNull())
     verify(helper).extractIdTokenCredential(credential.data)
     verify(helper).toFirebaseCredential("token")
     verify(auth).signInWithCredential(firebaseCredential)
@@ -199,7 +214,7 @@ class AuthRepositoryFirebaseTest {
     val result = repository.signUpWithEmail("roam@example.com", "password")
 
     assertTrue(result.isSuccess)
-    assertEquals(user, result.getOrNull())
+    assertEquals(expectedUser, result.getOrNull())
   }
 
   @Test
@@ -239,7 +254,7 @@ class AuthRepositoryFirebaseTest {
     val result = repository.signInWithEmail("roam@example.com", "password")
 
     assertTrue(result.isSuccess)
-    assertEquals(user, result.getOrNull())
+    assertEquals(expectedUser, result.getOrNull())
   }
 
   @Test
@@ -342,7 +357,7 @@ class AuthRepositoryFirebaseTest {
     val result = repository.changePassword("current-password", "new-password")
 
     assertTrue(result.isSuccess)
-    assertEquals(user, repository.currentUser())
+    assertEquals(expectedUser, repository.currentUser())
     verify(user).reauthenticate(any())
     verify(user).updatePassword("new-password")
     verify(auth, never()).signInWithCredential(any())
@@ -520,7 +535,72 @@ class AuthRepositoryFirebaseTest {
   fun currentUserReturnsSignedInUser() {
     whenever(auth.currentUser).thenReturn(user)
 
-    assertEquals(user, repository.currentUser())
+    assertEquals(expectedUser, repository.currentUser())
+  }
+
+  @Test
+  fun currentUser_mapsNullableFieldsAndProviderTypes() {
+    val googleProvider = mock<UserInfo>()
+    whenever(googleProvider.providerId).thenReturn(GoogleAuthProvider.PROVIDER_ID)
+    val passwordProvider = mock<UserInfo>()
+    whenever(passwordProvider.providerId).thenReturn(EmailAuthProvider.PROVIDER_ID)
+
+    val emailPasswordUser = mock<FirebaseUser>()
+    whenever(emailPasswordUser.uid).thenReturn("uid-email")
+    whenever(emailPasswordUser.displayName).thenReturn("Ada Lovelace")
+    whenever(emailPasswordUser.email).thenReturn("ada@example.com")
+    whenever(emailPasswordUser.isEmailVerified).thenReturn(false)
+    whenever(emailPasswordUser.providerData).thenReturn(listOf(googleProvider, passwordProvider))
+    whenever(auth.currentUser).thenReturn(emailPasswordUser)
+
+    assertEquals(
+        AuthenticatedUser(
+            uid = "uid-email",
+            displayName = "Ada Lovelace",
+            email = "ada@example.com",
+            isEmailVerified = false,
+            hasEmailPasswordProvider = true,
+        ),
+        repository.currentUser(),
+    )
+
+    val googleOnlyUser = mock<FirebaseUser>()
+    whenever(googleOnlyUser.uid).thenReturn("uid-google")
+    whenever(googleOnlyUser.displayName).thenReturn(null)
+    whenever(googleOnlyUser.email).thenReturn(null)
+    whenever(googleOnlyUser.isEmailVerified).thenReturn(true)
+    whenever(googleOnlyUser.providerData).thenReturn(listOf(googleProvider))
+    whenever(auth.currentUser).thenReturn(googleOnlyUser)
+
+    assertEquals(
+        AuthenticatedUser(
+            uid = "uid-google",
+            displayName = null,
+            email = null,
+            isEmailVerified = true,
+            hasEmailPasswordProvider = false,
+        ),
+        repository.currentUser(),
+    )
+
+    val emptyProviderUser = mock<FirebaseUser>()
+    whenever(emptyProviderUser.uid).thenReturn("uid-empty")
+    whenever(emptyProviderUser.displayName).thenReturn(null)
+    whenever(emptyProviderUser.email).thenReturn("empty@example.com")
+    whenever(emptyProviderUser.isEmailVerified).thenReturn(false)
+    whenever(emptyProviderUser.providerData).thenReturn(emptyList())
+    whenever(auth.currentUser).thenReturn(emptyProviderUser)
+
+    assertEquals(
+        AuthenticatedUser(
+            uid = "uid-empty",
+            displayName = null,
+            email = "empty@example.com",
+            isEmailVerified = false,
+            hasEmailPasswordProvider = false,
+        ),
+        repository.currentUser(),
+    )
   }
 
   /** Verifies that null is returned when no user is currently signed in with Firebase. */
@@ -533,13 +613,13 @@ class AuthRepositoryFirebaseTest {
 
   /**
    * Verifies that the auth-state listener registered when collecting the flow emits the currently
-   * signed-in user as soon as it is fired.
+   * signed-in user as soon as it is fired and emits null when signed out.
    */
   @Test
   fun currentUserFlowEmitsOnListenerRegistration() = runTest {
     whenever(auth.currentUser).thenReturn(user)
     val listenerCaptor = argumentCaptor<FirebaseAuth.AuthStateListener>()
-    val emissions = mutableListOf<FirebaseUser?>()
+    val emissions = mutableListOf<AuthenticatedUser?>()
     val collector = launch { repository.currentUserFlow().collect { emissions.add(it) } }
 
     runCurrent()
@@ -548,7 +628,11 @@ class AuthRepositoryFirebaseTest {
     listenerCaptor.firstValue.onAuthStateChanged(auth)
     runCurrent()
 
-    assertEquals(listOf(user), emissions)
+    whenever(auth.currentUser).thenReturn(null)
+    listenerCaptor.firstValue.onAuthStateChanged(auth)
+    runCurrent()
+
+    assertEquals(listOf(expectedUser, null), emissions)
     collector.cancel()
     advanceUntilIdle()
   }

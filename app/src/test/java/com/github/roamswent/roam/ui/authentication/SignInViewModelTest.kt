@@ -1,6 +1,7 @@
 /*
  * Portions of this code were generated and/or refined with the help of ChatGPT.
  * Portions of this code were generated with the help of GitHub Copilot.
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.authentication
@@ -14,7 +15,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.authentication.AuthRepository
-import com.google.firebase.auth.FirebaseUser
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,7 +50,14 @@ class SignInViewModelTest {
   private lateinit var credentialManager: CredentialManager
   private lateinit var credential: Credential
   private lateinit var response: GetCredentialResponse
-  private lateinit var user: FirebaseUser
+  private val user =
+      AuthenticatedUser(
+          uid = "user-1",
+          displayName = "Roam Traveler",
+          email = "roam@example.com",
+          isEmailVerified = true,
+          hasEmailPasswordProvider = false,
+      )
 
   @Before
   fun setUp() {
@@ -60,7 +68,6 @@ class SignInViewModelTest {
     credentialManager = mock()
     credential = mock()
     response = GetCredentialResponse(credential)
-    user = mock()
     whenever(context.getString(R.string.default_web_client_id)).thenReturn("client-id")
   }
 
@@ -90,7 +97,7 @@ class SignInViewModelTest {
   @Test
   fun currentUserFlow_resolvesRestoredSession() =
       runTest(dispatcher) {
-        val authState = MutableStateFlow<FirebaseUser?>(null)
+        val authState = MutableStateFlow<AuthenticatedUser?>(null)
         whenever(repository.currentUserFlow()).thenReturn(authState)
         val viewModel = SignInViewModel(repository)
 
@@ -320,15 +327,16 @@ class SignInViewModelTest {
   @Test
   fun signIn_whileLoading_isIgnored() =
       runTest(dispatcher) {
-        val result = CompletableDeferred<Result<FirebaseUser>>()
+        val result = CompletableDeferred<Result<AuthenticatedUser>>()
         repository =
             object : AuthRepository {
-              override suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser> =
-                  result.await()
+              override suspend fun signInWithGoogle(
+                  credential: Credential
+              ): Result<AuthenticatedUser> = result.await()
 
-              override fun currentUser(): FirebaseUser? = null
+              override fun currentUser(): AuthenticatedUser? = null
 
-              override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+              override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
 
               override fun signOut(): Result<Unit> = Result.success(Unit)
             }
@@ -433,17 +441,18 @@ class SignInViewModelTest {
         var resetCalls = 0
         repository =
             object : AuthRepository {
-              override suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser> =
-                  Result.failure(UnsupportedOperationException())
+              override suspend fun signInWithGoogle(
+                  credential: Credential
+              ): Result<AuthenticatedUser> = Result.failure(UnsupportedOperationException())
 
               override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
                 resetCalls++
                 return pendingResult.await()
               }
 
-              override fun currentUser(): FirebaseUser? = null
+              override fun currentUser(): AuthenticatedUser? = null
 
-              override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+              override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
 
               override fun signOut(): Result<Unit> = Result.success(Unit)
             }
@@ -657,4 +666,24 @@ class SignInViewModelTest {
             state.errorMsg?.formatArg,
         )
       }
+
+  @Test
+  fun isUnverifiedEmailPasswordUser_evaluatesAllCases() {
+    assertFalse(isUnverifiedEmailPasswordUser(null))
+    assertFalse(
+        isUnverifiedEmailPasswordUser(
+            user.copy(isEmailVerified = true, hasEmailPasswordProvider = true)
+        )
+    )
+    assertFalse(
+        isUnverifiedEmailPasswordUser(
+            user.copy(isEmailVerified = false, hasEmailPasswordProvider = false)
+        )
+    )
+    assertTrue(
+        isUnverifiedEmailPasswordUser(
+            user.copy(isEmailVerified = false, hasEmailPasswordProvider = true)
+        )
+    )
+  }
 }

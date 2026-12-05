@@ -1,5 +1,6 @@
 /*
  * Portions of this code were generated with the help of GitHub Copilot.
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.profile
@@ -54,7 +55,10 @@ class ProfileRepositoryFirebaseTest {
     val result = repository.loadProfile()
 
     assertTrue(result.isSuccess)
-    assertEquals(UserProfile("Victor", "victor@epfl.ch", "Google"), result.getOrNull())
+    assertEquals(
+        UserProfile("Victor", "victor@epfl.ch", UserProfile.PROVIDER_GOOGLE),
+        result.getOrNull(),
+    )
   }
 
   /** Verifies that Firebase email/password users use the Email provider label. */
@@ -71,7 +75,10 @@ class ProfileRepositoryFirebaseTest {
     val result = repository.loadProfile()
 
     assertTrue(result.isSuccess)
-    assertEquals(UserProfile("Traveler", "traveler@example.com", "Email"), result.getOrNull())
+    assertEquals(
+        UserProfile("Traveler", "traveler@example.com", UserProfile.PROVIDER_EMAIL),
+        result.getOrNull(),
+    )
   }
 
   @Test
@@ -102,7 +109,20 @@ class ProfileRepositoryFirebaseTest {
     val result = repository.loadProfile()
 
     assertTrue(result.isSuccess)
-    assertEquals(UserProfile("", "", "Account"), result.getOrNull())
+    assertEquals(
+        UserProfile("", "", UserProfile.PROVIDER_ACCOUNT),
+        result.getOrNull(),
+    )
+  }
+
+  @Test
+  fun providerConstants_matchProfileRepositoryAliases() {
+    assertEquals("Google", UserProfile.PROVIDER_GOOGLE)
+    assertEquals("Email", UserProfile.PROVIDER_EMAIL)
+    assertEquals("Account", UserProfile.PROVIDER_ACCOUNT)
+    assertEquals(UserProfile.PROVIDER_GOOGLE, ProfileRepositoryFirebase.PROVIDER_GOOGLE)
+    assertEquals(UserProfile.PROVIDER_EMAIL, ProfileRepositoryFirebase.PROVIDER_EMAIL)
+    assertEquals(UserProfile.PROVIDER_ACCOUNT, ProfileRepositoryFirebase.PROVIDER_ACCOUNT)
   }
 
   /** Verifies that loading without an authenticated user returns a failure. */
