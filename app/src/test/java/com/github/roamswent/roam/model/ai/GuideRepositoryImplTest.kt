@@ -3,6 +3,9 @@
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.nearby.NearbyLandmarkException
+import com.github.roamswent.roam.model.nearby.SparqlTransport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,13 +104,170 @@ class GuideRepositoryImplTest {
   }
 
   @Test
-  fun returnedGuideKeepsTheWikidataIdFromGemini() = runBlocking {
-    val withQid = validGuide.dropLast(1) + ",\"wikidataId\":\"Q243\"}"
+  fun keepsAWikidataIdConfirmedNearTheObservedLocation() = runBlocking {
+    val verifier = FakeWikidataIdVerifier { qid, _ -> qid }
     val guide =
-        repository(FakeImageScreen(verdict()), FakeGeminiClient(reply(withQid)))
-            .guideFor(request(Coordinates(46.5191, 6.5668)))
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQid)),
+                verifier = verifier,
+            )
+            .guideFor(request(nearEiffel))
 
     assertEquals("Q243", guide.wikidataId)
+    assertEquals(listOf("Q243" to nearEiffel), verifier.calls)
+  }
+
+  @Test
+  fun dropsAWikidataIdTheVerifierDoesNotConfirm() = runBlocking {
+    val verifier = FakeWikidataIdVerifier { _, _ -> null }
+    val guide =
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQid)),
+                verifier = verifier,
+            )
+            .guideFor(request(nearEiffel))
+
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertNull(guide.wikidataId)
+  }
+
+  @Test
+  fun dropsAWikidataIdWhenTheVerifierAnswersAnotherOne() = runBlocking {
+    val verifier = FakeWikidataIdVerifier { _, _ -> "Q90" }
+    val guide =
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQid)),
+                verifier = verifier,
+            )
+            .guideFor(request(nearEiffel))
+
+    assertNull(guide.wikidataId)
+  }
+
+  @Test
+  fun checksTheWikidataIdAgainstTheMonumentPositionWithoutAnObservedLocation() = runBlocking {
+    val withQidAndPosition =
+        withQid.dropLast(1) + ",\"monumentLatitude\":48.8584,\"monumentLongitude\":2.2945}"
+    val verifier = FakeWikidataIdVerifier { qid, _ -> qid }
+    val guide =
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQidAndPosition)),
+                verifier = verifier,
+            )
+            .guideFor(request())
+
+    assertEquals("Q243", guide.wikidataId)
+    assertEquals(listOf("Q243" to Coordinates(48.8584, 2.2945)), verifier.calls)
+  }
+
+  @Test
+  fun dropsTheWikidataIdWithoutAnyPositionAndNeverAsksTheVerifier() = runBlocking {
+    val verifier = FakeWikidataIdVerifier { qid, _ -> qid }
+    val guide =
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQid)),
+                verifier = verifier,
+            )
+            .guideFor(request())
+
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertNull(guide.wikidataId)
+    assertTrue(verifier.calls.isEmpty())
+  }
+
+  @Test
+  fun neverAsksTheVerifierWhenGeminiGivesNoWikidataId() = runBlocking {
+    val verifier = FakeWikidataIdVerifier { qid, _ -> qid }
+    val gemini = FakeGeminiClient(reply(validGuide))
+    val guide =
+        repository(FakeImageScreen(verdict()), gemini, verifier = verifier)
+            .guideFor(request(nearEiffel))
+
+    assertNull(guide.wikidataId)
+    assertTrue(verifier.calls.isEmpty())
+    assertEquals(1, gemini.prompts.size)
+  }
+
+  @Test
+  fun aFailingVerifierDropsTheWikidataIdButKeepsTheGuide() = runBlocking {
+    val verifier = FakeWikidataIdVerifier { _, _ -> throw IllegalStateException("broken") }
+    val gemini = FakeGeminiClient(reply(withQid))
+    val guide =
+        repository(FakeImageScreen(verdict()), gemini, verifier = verifier)
+            .guideFor(request(nearEiffel))
+
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertNull(guide.wikidataId)
+    assertEquals(1, gemini.prompts.size)
+    assertTrue(pauses.isEmpty())
+  }
+
+  @Test
+  fun cancellationDuringVerificationIsPropagated() {
+    val verifier = FakeWikidataIdVerifier { _, _ -> throw CancellationException("scan cancelled") }
+    val repository =
+        repository(
+            FakeImageScreen(verdict()),
+            FakeGeminiClient(reply(withQid)),
+            verifier = verifier,
+        )
+
+    assertThrows(CancellationException::class.java) {
+      runBlocking { repository.guideFor(request(nearEiffel)) }
+    }
+  }
+
+  @Test
+  fun wikidataKeepsANearbyQidAndDropsAFarOne() = runBlocking {
+    val eiffel = SparqlTransport {
+      """{"results":{"bindings":[{"coordinates":{"value":"Point(2.294479 48.858296)"}}]}}"""
+    }
+    val wikidata = WikidataCoordinatesVerifier(eiffel)
+
+    val near =
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQid)),
+                verifier = wikidata,
+            )
+            .guideFor(request(nearEiffel))
+    val far =
+        repository(
+                FakeImageScreen(verdict()),
+                FakeGeminiClient(reply(withQid)),
+                verifier = wikidata,
+            )
+            .guideFor(request(Coordinates(46.5191, 6.5668)))
+
+    assertEquals("Q243", near.wikidataId)
+    assertNull(far.wikidataId)
+  }
+
+  @Test
+  fun wikidataWithoutCoordinatesOrUnavailableDropsTheQidButKeepsTheGuide() = runBlocking {
+    listOf(
+            SparqlTransport { """{"results":{"bindings":[]}}""" },
+            SparqlTransport { "<html>error</html>" },
+            SparqlTransport { throw NearbyLandmarkException.Network() },
+            SparqlTransport { throw NearbyLandmarkException.ServiceUnavailable("timed out") },
+        )
+        .forEach { transport ->
+          val guide =
+              repository(
+                      FakeImageScreen(verdict()),
+                      FakeGeminiClient(reply(withQid)),
+                      verifier = WikidataCoordinatesVerifier(transport),
+                  )
+                  .guideFor(request(nearEiffel))
+
+          assertEquals("Eiffel Tower", guide.monumentName)
+          assertNull(guide.wikidataId)
+        }
   }
 
   @Test
@@ -328,6 +488,22 @@ class GuideRepositoryImplTest {
 
   private val prefs = UserPreferences("fr")
 
+  private val withQid = validGuide.dropLast(1) + ",\"wikidataId\":\"Q243\"}"
+
+  /** About 340 m from the Eiffel Tower. */
+  private val nearEiffel = Coordinates(48.8612, 2.2930)
+
+  private class FakeWikidataIdVerifier(
+      private val answer: suspend (String, Coordinates) -> String?
+  ) : WikidataIdVerifier {
+    val calls = mutableListOf<Pair<String, Coordinates>>()
+
+    override suspend fun verify(wikidataId: String, position: Coordinates): String? {
+      calls += wikidataId to position
+      return answer(wikidataId, position)
+    }
+  }
+
   private fun request(location: Coordinates? = null, useDeviceLocation: Boolean = true) =
       DiscoveryRequest(ImagePayload(fixture(), "image/jpeg"), location, prefs, useDeviceLocation)
 
@@ -335,12 +511,14 @@ class GuideRepositoryImplTest {
       screen: ImageScreen,
       gemini: GeminiClient,
       location: FakeLocationProvider = FakeLocationProvider(null),
+      verifier: WikidataIdVerifier = WikidataIdVerifier { _, _ -> null },
   ) =
       GuideRepositoryImpl(
           imagePreparer = ImagePreparer(),
           imageScreen = screen,
           geminiClient = gemini,
           locationProvider = location,
+          wikidataIdVerifier = verifier,
           pause = { pauses += it },
       )
 

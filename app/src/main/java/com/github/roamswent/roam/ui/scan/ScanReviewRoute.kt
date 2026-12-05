@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import com.github.roamswent.roam.appVersionName
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
@@ -26,6 +27,7 @@ import com.github.roamswent.roam.model.ai.GuideRepositoryImpl
 import com.github.roamswent.roam.model.ai.ImagePreparer
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.ai.MonumentGuideRepository
+import com.github.roamswent.roam.model.ai.WikidataCoordinatesVerifier
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.DefaultMonumentSharingProvider
@@ -40,6 +42,7 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
+import com.github.roamswent.roam.model.nearby.WikidataNearbyLandmarkRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
@@ -86,6 +89,10 @@ fun ScanReviewRoute(
                       imageScreen = GeminiImageScreen(geminiClient),
                       geminiClient = geminiClient,
                       locationProvider = AndroidLocationProvider(context),
+                      wikidataIdVerifier =
+                          WikidataCoordinatesVerifier(
+                              WikidataNearbyLandmarkRepository.userAgent(appVersionName(context))
+                          ),
                   )
               GuideCaptureSender(
                   context,
