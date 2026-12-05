@@ -33,7 +33,7 @@ class XpViewModel(private val xpRepository: XpRepository) : ViewModel() {
 
   fun load() {
     activeJob?.cancel()
-    activeJob =
+    val job =
         viewModelScope.launch(start = CoroutineStart.LAZY) {
           _uiState.update { it.copy(isLoading = true, error = null) }
           try {
@@ -49,12 +49,13 @@ class XpViewModel(private val xpRepository: XpRepository) : ViewModel() {
             }
           }
         }
-    activeJob?.start()
+    activeJob = job
+    job.start()
   }
 
   fun observe() {
     activeJob?.cancel()
-    activeJob =
+    val job =
         viewModelScope.launch(start = CoroutineStart.LAZY) {
           _uiState.update { it.copy(isLoading = true, error = null) }
           try {
@@ -69,6 +70,7 @@ class XpViewModel(private val xpRepository: XpRepository) : ViewModel() {
             }
           }
         }
-    activeJob?.start()
+    activeJob = job
+    job.start()
   }
 }

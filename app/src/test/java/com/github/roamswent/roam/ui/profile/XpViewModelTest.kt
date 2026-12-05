@@ -145,4 +145,40 @@ class XpViewModelTest {
       Dispatchers.resetMain()
     }
   }
+
+  @Test
+  fun observeCancelsActiveLoad() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      var cancelled = false
+
+      coEvery { repository.getXp() } coAnswers
+          {
+            try {
+              awaitCancellation()
+            } finally {
+              cancelled = true
+            }
+          }
+
+      every { repository.observeXp() } returns flowOf(UserXp(42L))
+
+      val viewModel = XpViewModel(repository)
+
+      viewModel.load()
+      runCurrent()
+      assertEquals(false, cancelled)
+      assertEquals(true, viewModel.uiState.value.isLoading)
+
+      viewModel.observe()
+      runCurrent()
+
+      assertEquals(true, cancelled)
+      assertEquals(UserXp(42L), viewModel.uiState.value.xp)
+      assertEquals(false, viewModel.uiState.value.isLoading)
+      assertNull(viewModel.uiState.value.error)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
 }
