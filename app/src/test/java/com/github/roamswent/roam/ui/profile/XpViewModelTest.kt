@@ -5,9 +5,12 @@ package com.github.roamswent.roam.ui.profile
 import com.github.roamswent.roam.model.xp.UserXp
 import com.github.roamswent.roam.model.xp.XpRepository
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -58,6 +61,43 @@ class XpViewModelTest {
 
       assertEquals(UserXp(8L), viewModel.uiState.value.xp)
       assertEquals(false, viewModel.uiState.value.isLoading)
+      assertNull(viewModel.uiState.value.error)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun observeHandlesErrorsAndCancellation() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val failure = IllegalStateException("Observation failed")
+      every { repository.observeXp() } returns
+          flow { throw failure } andThen
+          flow { throw CancellationException() }
+
+      val viewModel = XpViewModel(repository)
+
+      viewModel.observe()
+      runCurrent()
+      assertEquals(failure, viewModel.uiState.value.error)
+
+      viewModel.observe()
+      runCurrent()
+      assertNull(viewModel.uiState.value.error)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun loadHandlesCancellation() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      coEvery { repository.getXp() } throws CancellationException()
+      val viewModel = XpViewModel(repository)
+      viewModel.load()
+      runCurrent()
       assertNull(viewModel.uiState.value.error)
     } finally {
       Dispatchers.resetMain()

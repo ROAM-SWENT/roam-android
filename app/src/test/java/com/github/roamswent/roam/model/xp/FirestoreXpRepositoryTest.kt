@@ -16,8 +16,10 @@ import com.google.firebase.firestore.MetadataChanges
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runCurrent
@@ -161,5 +163,97 @@ class FirestoreXpRepositoryTest {
 
     assertEquals(listOf(UserXp(0L), UserXp(15L)), values.await())
     verify { registration.remove() }
+  }
+
+  @Test
+  fun getXpHandlesExceptions() = runTest {
+    val cancellation = CancellationException()
+    every { xpDocument.get() } throws cancellation
+    assertEquals(cancellation, runCatching { repository.getXp() }.exceptionOrNull())
+
+    val failures =
+        listOf(
+            FirebaseFirestoreException(
+                "Unavailable",
+                FirebaseFirestoreException.Code.UNAVAILABLE,
+            ),
+            IllegalStateException("Unexpected error"),
+        )
+
+    for (failure in failures) {
+      every { xpDocument.get() } returns Tasks.forException(failure)
+      val error = runCatching { repository.getXp() }.exceptionOrNull()
+      assertTrue(error is XpRepositoryException.FirestoreFailure)
+      assertEquals(failure, error?.cause)
+    }
+
+    every { friendXpDocument.get() } returns Tasks.forException(failures.first())
+    val error = runCatching { repository.getXpForUser("friend-id") }.exceptionOrNull()
+    assertTrue(error is XpRepositoryException.FirestoreFailure)
+  }
+
+  @Test
+  fun getXpRejectsMissingTotal() = runTest {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.exists() } returns true
+    every { snapshot.getLong("totalXp") } returns null
+    every { xpDocument.get() } returns Tasks.forResult(snapshot)
+
+    val error = runCatching { repository.getXp() }.exceptionOrNull()
+    assertTrue(error is XpRepositoryException.FirestoreFailure)
+  }
+
+  @Test
+  fun observeXpHandlesErrorsAndMissingData() = runTest {
+    var listener: EventListener<DocumentSnapshot>? = null
+    val registration = mockk<ListenerRegistration>(relaxed = true)
+
+    every { auth.addAuthStateListener(any()) } answers
+        {
+          firstArg<FirebaseAuth.AuthStateListener>().onAuthStateChanged(auth)
+        }
+    every { auth.removeAuthStateListener(any()) } returns Unit
+    every { xpDocument.addSnapshotListener(MetadataChanges.INCLUDE, any()) } answers
+        {
+          listener = secondArg()
+          registration
+        }
+
+    val malformed = mockk<DocumentSnapshot>()
+    every { malformed.exists() } returns true
+    every { malformed.getLong("totalXp") } returns null
+
+    val broken = mockk<DocumentSnapshot>()
+    every { broken.exists() } throws IllegalStateException()
+
+    val failure =
+        FirebaseFirestoreException(
+            "Unavailable",
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+        )
+
+    for ((snapshot, error) in
+        listOf(
+            null to null,
+            null to failure,
+            malformed to null,
+            broken to null,
+        )) {
+      val result = async { runCatching { repository.observeXp().first() } }
+      runCurrent()
+      listener!!.onEvent(snapshot, error)
+
+      if (snapshot == null && error == null) {
+        assertEquals(UserXp(0L), result.await().getOrThrow())
+      } else {
+        assertTrue(result.await().exceptionOrNull() is XpRepositoryException.FirestoreFailure)
+      }
+    }
+
+    every { auth.currentUser } returns null
+    assertTrue(
+        runCatching { repository.observeXp().first() }.exceptionOrNull()
+            is XpRepositoryException.UnauthenticatedUser
+    )
   }
 }
