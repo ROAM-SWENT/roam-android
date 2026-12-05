@@ -36,12 +36,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -243,15 +243,22 @@ private fun ActivityGraph(
  */
 @Composable
 private fun KeepNewestWeekInView(listState: LazyListState, newestWeek: LocalDate) {
-  remember(newestWeek) {
-    // Read without observation so scrolling does not recompose the graph.
-    Snapshot.withoutReadObservation {
+  val handled = remember { HandledNewestWeek(newestWeek) }
+  // A side effect runs after composition but before the list measures the new weeks, so it still
+  // sees the position the user was at, and the request is applied in that same measure. The list
+  // position read here is not observed, so scrolling does not recompose the graph.
+  SideEffect {
+    if (handled.week != newestWeek) {
+      handled.week = newestWeek
       if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
         listState.requestScrollToItem(0)
       }
     }
   }
 }
+
+/** The newest week [KeepNewestWeekInView] last handled, so it acts only when a new one starts. */
+private class HandledNewestWeek(var week: LocalDate)
 
 @Composable
 private fun WeekdayLabels(slot: Dp, locale: Locale) {
