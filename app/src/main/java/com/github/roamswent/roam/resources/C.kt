@@ -311,6 +311,7 @@ object C {
     const val profile_activity_summary = "profile_activity_summary"
     const val profile_activity_empty = "profile_activity_empty"
     const val profile_activity_graph = "profile_activity_graph"
+    const val profile_activity_weekday_labels = "profile_activity_weekday_labels"
     const val profile_activity_day_prefix = "profile_activity_day_"
     const val profile_activity_legend = "profile_activity_legend"
     const val profile_activity_sheet = "profile_activity_sheet"

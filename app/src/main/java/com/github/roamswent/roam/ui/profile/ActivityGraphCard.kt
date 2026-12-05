@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -262,7 +264,13 @@ private class HandledNewestWeek(var week: LocalDate)
 
 @Composable
 private fun WeekdayLabels(slot: Dp, locale: Locale) {
-  Column(modifier = Modifier.width(WeekdayLabelWidth).clearAndSetSemantics {}) {
+  // A minimum width, so larger fonts widen the column instead of clipping the labels.
+  Column(
+      modifier =
+          Modifier.widthIn(min = WeekdayLabelWidth).clearAndSetSemantics {
+            testTag = C.Tag.profile_activity_weekday_labels
+          }
+  ) {
     // Same height as the month labels so the rows line up with the cells.
     GraphLabel(text = "")
     DayOfWeek.entries.forEach { dayOfWeek ->

@@ -3,10 +3,12 @@
 package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -30,7 +33,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.espresso.Espresso
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.resources.C
@@ -42,11 +47,13 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class ActivityGraphCardTest {
@@ -331,6 +338,27 @@ class ActivityGraphCardTest {
   }
 
   @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun weekdayLabels_keepTheirWidthAtTheDefaultFontScale() {
+    setCard(calendar, fontScale = 1f)
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_activity_weekday_labels).assertWidthIsEqualTo(32.dp)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun weekdayLabels_widenInsteadOfClippingAtALargeFontScale() {
+    setCard(calendar, fontScale = 2f)
+
+    val width =
+        composeTestRule
+            .onNodeWithTag(C.Tag.profile_activity_weekday_labels)
+            .getUnclippedBoundsInRoot()
+            .width
+    assertTrue("weekday labels are $width wide", width > 32.dp)
+  }
+
+  @Test
   fun section_showsCardOnlyOnceOverviewHasLoaded() {
     var state by mutableStateOf(ProfileOverviewUiState(isLoading = true))
     composeTestRule.setContent {
@@ -355,9 +383,18 @@ class ActivityGraphCardTest {
     composeTestRule.onNodeWithText("Moins").assertIsDisplayed()
   }
 
-  private fun setCard(calendar: ActivityCalendar, onMonumentClick: (String) -> Unit = {}) {
+  private fun setCard(
+      calendar: ActivityCalendar,
+      onMonumentClick: (String) -> Unit = {},
+      fontScale: Float? = null,
+  ) {
     composeTestRule.setContent {
-      SampleAppTheme { ActivityGraphCard(calendar = calendar, onMonumentClick = onMonumentClick) }
+      val density = LocalDensity.current
+      CompositionLocalProvider(
+          LocalDensity provides Density(density.density, fontScale ?: density.fontScale)
+      ) {
+        SampleAppTheme { ActivityGraphCard(calendar = calendar, onMonumentClick = onMonumentClick) }
+      }
     }
   }
 
