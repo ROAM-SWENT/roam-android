@@ -132,6 +132,7 @@ import com.github.roamswent.roam.ui.profile.FriendProfileScreen
 import com.github.roamswent.roam.ui.profile.FriendProfileStats
 import com.github.roamswent.roam.ui.profile.FriendProfileViewModel
 import com.github.roamswent.roam.ui.profile.FriendShowcaseItem
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
 import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
@@ -228,6 +229,7 @@ internal data class RoamAppTestOverrides(
     val onSignInClick: ((() -> Unit) -> Unit)? = null,
     val onSignedIn: ((LocationPermissionController) -> Unit)? = null,
     val settingsViewModel: SettingsViewModel? = null,
+    val profileOverviewViewModel: ProfileOverviewViewModel? = null,
     val isOnline: Boolean? = null,
     val savedGuideRepository: SavedGuideRepository? = null,
     val publicProfileRepository: PublicProfileRepository? = null,
@@ -721,6 +723,7 @@ internal fun RoamApp(
                       bottom = dockClearance,
                   ),
               settingsViewModel = testOverrides?.settingsViewModel,
+              profileOverviewViewModel = testOverrides?.profileOverviewViewModel,
               publicProfileRepository = publicProfileRepository,
               cameraPermissionController = permissionController,
               locationPermissionController = locationPermissionController,
