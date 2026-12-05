@@ -598,5 +598,26 @@ service cloud.firestore {
         && validAchievementUnlock(request.resource.data, achievementId);
       allow update, delete: if false;
     }
+
+    // XP is private and can only be written by trusted server code.
+    match /users/{ownerUid}/xp/{stateId} {
+      allow get: if stateId == 'state'
+        && request.auth != null
+        && accountNotDeleting(ownerUid)
+        && accountNotDeleting(request.auth.uid)
+        && (
+          request.auth.uid == ownerUid
+          || (
+            !isBlockedBy(ownerUid, request.auth.uid)
+            && !isBlockedBy(request.auth.uid, ownerUid)
+            && isAcceptedBidirectionalFriend(ownerUid, request.auth.uid)
+          )
+        );
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{ownerUid}/xpAwards/{awardId} {
+      allow read, write: if false;
+    }
   }
 }
