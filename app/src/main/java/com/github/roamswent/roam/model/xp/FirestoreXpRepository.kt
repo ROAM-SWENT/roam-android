@@ -39,13 +39,15 @@ class FirestoreXpRepository(
 
   @OptIn(ExperimentalCoroutinesApi::class)
   override fun observeXp(): Flow<UserXp> =
-      observeCurrentUid().flatMapLatest { uid ->
-        if (uid == null) {
-          flow { throw XpRepositoryException.UnauthenticatedUser() }
-        } else {
-          observeXpForUid(uid)
-        }
-      }.distinctUntilChanged()
+      observeCurrentUid()
+          .flatMapLatest { uid ->
+            if (uid == null) {
+              flow { throw XpRepositoryException.UnauthenticatedUser() }
+            } else {
+              observeXpForUid(uid)
+            }
+          }
+          .distinctUntilChanged()
 
   private fun observeCurrentUid(): Flow<String?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->

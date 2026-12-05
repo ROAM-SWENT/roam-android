@@ -10,6 +10,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,8 +22,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class XpViewModelTest {
@@ -75,9 +75,9 @@ class XpViewModelTest {
     try {
       val failure = IllegalStateException("Observation failed")
       every { repository.observeXp() } returns
-              flow { throw failure } andThen
-              flow { throw CancellationException() } andThen
-              emptyFlow()
+          flow { throw failure } andThen
+          flow { throw CancellationException() } andThen
+          emptyFlow()
 
       val viewModel = XpViewModel(repository)
 
@@ -113,6 +113,7 @@ class XpViewModelTest {
       Dispatchers.resetMain()
     }
   }
+
   @Test
   fun observeCancelsActiveObservation() = runTest {
     Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -120,13 +121,14 @@ class XpViewModelTest {
       var cancelled = false
 
       every { repository.observeXp() } returns
-              flow {
-                try {
-                  awaitCancellation()
-                } finally {
-                  cancelled = true
-                }
-              } andThen flowOf(UserXp(42L))
+          flow {
+            try {
+              awaitCancellation()
+            } finally {
+              cancelled = true
+            }
+          } andThen
+          flowOf(UserXp(42L))
 
       val viewModel = XpViewModel(repository)
 
