@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -17,6 +18,8 @@ import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import java.time.Clock
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -58,6 +61,9 @@ data class ProfileOverviewStats(
  * @property hasError Whether the latest load attempt failed on a core data source.
  * @property stats Aggregated user activity counters.
  * @property achievements Full achievement progress list returned by [AchievementEvaluator].
+ * @property showcase Monuments the user selected for the profile showcase.
+ * @property activity Saved guides grouped by day for the activity graph, or `null` until the first
+ *   successful load.
  */
 data class ProfileOverviewUiState(
     val isLoading: Boolean = false,
@@ -67,6 +73,7 @@ data class ProfileOverviewUiState(
     val stats: ProfileOverviewStats = ProfileOverviewStats(),
     val achievements: List<AchievementProgress> = emptyList(),
     val showcase: List<ShowcaseMonument> = emptyList(),
+    val activity: ActivityCalendar? = null,
 ) {
   /** Number of achievements currently unlocked by the user. */
   val unlockedCount: Int
@@ -108,6 +115,9 @@ data class ProfileOverviewUiState(
  * @param followRepository Optional repository providing follower and following lists for public
  *   accounts.
  * @param publicProfileRepository Optional repository providing the user's public profile status.
+ * @param showcaseRepository Optional repository providing the user's showcase monuments.
+ * @param clockProvider Returns the clock whose date and time zone place guides on activity days;
+ *   called on every load so a time zone change is picked up.
  */
 class ProfileOverviewViewModel(
     private val achievementEvaluator: AchievementEvaluator,
@@ -117,6 +127,7 @@ class ProfileOverviewViewModel(
     private val followRepository: FollowRepository? = null,
     private val publicProfileRepository: PublicProfileRepository? = null,
     private val showcaseRepository: ShowcaseRepository? = null,
+    private val clockProvider: () -> Clock = Clock::systemDefaultZone,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ProfileOverviewUiState())
@@ -186,6 +197,7 @@ class ProfileOverviewViewModel(
                     ),
                 achievements = progress,
                 showcase = showcase,
+                activity = buildActivity(guides),
             )
       } catch (exception: CancellationException) {
         throw exception
@@ -208,6 +220,11 @@ class ProfileOverviewViewModel(
    */
   fun refresh(isOnline: Boolean = true) {
     load(isOnline = isOnline)
+  }
+
+  private fun buildActivity(guides: List<Guide>): ActivityCalendar {
+    val clock = clockProvider()
+    return ActivityCalendar.from(guides, today = LocalDate.now(clock), zone = clock.zone)
   }
 
   private suspend fun loadAchievementProgress(isOnline: Boolean): List<AchievementProgress> {
