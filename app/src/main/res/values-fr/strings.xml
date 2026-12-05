@@ -131,6 +131,28 @@
     <string name="profile_showcase_subtitle">Vos meilleures découvertes</string>
     <string name="profile_showcase_edit">Modifier la vitrine</string>
     <string name="profile_showcase_empty">Aucune découverte à afficher pour le moment.</string>
+    <string name="profile_activity_title">Activité</string>
+    <plurals name="profile_activity_summary">
+        <item quantity="one">%1$d scan au cours de la dernière année</item>
+        <item quantity="many">%1$d scans au cours de la dernière année</item>
+        <item quantity="other">%1$d scans au cours de la dernière année</item>
+    </plurals>
+    <string name="profile_activity_empty">Aucun scan au cours de la dernière année. Scannez un monument pour lancer votre graphique d’activité.</string>
+    <string name="profile_activity_legend_less">Moins</string>
+    <string name="profile_activity_legend_more">Plus</string>
+    <string name="profile_activity_day_no_scans">%1$s, aucun scan</string>
+    <plurals name="profile_activity_day_scans">
+        <item quantity="one">%2$s, %1$d scan</item>
+        <item quantity="many">%2$s, %1$d scans</item>
+        <item quantity="other">%2$s, %1$d scans</item>
+    </plurals>
+    <string name="profile_activity_open_day">Afficher les monuments</string>
+    <plurals name="profile_activity_sheet_count">
+        <item quantity="one">%1$d monument scanné</item>
+        <item quantity="many">%1$d monuments scannés</item>
+        <item quantity="other">%1$d monuments scannés</item>
+    </plurals>
+    <string name="profile_activity_open_monument">Ouvrir le guide</string>
     <string name="home_tab_explore">Explorer</string>
     <string name="home_tab_collection">Collection</string>
     <string name="home_scan_unavailable">Aucun appareil photo détecté sur cet appareil</string>
