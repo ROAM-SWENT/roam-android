@@ -7,17 +7,19 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.xp.UserXp
 import com.github.roamswent.roam.model.xp.XpRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Loading, success, and error state for the signed-in user's XP balance. */
 data class XpUiState(
-    val isLoading: Boolean = false,
-    val xp: UserXp? = null,
-    val error: Throwable? = null,
+  val isLoading: Boolean = false,
+  val xp: UserXp? = null,
+  val error: Throwable? = null,
 )
 
 /** Exposes the XP repository to UI consumers without depending on Firebase. */
@@ -27,33 +29,46 @@ class XpViewModel(private val xpRepository: XpRepository) : ViewModel() {
 
   val uiState: StateFlow<XpUiState> = _uiState.asStateFlow()
 
-  private var observationJob: Job? = null
+  private var activeJob: Job? = null
 
   fun load() {
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+    activeJob?.cancel()
+    activeJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+      _uiState.update { it.copy(isLoading = true, error = null) }
       try {
         val xp = xpRepository.getXp()
         _uiState.value = XpUiState(xp = xp)
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.value = _uiState.value.copy(isLoading = false, error = exception)
+        _uiState.update { it.copy(isLoading = false, error = exception) }
+      } finally {
+        if (activeJob == coroutineContext[Job]) {
+          _uiState.update { it.copy(isLoading = false) }
+        }
       }
     }
+    activeJob?.start()
   }
 
   fun observe() {
-    observationJob?.cancel()
-    observationJob = viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+    activeJob?.cancel()
+    activeJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+      _uiState.update { it.copy(isLoading = true, error = null) }
       try {
-        xpRepository.observeXp().collect { xp -> _uiState.value = XpUiState(xp = xp) }
+        xpRepository.observeXp().collect { xp ->
+          _uiState.value = XpUiState(xp = xp)
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.value = _uiState.value.copy(isLoading = false, error = exception)
+        _uiState.update { it.copy(isLoading = false, error = exception) }
+      } finally {
+        if (activeJob == coroutineContext[Job]) {
+          _uiState.update { it.copy(isLoading = false) }
+        }
       }
     }
+    activeJob?.start()
   }
 }
