@@ -220,6 +220,15 @@ jobs:
             echo "Warning: Firestore rules file not found in firebase/firestore."
           fi
 
+      - name: Cloud Functions tests
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+
+          npm --prefix functions ci
+          npm --prefix functions test
+          npm --prefix functions run test:integration
+
       - name: Start Firebase emulators
         run: |
           if [ -e "firebase.json" ] && jq -e '.emulators' firebase.json >/dev/null; then
