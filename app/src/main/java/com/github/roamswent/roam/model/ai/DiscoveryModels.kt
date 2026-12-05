@@ -57,8 +57,8 @@ data class DiscoveryRequest(
  * [wikidataId] is the monument's Wikidata QID according to the AI, such as `Q243`, or null when it
  * gave none or a malformed one. [GuideRepositoryImpl] also drops it unless Wikidata places that
  * item within [com.github.roamswent.roam.model.location.ProximityPolicy.MAX_DISTANCE_METERS] of the
- * observed or monument position. This catches most wrong QIDs, but not one naming another place
- * close by.
+ * observed location, so it is null whenever there is none. This catches most wrong QIDs, but not
+ * one naming another place close by.
  */
 data class MonumentGuide(
     val monumentName: String,

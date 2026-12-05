@@ -22,9 +22,10 @@ import kotlinx.coroutines.withContext
  * location is the one it carries, or none.
  *
  * A QID from the AI is kept only when [wikidataIdVerifier] confirms it against the observed
- * location, or the AI's monument position when there is none. With no position to compare against,
- * or when the check fails or is inconclusive, the guide is returned without a QID; this check never
- * fails the guide. The default verifier confirms nothing.
+ * location. The AI's own monument position is never used for this, since a wrong QID could come
+ * with matching wrong coordinates. Without an observed location, or when the check fails or is
+ * inconclusive, the guide is returned without a QID; this check never fails the guide. The default
+ * verifier confirms nothing.
  */
 class GuideRepositoryImpl(
     private val imagePreparer: ImagePreparer,
@@ -67,8 +68,8 @@ class GuideRepositoryImpl(
         interestCount = interests.size,
         location = location,
         photo = photo,
-        wikidataId =
-            guide.wikidataId?.let { verifiedWikidataId(it, location ?: guide.monumentLocation) },
+        // Only the observed location is independent of the AI, so it is the only one checked.
+        wikidataId = guide.wikidataId?.let { verifiedWikidataId(it, location) },
     )
   }
 

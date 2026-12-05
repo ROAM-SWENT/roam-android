@@ -148,20 +148,26 @@ class GuideRepositoryImplTest {
   }
 
   @Test
-  fun checksTheWikidataIdAgainstTheMonumentPositionWithoutAnObservedLocation() = runBlocking {
+  fun ignoresTheMonumentPositionAndNeverQueriesWikidataWithoutAnObservedLocation() = runBlocking {
     val withQidAndPosition =
         withQid.dropLast(1) + ",\"monumentLatitude\":48.8584,\"monumentLongitude\":2.2945}"
-    val verifier = FakeWikidataIdVerifier { qid, _ -> qid }
+    var queries = 0
+    val eiffel = SparqlTransport {
+      queries++
+      """{"results":{"bindings":[{"coordinates":{"value":"Point(2.294479 48.858296)"}}]}}"""
+    }
     val guide =
         repository(
                 FakeImageScreen(verdict()),
                 FakeGeminiClient(reply(withQidAndPosition)),
-                verifier = verifier,
+                verifier = WikidataCoordinatesVerifier(eiffel),
             )
             .guideFor(request())
 
-    assertEquals("Q243", guide.wikidataId)
-    assertEquals(listOf("Q243" to Coordinates(48.8584, 2.2945)), verifier.calls)
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertEquals(Coordinates(48.8584, 2.2945), guide.monumentLocation)
+    assertNull(guide.wikidataId)
+    assertEquals(0, queries)
   }
 
   @Test
@@ -223,29 +229,30 @@ class GuideRepositoryImplTest {
   }
 
   @Test
-  fun wikidataKeepsANearbyQidAndDropsAFarOne() = runBlocking {
-    val eiffel = SparqlTransport {
-      """{"results":{"bindings":[{"coordinates":{"value":"Point(2.294479 48.858296)"}}]}}"""
-    }
-    val wikidata = WikidataCoordinatesVerifier(eiffel)
-
-    val near =
+  fun wikidataKeepsAQidWhoseCoordinatesAreNearTheObservedLocation() = runBlocking {
+    val guide =
         repository(
                 FakeImageScreen(verdict()),
                 FakeGeminiClient(reply(withQid)),
-                verifier = wikidata,
+                verifier = WikidataCoordinatesVerifier(eiffelTransport),
             )
             .guideFor(request(nearEiffel))
-    val far =
+
+    assertEquals("Q243", guide.wikidataId)
+  }
+
+  @Test
+  fun wikidataDropsAQidWhoseCoordinatesAreTooFarFromTheObservedLocation() = runBlocking {
+    val guide =
         repository(
                 FakeImageScreen(verdict()),
                 FakeGeminiClient(reply(withQid)),
-                verifier = wikidata,
+                verifier = WikidataCoordinatesVerifier(eiffelTransport),
             )
             .guideFor(request(Coordinates(46.5191, 6.5668)))
 
-    assertEquals("Q243", near.wikidataId)
-    assertNull(far.wikidataId)
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertNull(guide.wikidataId)
   }
 
   @Test
@@ -489,6 +496,11 @@ class GuideRepositoryImplTest {
   private val prefs = UserPreferences("fr")
 
   private val withQid = validGuide.dropLast(1) + ",\"wikidataId\":\"Q243\"}"
+
+  /** Wikidata answering with the Eiffel Tower's coordinates. */
+  private val eiffelTransport = SparqlTransport {
+    """{"results":{"bindings":[{"coordinates":{"value":"Point(2.294479 48.858296)"}}]}}"""
+  }
 
   /** About 340 m from the Eiffel Tower. */
   private val nearEiffel = Coordinates(48.8612, 2.2930)
