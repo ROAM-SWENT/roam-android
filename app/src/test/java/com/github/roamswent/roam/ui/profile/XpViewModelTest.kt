@@ -1,0 +1,66 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+package com.github.roamswent.roam.ui.profile
+
+import com.github.roamswent.roam.model.xp.UserXp
+import com.github.roamswent.roam.model.xp.XpRepository
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class XpViewModelTest {
+  private val repository = mockk<XpRepository>()
+
+  @Test
+  fun loadExposesSuccessAndErrorStates() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val viewModel = XpViewModel(repository)
+      val failure = IllegalStateException("read failed")
+      coEvery { repository.getXp() } returns UserXp(31L) andThenThrows failure
+
+      viewModel.load()
+      runCurrent()
+      assertEquals(UserXp(31L), viewModel.uiState.value.xp)
+      assertEquals(false, viewModel.uiState.value.isLoading)
+      assertNull(viewModel.uiState.value.error)
+
+      viewModel.load()
+      runCurrent()
+      assertEquals(UserXp(31L), viewModel.uiState.value.xp)
+      assertEquals(failure, viewModel.uiState.value.error)
+      assertEquals(false, viewModel.uiState.value.isLoading)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun observeExposesLatestBalanceAndLoadingState() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      coEvery { repository.observeXp() } returns flowOf(UserXp(2L), UserXp(8L))
+      val viewModel = XpViewModel(repository)
+
+      viewModel.observe()
+      runCurrent()
+
+      assertEquals(UserXp(8L), viewModel.uiState.value.xp)
+      assertEquals(false, viewModel.uiState.value.isLoading)
+      assertNull(viewModel.uiState.value.error)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+}
