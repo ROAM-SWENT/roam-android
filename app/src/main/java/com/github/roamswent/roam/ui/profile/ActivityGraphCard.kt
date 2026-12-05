@@ -360,7 +360,7 @@ private fun DayCell(
 }
 
 @Composable
-private fun ActivityLegend(modifier: Modifier = Modifier) {
+private fun ActivityLegend(modifier: Modifier) {
   Row(
       modifier = modifier.testTag(C.Tag.profile_activity_legend),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -414,7 +414,6 @@ internal fun ActivityDaySheet(
 internal fun ActivityDaySheetContent(
     day: ActivityDay,
     onMonumentClick: (guideId: String) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
   val locale = currentLocale()
   val dateFormatter =
@@ -422,7 +421,7 @@ internal fun ActivityDaySheetContent(
   val timeFormatter =
       remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale) }
   Column(
-      modifier = modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+      modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -506,7 +505,10 @@ private fun MonumentThumbnail(guide: Guide) {
         model = guide.photoBytes,
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.size(ThumbnailSize).clip(shape),
+        modifier =
+            Modifier.size(ThumbnailSize)
+                .clip(shape)
+                .testTag(C.Tag.profile_activity_sheet_photo_prefix + guide.id),
     )
   } else {
     Surface(

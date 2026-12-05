@@ -317,6 +317,7 @@ object C {
     const val profile_activity_sheet_title = "profile_activity_sheet_title"
     const val profile_activity_sheet_count = "profile_activity_sheet_count"
     const val profile_activity_sheet_item_prefix = "profile_activity_sheet_item_"
+    const val profile_activity_sheet_photo_prefix = "profile_activity_sheet_photo_"
     const val profile_overview_error = "profile_overview_error"
     const val profile_overview_retry = "profile_overview_retry"
     const val profile_overview_offline_notice = "profile_overview_offline_notice"
