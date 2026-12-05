@@ -20,6 +20,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class XpViewModelTest {
@@ -73,18 +75,25 @@ class XpViewModelTest {
     try {
       val failure = IllegalStateException("Observation failed")
       every { repository.observeXp() } returns
-          flow { throw failure } andThen
-          flow { throw CancellationException() }
+              flow { throw failure } andThen
+              flow { throw CancellationException() } andThen
+              emptyFlow()
 
       val viewModel = XpViewModel(repository)
 
       viewModel.observe()
       runCurrent()
       assertEquals(failure, viewModel.uiState.value.error)
+      assertEquals(false, viewModel.uiState.value.isLoading)
 
       viewModel.observe()
       runCurrent()
       assertNull(viewModel.uiState.value.error)
+      assertEquals(false, viewModel.uiState.value.isLoading)
+
+      viewModel.observe()
+      runCurrent()
+      assertEquals(false, viewModel.uiState.value.isLoading)
     } finally {
       Dispatchers.resetMain()
     }
@@ -99,6 +108,37 @@ class XpViewModelTest {
       viewModel.load()
       runCurrent()
       assertNull(viewModel.uiState.value.error)
+      assertEquals(false, viewModel.uiState.value.isLoading)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+  @Test
+  fun observeCancelsActiveObservation() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      var cancelled = false
+
+      every { repository.observeXp() } returns
+              flow {
+                try {
+                  awaitCancellation()
+                } finally {
+                  cancelled = true
+                }
+              } andThen flowOf(UserXp(42L))
+
+      val viewModel = XpViewModel(repository)
+
+      viewModel.observe()
+      runCurrent()
+      assertEquals(false, cancelled)
+
+      viewModel.observe()
+      runCurrent()
+      assertEquals(true, cancelled)
+      assertEquals(UserXp(42L), viewModel.uiState.value.xp)
+      assertEquals(false, viewModel.uiState.value.isLoading)
     } finally {
       Dispatchers.resetMain()
     }
