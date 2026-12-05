@@ -81,7 +81,10 @@ object PromptBuilder {
     appendLine(
         "- wikidataId: the Wikidata QID of the identified monument itself, such as Q243, or null " +
             "if you are not certain of it. Never invent or guess an identifier, and never derive " +
-            "it from the place where the photo was taken."
+            "it from the place where the photo was taken. Give it only for a well-known monument " +
+            "whose identifier you know exactly, and use null when in doubt: a wrong identifier is " +
+            "worse than none. The QID of a related item, such as the city, the district, a larger " +
+            "site containing the monument, its architect or an event, is wrong."
     )
     appendLine("Write the text fields in ${sanitizeLanguage(preferences.language)}.")
     appendLine("Keep topic identifiers exactly as provided.")

@@ -75,6 +75,16 @@ class PromptBuilderTest {
   }
 
   @Test
+  fun guidePromptAsksForAConservativeWikidataId() {
+    val line =
+        PromptBuilder.guidePrompt(french, null).lines().single { it.startsWith("- wikidataId:") }
+    assertTrue(line.contains("only for a well-known monument whose identifier you know exactly"))
+    assertTrue(line.contains("use null when in doubt: a wrong identifier is worse than none"))
+    assertTrue(line.contains("The QID of a related item"))
+    assertTrue(line.contains("the city, the district, a larger site containing the monument"))
+  }
+
+  @Test
   fun guidePromptKeepsMonumentCoordinateInstructionsUnchanged() {
     val prompt = PromptBuilder.guidePrompt(french, null)
     assertTrue(
