@@ -14,13 +14,17 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.espresso.Espresso
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.resources.C
@@ -182,6 +186,44 @@ class ActivityGraphCardTest {
 
     assertEquals(listOf("zyt"), clicked)
     composeTestRule.onNodeWithTag(C.Tag.profile_activity_sheet).assertDoesNotExist()
+  }
+
+  @Test
+  fun newWeekAfterReload_isShownWhenNewestWeekWasInView() {
+    var shown by mutableStateOf(calendar)
+    composeTestRule.setContent {
+      SampleAppTheme { ActivityGraphCard(calendar = shown, onMonumentClick = {}) }
+    }
+    composeTestRule.onNodeWithTag(dayTag(today)).assertIsDisplayed()
+
+    val monday = LocalDate.of(2026, 12, 7)
+    shown = ActivityCalendar.from(listOf(chillon), monday, zone)
+
+    composeTestRule.onNodeWithTag(dayTag(monday)).assertIsDisplayed()
+  }
+
+  @Test
+  fun reload_keepsUserBrowsingOlderWeeksInPlace() {
+    var shown by mutableStateOf(calendar)
+    composeTestRule.setContent {
+      SampleAppTheme { ActivityGraphCard(calendar = shown, onMonumentClick = {}) }
+    }
+    val olderDay = LocalDate.of(2026, 3, 2)
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(dayTag(olderDay)))
+    composeTestRule.onNodeWithTag(dayTag(today)).assertIsNotDisplayed()
+
+    // Same window with more scans, then a new week starting.
+    shown =
+        ActivityCalendar.from(
+            listOf(chillon, jetDeau, zytglogge, guide("lavaux", "Lavaux", today, 10)),
+            today,
+            zone,
+        )
+    composeTestRule.onNodeWithTag(dayTag(olderDay)).assertIsDisplayed()
+    shown = ActivityCalendar.from(listOf(chillon), LocalDate.of(2026, 12, 7), zone)
+
+    composeTestRule.onNodeWithTag(dayTag(olderDay)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(dayTag(today)).assertIsNotDisplayed()
   }
 
   @Test

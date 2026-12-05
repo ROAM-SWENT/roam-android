@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
@@ -39,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -201,6 +204,8 @@ private fun ActivityGraph(
   val locale = currentLocale()
   val dayFormatter =
       remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
+  val listState = rememberLazyListState()
+  KeepNewestWeekInView(listState = listState, newestWeek = calendar.weeks.last().startDate)
   BoxWithConstraints(modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_activity_graph)) {
     // Each slot is a cell plus its gap and is fully tappable, so taps between cells still land.
     val slot = ((maxWidth - WeekdayLabelWidth) / VISIBLE_WEEKS).coerceIn(MinCellSlot, MaxCellSlot)
@@ -209,6 +214,7 @@ private fun ActivityGraph(
       LazyRow(
           // Reversed so the most recent week starts, and stays, at the right edge.
           reverseLayout = true,
+          state = listState,
           modifier = Modifier.weight(1f),
       ) {
         items(calendar.weeks.asReversed(), key = { it.startDate.toEpochDay() }) { week ->
@@ -225,6 +231,23 @@ private fun ActivityGraph(
             }
           }
         }
+      }
+    }
+  }
+}
+
+/**
+ * Shows a week that starts while the graph is open, such as after a reload on a Monday, when the
+ * user was looking at the newest week; without it the list keeps the previous week in place and the
+ * new one stays hidden. A user browsing older weeks is left where they are.
+ */
+@Composable
+private fun KeepNewestWeekInView(listState: LazyListState, newestWeek: LocalDate) {
+  remember(newestWeek) {
+    // Read without observation so scrolling does not recompose the graph.
+    Snapshot.withoutReadObservation {
+      if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+        listState.requestScrollToItem(0)
       }
     }
   }
