@@ -40,7 +40,30 @@ class FirestoreSavedGuideRepository(
   }
 
   override suspend fun removeGuide(guideId: String) {
-    savedGuidesCollection().document(guideId).delete().await()
+    val ownerUid = currentUid()
+    val guideDocument = savedGuidesCollection().document(guideId)
+    val selectionDocument = showcaseSelectionDocument(ownerUid)
+    firestore
+        .runTransaction { transaction ->
+          val selectionSnapshot = transaction.get(selectionDocument)
+          transaction.delete(guideDocument)
+          if (selectionSnapshot.exists()) {
+            val originalSelectedIds = selectionSnapshot.get(SHOWCASE_FIELD).asStringList()
+            val originalMetadata = selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList()
+            val selectedIds = originalSelectedIds.filterNot { it == guideId }
+            val metadata = originalMetadata.filterNot { it[METADATA_ID_FIELD] == guideId }
+            if (selectedIds != originalSelectedIds || metadata != originalMetadata) {
+              transaction.update(
+                  selectionDocument,
+                  mapOf(
+                      SHOWCASE_FIELD to selectedIds,
+                      SHOWCASE_METADATA_FIELD to metadata,
+                  ),
+              )
+            }
+          }
+        }
+        .await()
   }
 
   override suspend fun setFavorite(guideId: String, isFavorite: Boolean) {
@@ -130,18 +153,38 @@ class FirestoreSavedGuideRepository(
   private fun savedGuidesCollection() =
       firestore
           .collection(USERS_COLLECTION)
-          .document(
-              checkNotNull(auth.currentUser) {
-                    "A signed-in user is required to access saved guides"
-                  }
-                  .uid
-          )
+          .document(currentUid())
           .collection(SAVED_GUIDES_COLLECTION)
+
+  private fun currentUid(): String =
+      checkNotNull(auth.currentUser) { "A signed-in user is required to access saved guides" }.uid
+
+  private fun showcaseSelectionDocument(ownerUid: String) =
+      firestore
+          .collection(PUBLIC_PROFILES_COLLECTION)
+          .document(ownerUid)
+          .collection(SHOWCASE_COLLECTION)
+          .document(SHOWCASE_DOCUMENT)
+
+  private fun Any?.asStringList(): List<String> =
+      (this as? List<*>)?.filterIsInstance<String>().orEmpty()
+
+  private fun Any?.asMetadataList(): List<Map<String, Any?>> =
+      (this as? List<*>)
+          ?.mapNotNull { it as? Map<*, *> }
+          ?.map { entry -> entry.entries.associate { (key, value) -> key.toString() to value } }
+          .orEmpty()
 
   private companion object {
     const val USERS_COLLECTION = "users"
     const val SAVED_GUIDES_COLLECTION = "savedGuides"
     const val DISCOVERY_DATE_FIELD = "discoveryDate"
+    const val PUBLIC_PROFILES_COLLECTION = "publicProfiles"
+    const val SHOWCASE_COLLECTION = "showcase"
+    const val SHOWCASE_DOCUMENT = "selection"
+    const val SHOWCASE_FIELD = "showcase"
+    const val SHOWCASE_METADATA_FIELD = "showcaseMetadata"
+    const val METADATA_ID_FIELD = "id"
   }
 }
 

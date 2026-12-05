@@ -62,6 +62,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.model.ai.ImagePayload
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
@@ -76,10 +77,15 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
+import com.github.roamswent.roam.model.profile.FirestoreFriendProfileRepository
+import com.github.roamswent.roam.model.profile.FriendProfileData
+import com.github.roamswent.roam.model.profile.FriendProfileRepository
+import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
@@ -99,13 +105,19 @@ import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserInfo
+import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.flow.Flow
@@ -2406,6 +2418,27 @@ class MainActivityNavigationTest {
                     )
             ),
         friendRepository = friendRepository,
+        friendProfileRepository =
+            object : FriendProfileRepository {
+              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
+                  FriendProfileData(
+                      profile =
+                          PublicProfile(
+                              uid = friendUid,
+                              username = "Alice",
+                              verifiedMonumentCount = 9,
+                          ),
+                      showcase =
+                          listOf(
+                              FriendShowcaseEntry(
+                                  id = "shared-guide",
+                                  title = "Louvre",
+                                  location = "Paris, France",
+                              )
+                          ),
+                  )
+            },
+        wishlistRepository = FakeWishlistRepository(),
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
@@ -2417,14 +2450,90 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).assertTextEquals("Alice's profile")
+    composeTestRule.onNodeWithText("9").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Louvre").assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
 
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+    }
+    composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
     waitAndAssertDisplayed(C.Tag.friends_screen_container)
     assertEquals(Routes.Friends, navController[0]?.currentDestination?.route)
+  }
+
+  @Test
+  fun friendProfileRouteCreatesDefaultRepositoriesAndMapsShowcaseState() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val auth = mockk<FirebaseAuth>(relaxed = true)
+    val friendProfile =
+        FriendProfileData(
+            profile = PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9),
+            showcase =
+                listOf(
+                    FriendShowcaseEntry(
+                        id = "private-guide",
+                        title = "Louvre",
+                        location = "Paris, France",
+                        photoReference = "photo-reference",
+                        photoBytes = byteArrayOf(1, 2, 3),
+                        isWishlisted = true,
+                        isPrivate = true,
+                    )
+                ),
+        )
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    mockkConstructor(FirestoreFriendProfileRepository::class)
+    mockkConstructor(FirestoreWishlistRepository::class)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns auth
+      coEvery {
+        anyConstructed<FirestoreFriendProfileRepository>().getFriendProfile("friend-uid")
+      } returns friendProfile
+      coEvery { anyConstructed<FirestoreWishlistRepository>().isWishlisted(any()) } returns true
+      renderApp(
+          MutableStateFlow(AuthUIState(user = mock())),
+          publicProfileRepositoryOverride =
+              TestPublicProfileRepository(
+                  profiles = mapOf("friend-uid" to PublicProfile("friend-uid", "Alice"))
+              ),
+          savedGuideRepository = FakeSavedGuideRepository(),
+          friendRepository = friendRepository,
+      )
+      waitAndAssertDisplayed(C.Tag.home_screen_container)
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+      waitAndAssertDisplayed(C.Tag.friends_screen_container)
+      composeTestRule.waitUntil(timeoutMillis = 10_000) {
+        composeTestRule
+            .onAllNodesWithTag(C.Tag.friends_friend_row)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+      }
+      composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).performClick()
+      waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+      composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).assertTextEquals("Alice's profile")
+      composeTestRule.onNodeWithText("9").assertIsDisplayed()
+      composeTestRule.onNodeWithText("Louvre").assertIsDisplayed()
+      composeTestRule.onNodeWithText("This guide is private").assertIsDisplayed()
+    } finally {
+      unmockkConstructor(FirestoreWishlistRepository::class)
+      unmockkConstructor(FirestoreFriendProfileRepository::class)
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
   }
 
   @Test
@@ -2704,6 +2813,7 @@ class MainActivityNavigationTest {
       notificationNavigationEvents: Flow<NotificationNavigationRequest> = emptyFlow(),
       monumentSharingRepository: MonumentSharingRepository? = null,
       friendRepository: FriendRepository? = null,
+      friendProfileRepository: FriendProfileRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
   ) {
@@ -2760,6 +2870,7 @@ class MainActivityNavigationTest {
                           notificationInstallationRepositoryOverride,
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
+                      friendProfileRepository = friendProfileRepository,
                       wishlistRepository = wishlistRepository,
                   ),
               notificationNavigationOnLaunch = notificationNavigationOnLaunch,

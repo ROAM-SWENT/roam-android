@@ -85,7 +85,11 @@
     <string name="friend_profile_showcase_subtitle">Les meilleures découvertes de %1$s</string>
     <string name="friend_profile_showcase_empty">Aucune découverte à afficher pour le moment.</string>
     <string name="friend_profile_read_guide">Lire le guide &gt;</string>
+    <string name="friend_profile_private_guide">Ce guide est privé</string>
     <string name="friend_profile_photo_description">Photo de %1$s</string>
+    <string name="friend_profile_error">Impossible de charger ce profil. Veuillez réessayer.</string>
+    <string name="friend_profile_retry">Réessayer</string>
+    <string name="friend_profile_wishlist_error">Impossible de modifier vos envies. Veuillez réessayer.</string>
     <string name="friend_collection_title">Monuments de %1$s</string>
     <string name="friend_collection_error">Impossible de charger cette collection. Veuillez réessayer.</string>
     <string name="friend_collection_empty_title">Aucun monument partagé</string>
