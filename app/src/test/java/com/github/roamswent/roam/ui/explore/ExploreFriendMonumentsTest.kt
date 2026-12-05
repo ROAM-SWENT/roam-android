@@ -279,7 +279,7 @@ class ExploreFriendMonumentsTest {
         val refreshing = viewModel.filteredMap.value
         assertEquals(ExploreFriendsStatus.LOADING, refreshing.friendsStatus)
         assertEquals(selected, refreshing.selection)
-        assertEquals(loaded.friendGroups, refreshing.friendGroups)
+        assertEquals(loaded.monumentGroups, refreshing.monumentGroups)
         assertEquals(loaded.summaryMonumentCount, refreshing.summaryMonumentCount)
         assertTrue(savedSelections.isEmpty())
 
@@ -581,7 +581,7 @@ class ExploreFriendMonumentsTest {
 
     assertEquals(
         setOf("Q243", a.guideWishlistKey(), b.guideWishlistKey(), a.legacyWishlistKey()),
-        ExploreFriendPinGroup(listOf(a, b)).wishlistKeys(),
+        ExploreMonumentPinGroup(listOf(a, b)).wishlistKeys(),
     )
   }
 
