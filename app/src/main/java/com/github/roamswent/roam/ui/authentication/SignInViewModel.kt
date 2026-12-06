@@ -216,7 +216,21 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
       _uiState.update { it.copy(isLoading = true, errorMsg = null) }
       repository.reloadEmailVerificationStatus().fold({ verified ->
         if (verified) {
-          _uiState.update { it.copy(isLoading = false, verificationEmailSent = false) }
+          val refreshedUser = repository.currentUser()
+          _uiState.update { state ->
+            val updatedUser =
+                when {
+                  refreshedUser != null &&
+                      (state.user == null || refreshedUser.uid == state.user.uid) ->
+                      refreshedUser.copy(isEmailVerified = true)
+                  else -> state.user?.copy(isEmailVerified = true)
+                }
+            state.copy(
+                isLoading = false,
+                user = updatedUser,
+                verificationEmailSent = false,
+            )
+          }
           onVerified()
         } else {
           _uiState.update {
