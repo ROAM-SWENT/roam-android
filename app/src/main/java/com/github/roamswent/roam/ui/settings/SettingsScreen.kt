@@ -70,7 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -415,8 +415,8 @@ internal fun targetScrollForBottomAnchor(newMaxValue: Int, distanceFromBottom: I
 
 /**
  * Synchronously shifts [scrollState] so it remains [distanceFromBottom] pixels above
- * [scrollState.maxValue]. Intended to be called from layout callbacks (`onPlaced`) so the adjusted
- * offset is applied before the frame draws.
+ * [scrollState.maxValue]. Intended to be called from a `.layout` modifier immediately before
+ * `.verticalScroll` so the adjusted offset is applied before placement and draw.
  *
  * @param scrollState The [ScrollState] to adjust.
  * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
@@ -462,9 +462,8 @@ private fun SettingsContent(
   val scrollState = rememberScrollState()
   val currentLocaleTag = LocalConfiguration.current.locales[0]?.toLanguageTag().orEmpty()
   var pendingBottomDistance by remember { mutableStateOf<Int?>(null) }
-  var preChangeContentHeight by remember { mutableIntStateOf(0) }
+  var preChangeMaxValue by remember { mutableIntStateOf(0) }
   var preChangeLocaleTag by remember { mutableStateOf<String?>(null) }
-  var settingsContentHeight by remember { mutableIntStateOf(0) }
 
   LaunchedEffect(selectedTab) { pendingBottomDistance = null }
   LaunchedEffect(scrollState.isScrollInProgress) {
@@ -503,6 +502,16 @@ private fun SettingsContent(
                       Modifier
                     }
                 )
+                .layout { measurable, constraints ->
+                  val placeable = measurable.measure(constraints)
+                  val anchor = pendingBottomDistance
+                  if (anchor != null && scrollState.maxValue != preChangeMaxValue) {
+                    syncScrollToBottomAnchor(scrollState, anchor)
+                    pendingBottomDistance = null
+                    preChangeLocaleTag = null
+                  }
+                  layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                }
                 .verticalScroll(scrollState)
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
@@ -551,19 +560,7 @@ private fun SettingsContent(
             )
         ProfileTab.Settings ->
             Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .onPlaced { coordinates ->
-                          val height = coordinates.size.height
-                          settingsContentHeight = height
-                          val anchor = pendingBottomDistance
-                          if (anchor != null && height != preChangeContentHeight) {
-                            syncScrollToBottomAnchor(scrollState, anchor)
-                            pendingBottomDistance = null
-                            preChangeLocaleTag = null
-                          }
-                        }
-                        .testTag(C.Tag.profile_settings_container),
+                modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_settings_container),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
               ProfileCard(
@@ -593,7 +590,7 @@ private fun SettingsContent(
               )
               LanguageCard(
                   onBeforeLocaleChange = {
-                    preChangeContentHeight = settingsContentHeight
+                    preChangeMaxValue = scrollState.maxValue
                     preChangeLocaleTag = currentLocaleTag
                     pendingBottomDistance =
                         (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
