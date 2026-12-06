@@ -1,4 +1,5 @@
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.tts
 
 import com.github.roamswent.roam.model.ai.GuideMilestone
@@ -16,6 +17,7 @@ class GuideSpeechFormatterTest {
       history: String = "Built in 1889.",
       facts: List<String> = listOf("It grows taller in summer."),
       culture: String = "A symbol of Paris.",
+      language: String = "en",
       sections: List<GuideSection> = listOf(GuideSection("Architecture", "An iron lattice.")),
       overview: String? = "An iron landmark.",
       timeline: List<GuideMilestone> = listOf(GuideMilestone(1889, "Opened.")),
@@ -26,7 +28,7 @@ class GuideSpeechFormatterTest {
           history = history,
           facts = facts,
           culture = culture,
-          language = "en",
+          language = language,
           sections = sections,
           interestCount = 1,
           overview = overview,
@@ -426,5 +428,92 @@ class GuideSpeechFormatterTest {
     assertThrows(IllegalArgumentException::class.java) {
       GuideSpeechFormatter.format(guide(), maxChunkLength = -1)
     }
+  }
+
+  @Test
+  fun stripsIndentedHeadingsExtendedListMarkersAndDropsEmptyMarkerLines() {
+    val chunks =
+        GuideSpeechFormatter.format(
+            guide(
+                monumentName = "  ## Architecture",
+                overview = "- First\n  - Nested\n  + Plus\n  * Star\n  • Dot",
+                history = "1. One\n  2) Two\n10. Ten\n  ##   \n  -   \nKept line.",
+                facts = emptyList(),
+                culture = "",
+                sections = emptyList(),
+                timeline = emptyList(),
+            ),
+        )
+
+    assertEquals(
+        listOf(
+            "Architecture",
+            "First",
+            "Nested",
+            "Plus",
+            "Star",
+            "Dot",
+            "One",
+            "Two",
+            "Ten",
+            "Kept line.",
+        ),
+        chunks,
+    )
+  }
+
+  @Test
+  fun preservesFrenchDottedAbbreviationsWhenSplittingSentences() {
+    val chunks =
+        GuideSpeechFormatter.format(
+            guide(
+                monumentName = "",
+                overview = "Fondée en 52 av. J.-C. La ville prospère.",
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                language = "fr",
+                sections = emptyList(),
+                timeline = emptyList(),
+            ),
+            maxChunkLength = 25,
+        )
+
+    assertEquals(listOf("Fondée en 52 av. J.-C.", "La ville prospère."), chunks)
+  }
+
+  @Test
+  fun splitsCjkSentencesAndFallsBackToDefaultLocaleWhenLanguageIsBlank() {
+    val jaChunks =
+        GuideSpeechFormatter.format(
+            guide(
+                monumentName = "",
+                overview = "東京タワーは高いです。夜のライトアップが美しいです。",
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                language = "ja",
+                sections = emptyList(),
+                timeline = emptyList(),
+            ),
+            maxChunkLength = 15,
+        )
+    assertEquals(listOf("東京タワーは高いです。", "夜のライトアップが美しいです。"), jaChunks)
+
+    val defaultLocaleChunks =
+        GuideSpeechFormatter.format(
+            guide(
+                monumentName = "",
+                overview = "First sentence here. Second sentence here.",
+                history = "",
+                facts = emptyList(),
+                culture = "",
+                language = "",
+                sections = emptyList(),
+                timeline = emptyList(),
+            ),
+            maxChunkLength = 25,
+        )
+    assertEquals(listOf("First sentence here.", "Second sentence here."), defaultLocaleChunks)
   }
 }
