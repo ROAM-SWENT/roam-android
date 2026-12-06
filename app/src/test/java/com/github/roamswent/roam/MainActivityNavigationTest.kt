@@ -102,6 +102,9 @@ import com.github.roamswent.roam.ui.notifications.FriendRequestNotifications
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationParser
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
+import com.github.roamswent.roam.ui.profile.ActivityCalendar
+import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
@@ -118,6 +121,8 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1002,6 +1007,53 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.collection_grid)
     assertEquals(listOf(Routes.Home, Routes.Collection), backStackRoutes(navController))
+  }
+
+  @Test
+  fun monumentTappedInProfileActivityOpensItsDetail() {
+    lateinit var navController: NavHostController
+    val today = LocalDate.now()
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A symbol of Paris.",
+            discoveryDate = System.currentTimeMillis(),
+        )
+    val overviewViewModel = mock<ProfileOverviewViewModel>()
+    whenever(overviewViewModel.uiState)
+        .thenReturn(
+            MutableStateFlow(
+                ProfileOverviewUiState(
+                    hasLoaded = true,
+                    activity = ActivityCalendar.from(listOf(guide), today, ZoneId.systemDefault()),
+                )
+            )
+        )
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(listOf(guide)),
+        profileOverviewViewModel = overviewViewModel,
+    )
+    navigateToSettings(navController)
+    waitFor(C.Tag.profile_activity_card)
+    composeTestRule.onNodeWithTag(C.Tag.profile_activity_card).performScrollTo()
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_activity_day_prefix + today).performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_activity_sheet_item_prefix + "eiffel")
+        .performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Eiffel Tower")
+    assertEquals(
+        listOf(Routes.Home, Routes.Settings, Routes.MonumentDetailPattern),
+        backStackRoutes(navController),
+    )
   }
 
   /** Home lists recent scans from the shared repository; tapping one opens its guide. */
@@ -2330,12 +2382,14 @@ class MainActivityNavigationTest {
       isOnlineOverride: Boolean? = true,
       captureSender: CaptureSender? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
+      profileOverviewViewModel: ProfileOverviewViewModel? = null,
   ) {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = onNavControllerReady,
         savedGuideRepository = savedGuideRepository,
+        profileOverviewViewModel = profileOverviewViewModel,
         isOnlineOverride = isOnlineOverride,
         captureSender = captureSender,
         activityResultRegistryOwner = activityResultRegistryOwner,
@@ -2804,6 +2858,7 @@ class MainActivityNavigationTest {
       onSignInClickOverride: ((() -> Unit) -> Unit)? = null,
       onNavControllerReady: (NavHostController) -> Unit = {},
       settingsViewModel: SettingsViewModel? = null,
+      profileOverviewViewModel: ProfileOverviewViewModel? = null,
       savedGuideRepository: FakeSavedGuideRepository? = null,
       isOnlineOverride: Boolean? = true,
       publicProfileRepositoryOverride: TestPublicProfileRepository = TestPublicProfileRepository(),
@@ -2863,6 +2918,7 @@ class MainActivityNavigationTest {
                       captureSender = captureSender,
                       onSignInClick = onSignInClickOverride,
                       settingsViewModel = settingsViewModel,
+                      profileOverviewViewModel = profileOverviewViewModel,
                       savedGuideRepository = savedGuideRepository,
                       isOnline = isOnlineOverride,
                       publicProfileRepository = publicProfileRepositoryOverride,

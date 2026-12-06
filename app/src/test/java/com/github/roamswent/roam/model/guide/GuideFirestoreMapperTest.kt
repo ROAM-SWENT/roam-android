@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 
 package com.github.roamswent.roam.model.guide
 
@@ -99,6 +100,55 @@ class GuideFirestoreMapperTest {
 
     assertFalse(fields.containsKey(GuideFirestoreMapper.WIKIDATA_ID_FIELD))
     assertNull(GuideFirestoreMapper.fromFields(guide.id, fields).wikidataId)
+  }
+
+  @Test
+  fun languageRoundTripsAndIsTrimmed() {
+    val withLanguage = guide.copy(language = "fr")
+
+    val fields = GuideFirestoreMapper.toFields(withLanguage)
+    assertEquals("fr", fields[GuideFirestoreMapper.LANGUAGE_FIELD])
+    assertEquals(withLanguage, GuideFirestoreMapper.fromFields(guide.id, fields))
+    assertEquals(
+        withLanguage.hashCode(),
+        GuideFirestoreMapper.fromFields(guide.id, fields).hashCode(),
+    )
+
+    val padded = GuideFirestoreMapper.toFields(guide.copy(language = " fr "))
+    assertEquals("fr", padded[GuideFirestoreMapper.LANGUAGE_FIELD])
+    assertEquals("fr", GuideFirestoreMapper.fromFields(guide.id, padded).language)
+  }
+
+  @Test
+  fun nullOrBlankLanguageIsOmittedFromTheStoredFields() {
+    assertFalse(
+        GuideFirestoreMapper.toFields(guide).containsKey(GuideFirestoreMapper.LANGUAGE_FIELD)
+    )
+    assertFalse(
+        GuideFirestoreMapper.toFields(guide.copy(language = ""))
+            .containsKey(GuideFirestoreMapper.LANGUAGE_FIELD)
+    )
+    assertFalse(
+        GuideFirestoreMapper.toFields(guide.copy(language = " \t "))
+            .containsKey(GuideFirestoreMapper.LANGUAGE_FIELD)
+    )
+  }
+
+  @Test
+  fun legacyBlankOrNonStringLanguageReadsAsNullAndKeepsTheGuide() {
+    val legacyFields = GuideFirestoreMapper.toFields(guide).toMutableMap()
+    legacyFields.remove(GuideFirestoreMapper.LANGUAGE_FIELD)
+    assertNull(GuideFirestoreMapper.fromFields(guide.id, legacyFields).language)
+    assertEquals(guide, GuideFirestoreMapper.fromFields(guide.id, legacyFields))
+
+    listOf<Any>("", " \t ", 123, 1.5, true, listOf("fr"), mapOf("tag" to "fr")).forEach { stored ->
+      val fields =
+          GuideFirestoreMapper.toFields(guide) + (GuideFirestoreMapper.LANGUAGE_FIELD to stored)
+
+      val restored = GuideFirestoreMapper.fromFields(guide.id, fields)
+      assertNull("expected null language for $stored", restored.language)
+      assertEquals("guide changed for $stored", guide, restored)
+    }
   }
 
   @Test
@@ -309,5 +359,58 @@ class GuideFirestoreMapperTest {
 
     val restoredInvalidType = GuideFirestoreMapper.fromFields(guide.id, invalidTypeFields)
     assertEquals(ShareAudience.NONE, restoredInvalidType.shareSettings.audience)
+  }
+
+  @Test
+  fun fromFieldsSkipsUnusableSectionRowsButKeepsTheValidOnes() {
+    val fields =
+        GuideFirestoreMapper.toFields(guide) +
+            ("sections" to
+                listOf(
+                    mapOf("title" to "Architecture", "content" to "A detailed paragraph."),
+                    "not a map",
+                    emptyMap<String, Any>(),
+                    mapOf("content" to "Content without a title"),
+                    mapOf("title" to 5, "content" to "Non-string title"),
+                    mapOf("title" to "Title without content"),
+                    mapOf("title" to "Valid", "content" to "Valid content"),
+                ))
+
+    val restored = GuideFirestoreMapper.fromFields(guide.id, fields)
+
+    assertEquals(
+        listOf(
+            GuideSection("Architecture", "A detailed paragraph."),
+            GuideSection("Valid", "Valid content"),
+        ),
+        restored.sections,
+    )
+
+    // A sections field that is not a list at all reads as no sections.
+    val notAList = GuideFirestoreMapper.toFields(guide) + ("sections" to "not a list")
+    assertEquals(
+        emptyList<GuideSection>(),
+        GuideFirestoreMapper.fromFields(guide.id, notAList).sections,
+    )
+  }
+
+  @Test
+  fun fromFieldsRejectsInvalidLocationFields() {
+    listOf<Any>(
+            "not a map",
+            mapOf("latitude" to "north", "longitude" to 2.2945),
+            mapOf("latitude" to 48.8584, "longitude" to "east"),
+            mapOf("latitude" to 48.8584),
+            emptyMap<String, Any>(),
+        )
+        .forEach { location ->
+          val fields =
+              GuideFirestoreMapper.toFields(guide) +
+                  (GuideFirestoreMapper.LOCATION_FIELD to location)
+
+          assertThrows("expected failure for $location", IllegalStateException::class.java) {
+            GuideFirestoreMapper.fromFields(guide.id, fields)
+          }
+        }
   }
 }
