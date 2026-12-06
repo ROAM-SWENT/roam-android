@@ -110,6 +110,7 @@ import com.github.roamswent.roam.ui.home.RecentScansViewModel
 import com.github.roamswent.roam.ui.home.rememberInternetConnectivity
 import com.github.roamswent.roam.ui.monumentDetail.SavedMonumentDetailRoute
 import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
+import com.github.roamswent.roam.ui.navigation.NavigationTransitions
 import com.github.roamswent.roam.ui.navigation.OfflineAction
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.navigation.rememberOfflineActionGate
@@ -565,7 +566,16 @@ internal fun RoamApp(
       modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container },
       color = MaterialTheme.colorScheme.background,
   ) {
-    NavHost(navController = navController, startDestination = Routes.SignIn) {
+    NavHost(
+        navController = navController,
+        startDestination = Routes.SignIn,
+        enterTransition = NavigationTransitions.enter,
+        exitTransition = NavigationTransitions.exit,
+        popEnterTransition = NavigationTransitions.enter,
+        popExitTransition = NavigationTransitions.exit,
+        predictivePopEnterTransition = NavigationTransitions.predictivePopEnter,
+        predictivePopExitTransition = NavigationTransitions.predictivePopExit,
+    ) {
       composable(Routes.SignIn) {
         SignInScreen(
             authViewModel = authViewModel,
