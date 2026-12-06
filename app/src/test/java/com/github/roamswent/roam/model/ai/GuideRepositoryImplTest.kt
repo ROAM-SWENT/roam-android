@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -38,6 +39,17 @@ class GuideRepositoryImplTest {
     assertEquals("Eiffel Tower", guide.monumentName)
     assertEquals("fr", guide.language)
     assertTrue(gemini.prompts.single().contains("Write the text fields in fr."))
+  }
+
+  @Test
+  fun fallsBackToRequestedLanguageWhenGeminiReturnsInvalidLanguageTag() = runBlocking {
+    val invalidLangGuide = validGuide.replace("\"language\":\"fr\"", "\"language\":\"français\"")
+    val gemini = FakeGeminiClient(reply(invalidLangGuide))
+    val guide =
+        repository(FakeImageScreen(verdict()), gemini)
+            .guideFor(request().copy(preferences = UserPreferences(language = "fr")))
+
+    assertEquals("fr", guide.language)
   }
 
   @Test

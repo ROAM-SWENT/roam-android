@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.model.guide
 
 import com.github.roamswent.roam.model.ai.GuideMilestone
@@ -36,6 +37,11 @@ data class Guide(
      * it may still name the wrong item.
      */
     val wikidataId: String? = null,
+    /**
+     * The BCP-47 language tag the AI generated this guide in, such as `en-US`, or null for legacy
+     * guides saved before this field existed.
+     */
+    val language: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
       other is Guide &&
@@ -55,7 +61,8 @@ data class Guide(
           sharingEligibility == other.sharingEligibility &&
           overview == other.overview &&
           timeline == other.timeline &&
-          wikidataId == other.wikidataId
+          wikidataId == other.wikidataId &&
+          language == other.language
 
   override fun hashCode(): Int {
     var result = id.hashCode()
@@ -75,6 +82,7 @@ data class Guide(
     result = 31 * result + (overview?.hashCode() ?: 0)
     result = 31 * result + timeline.hashCode()
     result = 31 * result + (wikidataId?.hashCode() ?: 0)
+    result = 31 * result + (language?.hashCode() ?: 0)
     return result
   }
 }
