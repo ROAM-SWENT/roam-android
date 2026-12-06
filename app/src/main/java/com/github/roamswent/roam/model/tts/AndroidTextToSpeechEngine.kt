@@ -1,10 +1,12 @@
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.tts
 
 import android.content.Context
 import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.LocaleManagerCompat
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +32,10 @@ class AndroidTextToSpeechEngine(
         { ctx, listener ->
           TextToSpeech(ctx, listener)
         },
-    private val defaultLocaleProvider: () -> Locale = { Locale.getDefault() },
+    private val defaultLocaleProvider: () -> Locale = {
+      runCatching { LocaleManagerCompat.getSystemLocales(context.applicationContext ?: context)[0] }
+          .getOrNull() ?: Locale.getDefault()
+    },
 ) : GuideSpeechEngine {
 
   private val appContext: Context = context.applicationContext ?: context
@@ -43,12 +48,11 @@ class AndroidTextToSpeechEngine(
   private var isInitialized = false
   private var isCreatingTts = false
   private var pendingSyncInitStatus: Int? = null
+  private var engineGeneration = 0
   private var sessionId = 0
   private var chunks: List<String> = emptyList()
   private var currentChunkIndex = 0
   private var pendingLanguageTag: String? = null
-
-  private val onInitListener = TextToSpeech.OnInitListener { status -> onInit(status) }
 
   private val utteranceListener =
       object : UtteranceProgressListener() {
@@ -94,7 +98,9 @@ class AndroidTextToSpeechEngine(
   private fun createEngine() {
     isCreatingTts = true
     pendingSyncInitStatus = null
-    val created = ttsFactory(appContext, onInitListener)
+    val generation = ++engineGeneration
+    val created =
+        ttsFactory(appContext, TextToSpeech.OnInitListener { status -> onInit(generation, status) })
     tts = created
     isCreatingTts = false
     val syncStatus = pendingSyncInitStatus
@@ -105,12 +111,13 @@ class AndroidTextToSpeechEngine(
   }
 
   /**
-   * Routes the engine's init result: a result arriving while [createEngine] still runs is parked
-   * for it to handle; anything else goes to [handleInit], unless the engine was released since the
-   * callback was queued.
+   * Routes the engine's init result: callbacks from a superseded [generation] are ignored, a result
+   * arriving while [createEngine] still runs is parked for it to handle, and anything else goes to
+   * [handleInit], unless the engine was released since the callback was queued.
    */
-  private fun onInit(status: Int) {
+  private fun onInit(generation: Int, status: Int) {
     synchronized(lock) {
+      if (generation != engineGeneration) return
       if (isCreatingTts) {
         pendingSyncInitStatus = status
         return
@@ -122,14 +129,19 @@ class AndroidTextToSpeechEngine(
 
   /**
    * Applies an init result to [engine]: a failure shuts the engine down and reports
-   * [TtsError.INIT_FAILED], a success configures it and starts the pending session, if any.
+   * [TtsError.INIT_FAILED] when playback is still [TtsPlaybackState.LOADING], while a success
+   * configures it and starts the pending session, if any.
    */
   private fun handleInit(status: Int, engine: TextToSpeech) {
     if (status != TextToSpeech.SUCCESS) {
       engine.shutdown()
       tts = null
       isInitialized = false
-      transitionTo(TtsPlaybackState.IDLE, TtsError.INIT_FAILED)
+      chunks = emptyList()
+      currentChunkIndex = 0
+      if (mutableState.value.playbackState == TtsPlaybackState.LOADING) {
+        transitionTo(TtsPlaybackState.IDLE, TtsError.INIT_FAILED)
+      }
       return
     }
     engine.setAudioAttributes(
@@ -182,6 +194,7 @@ class AndroidTextToSpeechEngine(
 
   override fun release() {
     synchronized(lock) {
+      engineGeneration++
       sessionId++
       tts?.stop()
       tts?.shutdown()
@@ -193,44 +206,61 @@ class AndroidTextToSpeechEngine(
     }
   }
 
+  private data class LanguageSelection(val canSpeak: Boolean, val error: TtsError?)
+
+  private fun isLanguageAvailable(result: Int): Boolean =
+      result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
+
   /**
    * Queues [engine]'s session chunks from [startIndex], applying the session language first and
-   * transitioning to [TtsPlaybackState.PLAYING], or to idle with [TtsError.SYNTHESIS_ERROR] when
-   * the engine rejects a chunk.
+   * transitioning to [TtsPlaybackState.PLAYING], or to idle with an error when no usable voice is
+   * available or the engine rejects a chunk.
    */
   private fun enqueueFrom(engine: TextToSpeech, startIndex: Int) {
-    val languageError = applyLanguage(engine, pendingLanguageTag)
+    val selection = applyLanguage(engine, pendingLanguageTag)
+    if (!selection.canSpeak) {
+      sessionId++
+      chunks = emptyList()
+      currentChunkIndex = 0
+      transitionTo(TtsPlaybackState.IDLE, selection.error)
+      return
+    }
     val activeSession = sessionId
     for (index in startIndex..chunks.lastIndex) {
       val queueMode = if (index == startIndex) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
       val result = engine.speak(chunks[index], queueMode, null, "${activeSession}_$index")
       if (result == TextToSpeech.ERROR) {
+        sessionId++
         engine.stop()
+        chunks = emptyList()
         currentChunkIndex = 0
         transitionTo(TtsPlaybackState.IDLE, TtsError.SYNTHESIS_ERROR)
         return
       }
     }
     currentChunkIndex = startIndex
-    transitionTo(TtsPlaybackState.PLAYING, languageError)
+    transitionTo(TtsPlaybackState.PLAYING, selection.error)
   }
 
   /**
-   * Sets [engine]'s speech locale for [languageTag], falling back to the device default when the
-   * engine lacks the requested language.
-   *
-   * @return [TtsError.LANGUAGE_UNSUPPORTED] after a fallback, null when the language applies.
+   * Sets [engine]'s speech locale for [languageTag], falling back to the system locale and then the
+   * engine's default voice when the requested language is unavailable.
    */
-  private fun applyLanguage(engine: TextToSpeech, languageTag: String?): TtsError? {
+  private fun applyLanguage(engine: TextToSpeech, languageTag: String?): LanguageSelection {
+    val systemLocale = defaultLocaleProvider()
     val target =
-        if (languageTag.isNullOrBlank()) defaultLocaleProvider()
-        else Locale.forLanguageTag(languageTag.trim())
-    val result = engine.setLanguage(target)
-    if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-      engine.setLanguage(defaultLocaleProvider())
-      return TtsError.LANGUAGE_UNSUPPORTED
+        if (languageTag.isNullOrBlank()) systemLocale else Locale.forLanguageTag(languageTag.trim())
+    if (isLanguageAvailable(engine.setLanguage(target))) {
+      return LanguageSelection(canSpeak = true, error = null)
     }
-    return null
+    if (target != systemLocale && isLanguageAvailable(engine.setLanguage(systemLocale))) {
+      return LanguageSelection(canSpeak = true, error = TtsError.LANGUAGE_UNSUPPORTED)
+    }
+    val defaultVoice = engine.defaultVoice
+    if (defaultVoice != null && engine.setVoice(defaultVoice) == TextToSpeech.SUCCESS) {
+      return LanguageSelection(canSpeak = true, error = TtsError.LANGUAGE_UNSUPPORTED)
+    }
+    return LanguageSelection(canSpeak = false, error = TtsError.LANGUAGE_UNSUPPORTED)
   }
 
   private fun onUtteranceStart(utteranceId: String?) {
@@ -245,12 +275,17 @@ class AndroidTextToSpeechEngine(
     if (chunkIndex >= chunks.lastIndex) {
       currentChunkIndex = 0
       transitionTo(TtsPlaybackState.IDLE)
+    } else {
+      currentChunkIndex = maxOf(currentChunkIndex, chunkIndex + 1)
     }
   }
 
   private fun onUtteranceError(utteranceId: String?) {
     val (session, _) = parseUtteranceId(utteranceId) ?: return
     if (session != sessionId) return
+    sessionId++
+    tts?.stop()
+    chunks = emptyList()
     currentChunkIndex = 0
     transitionTo(TtsPlaybackState.IDLE, TtsError.SYNTHESIS_ERROR)
   }
