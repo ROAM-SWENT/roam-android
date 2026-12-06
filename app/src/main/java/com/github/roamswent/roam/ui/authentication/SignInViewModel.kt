@@ -1,6 +1,7 @@
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.authentication
@@ -14,11 +15,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.authentication.AuthRepository
-import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.authentication.PasswordPolicy
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.firebase.auth.EmailAuthProvider
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -34,14 +33,14 @@ data class AuthError(
  *
  * @property isLoading Whether an authentication operation is in progress.
  * @property isRestoringSession Whether the initial authentication state is still being resolved.
- * @property user The currently signed-in [FirebaseUser], or null if not signed in.
+ * @property user The currently signed-in [AuthenticatedUser], or null if not signed in.
  * @property errorMsg An error message to display, or null if there is no error.
  * @property signOutCompleted True after the cached signed-in user is cleared by sign-out.
  */
 data class AuthUIState(
     val isLoading: Boolean = false,
     val isRestoringSession: Boolean = false,
-    val user: FirebaseUser? = null,
+    val user: AuthenticatedUser? = null,
     val errorMsg: AuthError? = null,
     val signOutCompleted: Boolean = false,
     val verificationEmailSent: Boolean = false,
@@ -50,18 +49,15 @@ data class AuthUIState(
     val passwordResetError: AuthError? = null,
 )
 
-fun isUnverifiedEmailPasswordUser(user: FirebaseUser?): Boolean =
-    user != null &&
-        !user.isEmailVerified &&
-        user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+fun isUnverifiedEmailPasswordUser(user: AuthenticatedUser?): Boolean =
+    user != null && !user.isEmailVerified && user.hasEmailPasswordProvider
 
 /**
  * ViewModel for the Sign-In view.
  *
  * @property repository The repository used to perform authentication operations.
  */
-class SignInViewModel(private val repository: AuthRepository = AuthRepositoryFirebase()) :
-    ViewModel() {
+class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
 
   // Firebase restores the cached user locally, including when the device is offline.
   private val _uiState =

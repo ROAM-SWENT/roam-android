@@ -13,9 +13,10 @@ import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,7 @@ internal constructor(
       SharedPreferencesPendingAchievementEvaluationStore(it)
     },
     private val achievementEvaluationTimeoutMillis: Long = ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS,
+    private val authRepositoryFactory: () -> AuthRepository = { AuthRepositoryFirebase() },
 ) : BroadcastReceiver() {
   /**
    * Default constructor required by the Android framework for [BroadcastReceiver] instantiation.
@@ -47,6 +49,7 @@ internal constructor(
             SharedPreferencesPendingAchievementEvaluationStore(it)
           },
           achievementEvaluationTimeoutMillis = ACHIEVEMENT_EVALUATION_TIMEOUT_MILLIS,
+          authRepositoryFactory = { AuthRepositoryFirebase() },
       )
 
   /**
@@ -70,7 +73,7 @@ internal constructor(
       Log.w(TAG, "Ignoring an invalid friend-request notification action.")
       return
     }
-    if (FirebaseAuth.getInstance().currentUser?.uid != recipientUid) {
+    if (authRepositoryFactory().currentUser()?.uid != recipientUid) {
       Log.w(TAG, "Ignoring a notification action for a different account.")
       FriendRequestNotifications.cancel(context, requestId)
       return

@@ -2,6 +2,7 @@
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.authentication
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.OnBrand
 import com.github.roamswent.roam.ui.theme.ScanTeal
@@ -61,7 +63,7 @@ import com.github.roamswent.roam.ui.theme.isDark
 
 @Composable
 fun SignInScreen(
-    authViewModel: SignInViewModel = viewModel(),
+    authViewModel: SignInViewModel = viewModel { SignInViewModel(AuthRepositoryFirebase()) },
     credentialManager: CredentialManager = CredentialManager.create(LocalContext.current),
     onSignedIn: () -> Unit = {},
     onSignUp: () -> Unit = {},

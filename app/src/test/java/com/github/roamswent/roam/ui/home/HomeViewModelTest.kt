@@ -1,14 +1,15 @@
 /*
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.home
 
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
-import com.google.firebase.auth.FirebaseUser
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -49,18 +50,23 @@ class HomeViewModelTest {
     Dispatchers.resetMain()
   }
 
-  private fun mockUser(displayName: String?, email: String?): FirebaseUser {
-    val user = mockk<FirebaseUser>()
-    every { user.uid } returns "user-id"
-    every { user.displayName } returns displayName
-    every { user.email } returns email
-    return user
-  }
+  private fun authenticatedUser(
+      displayName: String?,
+      email: String?,
+      uid: String = "user-id",
+  ): AuthenticatedUser =
+      AuthenticatedUser(
+          uid = uid,
+          displayName = displayName,
+          email = email,
+          isEmailVerified = true,
+          hasEmailPasswordProvider = false,
+      )
 
   @Test
   fun publicProfileLoadsAvatarBytes() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Google Name", email = null)
+        val user = authenticatedUser(displayName = "Google Name", email = null)
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val avatarBytes = byteArrayOf(1, 2, 3)
@@ -78,7 +84,7 @@ class HomeViewModelTest {
   @Test
   fun recreatedViewModelImmediatelyUsesCachedProfile() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Google Name", email = null)
+        val user = authenticatedUser(displayName = "Google Name", email = null)
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val publicProfileRepository = mockk<PublicProfileRepository>()
@@ -97,10 +103,8 @@ class HomeViewModelTest {
   @Test
   fun changingUsersClearsCachedProfileBeforeNewLookupCompletes() =
       runTest(dispatcher) {
-        val userA = mockUser(displayName = "User A", email = null)
-        val userB = mockUser(displayName = "User B", email = null)
-        every { userA.uid } returns "uid-a"
-        every { userB.uid } returns "uid-b"
+        val userA = authenticatedUser(displayName = "User A", email = null, uid = "uid-a")
+        val userB = authenticatedUser(displayName = "User B", email = null, uid = "uid-b")
         every { repository.currentUser() } returns userA
         every { repository.currentUserFlow() } returns flowOf(userB)
         val secondLookup = CompletableDeferred<PublicProfile?>()
@@ -129,7 +133,7 @@ class HomeViewModelTest {
 
   @Test
   fun seedUsesCurrentUserImmediately() {
-    val user = mockUser(displayName = "Ada Lovelace", email = null)
+    val user = authenticatedUser(displayName = "Ada Lovelace", email = null)
     every { repository.currentUser() } returns user
     every { repository.currentUserFlow() } returns emptyFlow()
 
@@ -150,7 +154,7 @@ class HomeViewModelTest {
 
   @Test
   fun seedFallsBackToEmailLocalPart() {
-    val user = mockUser(displayName = "", email = "grace.hopper@example.com")
+    val user = authenticatedUser(displayName = "", email = "grace.hopper@example.com")
     every { repository.currentUser() } returns user
     every { repository.currentUserFlow() } returns emptyFlow()
 
@@ -161,8 +165,19 @@ class HomeViewModelTest {
 
   @Test
   fun seedHandlesBlankDisplayName() {
-    val user = mockUser(displayName = " ", email = null)
+    val user = authenticatedUser(displayName = " ", email = null)
     every { repository.currentUser() } returns user
+    every { repository.currentUserFlow() } returns emptyFlow()
+
+    val viewModel = HomeViewModel(repository)
+
+    assertEquals(HomeViewModel.DEFAULT_USER_NAME, viewModel.userName.value)
+  }
+
+  @Test
+  fun seedHandlesBlankEmailFallbackToDefault() {
+    val blankEmailUser = authenticatedUser(displayName = " ", email = "   ")
+    every { repository.currentUser() } returns blankEmailUser
     every { repository.currentUserFlow() } returns emptyFlow()
 
     val viewModel = HomeViewModel(repository)
@@ -173,7 +188,7 @@ class HomeViewModelTest {
   @Test
   fun flowUpdatesNameOnAuthChange() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Grace Hopper", email = null)
+        val user = authenticatedUser(displayName = "Grace Hopper", email = null)
         every { repository.currentUser() } returns null
         every { repository.currentUserFlow() } returns flowOf(user)
 
@@ -189,7 +204,7 @@ class HomeViewModelTest {
   fun flowSignOutRestoresDefault() =
       runTest(dispatcher) {
         every { repository.currentUser() } returns
-            mockUser(displayName = "Ada Lovelace", email = null)
+            authenticatedUser(displayName = "Ada Lovelace", email = null)
         every { repository.currentUserFlow() } returns flowOf(null)
 
         val viewModel = HomeViewModel(repository)
@@ -203,7 +218,7 @@ class HomeViewModelTest {
   @Test
   fun flowFallsBackToEmailLocalPart() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "", email = "grace.hopper@example.com")
+        val user = authenticatedUser(displayName = "", email = "grace.hopper@example.com")
         every { repository.currentUser() } returns null
         every { repository.currentUserFlow() } returns flowOf(user)
 
@@ -217,8 +232,8 @@ class HomeViewModelTest {
   @Test
   fun seedImmediatelyThenFlowChange() =
       runTest(dispatcher) {
-        val userA = mockUser(displayName = "Ada Lovelace", email = null)
-        val userB = mockUser(displayName = "Grace Hopper", email = null)
+        val userA = authenticatedUser(displayName = "Ada Lovelace", email = null)
+        val userB = authenticatedUser(displayName = "Grace Hopper", email = null)
         every { repository.currentUser() } returns userA
         every { repository.currentUserFlow() } returns flowOf(userB)
 
@@ -233,8 +248,7 @@ class HomeViewModelTest {
   @Test
   fun publicUsernameOverridesAuthenticationDisplayName() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Ada Lovelace", email = null)
-        every { user.uid } returns "uid"
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val publicProfileRepository = mockk<PublicProfileRepository>()
@@ -250,8 +264,7 @@ class HomeViewModelTest {
   @Test
   fun refreshUserNamePicksUpUsernameRenamedInSettings() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Ada Lovelace", email = null)
-        every { user.uid } returns "uid"
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val publicProfileRepository = mockk<PublicProfileRepository>()
@@ -273,8 +286,7 @@ class HomeViewModelTest {
   @Test
   fun refreshUserNameKeepsCurrentUsernameVisibleUntilProfileLoads() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Ada Lovelace", email = null)
-        every { user.uid } returns "uid"
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val refreshedProfile = CompletableDeferred<PublicProfile?>()
@@ -301,10 +313,8 @@ class HomeViewModelTest {
   @Test
   fun authUidChangeClearsUsernameUntilNewPublicProfileLoads() =
       runTest(dispatcher) {
-        val userA = mockUser(displayName = "Ada Lovelace", email = null)
-        val userB = mockUser(displayName = "Grace Hopper", email = null)
-        every { userA.uid } returns "uid-a"
-        every { userB.uid } returns "uid-b"
+        val userA = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid-a")
+        val userB = authenticatedUser(displayName = "Grace Hopper", email = null, uid = "uid-b")
         every { repository.currentUser() } returns userA
         every { repository.currentUserFlow() } returns flowOf(userB)
         val newProfile = CompletableDeferred<PublicProfile?>()
@@ -330,8 +340,7 @@ class HomeViewModelTest {
   @Test
   fun cancelledPublicProfileLookupIsNotConvertedToFallback() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Ada Lovelace", email = null)
-        every { user.uid } returns "uid"
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val firstLookup = CompletableDeferred<PublicProfile?>()
@@ -357,8 +366,7 @@ class HomeViewModelTest {
   @Test
   fun initialPublicProfileLookupFailurePreservesDefaultUsername() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Ada Lovelace", email = null)
-        every { user.uid } returns "uid"
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val publicProfileRepository = mockk<PublicProfileRepository>()
@@ -374,8 +382,7 @@ class HomeViewModelTest {
   @Test
   fun missingOrFailedRefreshPreservesLastKnownUsername() =
       runTest(dispatcher) {
-        val user = mockUser(displayName = "Ada Lovelace", email = null)
-        every { user.uid } returns "uid"
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val publicProfileRepository = mockk<PublicProfileRepository>()
