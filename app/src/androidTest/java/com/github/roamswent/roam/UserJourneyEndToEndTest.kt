@@ -11,18 +11,28 @@ package com.github.roamswent.roam
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,6 +53,9 @@ import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.ai.NetworkUnavailableException
 import com.github.roamswent.roam.model.ai.ScreenVerdict
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
+import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
@@ -77,6 +90,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,6 +98,19 @@ import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+/** Fixed position of the fake device, returned by [FakeLocationProvider]. */
+private val DEVICE_LOCATION = Coordinates(48.85837, 2.29448)
+
+/**
+ * Where the fake gallery photo was taken, per its EXIF GPS metadata. It is within 1 km of the Arc
+ * de Triomphe reply's monument position but differs from [DEVICE_LOCATION], so the journey can tell
+ * which one a gallery scan used.
+ */
+private val GALLERY_PHOTO_LOCATION = Coordinates(48.8600, 2.2960)
+
+/** EXIF stores coordinates as rationals, so a round trip is only this precise. */
+private const val EXIF_TOLERANCE_METERS = 1.0
 
 /** How long the journey keeps tapping the shutter before it fails. */
 private const val CAPTURE_TIMEOUT_MILLIS = 30_000L
@@ -105,6 +132,7 @@ class UserJourneyEndToEndTest {
           ApplicationProvider.getApplicationContext()
       )
   private var latestCapturedPhoto: File? = null
+  private var galleryImageFile: File? = null
   private val permissionControllerPackages =
       listOf(
           PERMISSION_CONTROLLER_PACKAGE,
@@ -976,6 +1004,28 @@ class UserJourneyEndToEndTest {
     latestCapturedPhoto = newFiles.single()
   }
 
+  private fun createGalleryImage(context: Context): Pair<Uri, ByteArray> {
+    val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+    try {
+      bitmap.eraseColor(0xFF3F7CAC.toInt())
+      val file = File.createTempFile("journey-gallery-", ".jpg", context.cacheDir)
+      file.outputStream().use { output ->
+        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, output)) {
+          "Could not encode the fake gallery image"
+        }
+      }
+      // Like a real camera photo, the gallery image records where it was taken.
+      ExifInterface(file).apply {
+        setLatLong(GALLERY_PHOTO_LOCATION.latitude, GALLERY_PHOTO_LOCATION.longitude)
+        saveAttributes()
+      }
+      galleryImageFile = file
+      return Uri.fromFile(file) to file.readBytes()
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
   private fun pressSystemBack() {
     // Send Android Back through the Activity so the current screen handles it.
     composeTestRule.runOnUiThread {
@@ -1239,6 +1289,22 @@ class UserJourneyEndToEndTest {
           .saveDecision(LocationPermissionDecision.NOT_ASKED)
     }
   }
+}
+
+private class GrantedLocationPermissionController : LocationPermissionController {
+  override val state =
+      MutableStateFlow(
+          LocationPermissionState(
+              isGranted = true,
+              decision = LocationPermissionDecision.GRANTED,
+          )
+      )
+
+  override fun hasPermission(): Boolean = true
+
+  override fun refreshPermissionState() = Unit
+
+  override fun requestPermission() = Unit
 }
 
 private class FakeDiscoveryServices(
