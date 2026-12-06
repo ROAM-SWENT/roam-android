@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.guide
 
@@ -24,12 +25,14 @@ import org.junit.runner.RunWith
 
 /**
  * Requires an Android emulator and the Firebase auth and Firestore emulators on the host. Run
- * `firebase emulators:start --project demo-roam-rules --only auth,firestore` before this test.
+ * `firebase emulators:start --project demo-roam-rules --only auth,firestore` before this test,
+ * then forward the emulator ports to the device, as for `AuthRepositoryFirebaseEmulatorTest`:
+ * `adb reverse tcp:9099 tcp:9099` and `adb reverse tcp:8080 tcp:8080`.
  */
 @RunWith(AndroidJUnit4::class)
 class FirestoreSharedGuideEmulatorTest {
   @Test
-  fun deletedAndRevokedGuidesBecomeUnavailableToFriend() = runBlocking {
+  fun deletedAndRevokedGuidesBecomeUnavailableToFriend() = runBlocking<Unit> {
     val owner = emulatorClient()
     val friend = emulatorClient()
     try {
@@ -127,10 +130,10 @@ class FirestoreSharedGuideEmulatorTest {
             options,
             "shared-guide-${UUID.randomUUID()}",
         )
-    val auth = FirebaseAuth.getInstance(app).apply { useEmulator("10.0.2.2", 9099) }
+    val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099) }
     val firestore =
         FirebaseFirestore.getInstance(app).apply {
-          useEmulator("10.0.2.2", 8080)
+          useEmulator("127.0.0.1", 8080)
           firestoreSettings =
               FirebaseFirestoreSettings.Builder()
                   .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
