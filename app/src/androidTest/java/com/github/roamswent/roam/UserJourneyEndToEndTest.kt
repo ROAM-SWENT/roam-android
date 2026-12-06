@@ -274,10 +274,15 @@ class UserJourneyEndToEndTest {
     // Update an interest, switch to dark mode and back to light mode in Profile.
     composeTestRule.onNodeWithTag(C.Tag.home_profile_button).performClick()
     waitAndAssertDisplayed(C.Tag.settings_screen_container)
+    // Profile opens on its Overview tab; interests and theme are on the Settings tab.
+    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
     composeTestRule.onNodeWithTag(C.Tag.settings_interests_card).performScrollTo()
     composeTestRule.onNodeWithTag(C.Tag.settings_add_interest_button).performClick()
     composeTestRule.onNodeWithTag(C.Tag.settings_interest_option_prefix + "History").performClick()
-    composeTestRule.onNodeWithText("History").assertIsDisplayed()
+    // The chip shows the translated label, so read it in the emulator's locale.
+    composeTestRule
+        .onNodeWithText(composeTestRule.activity.getString(R.string.interest_history))
+        .assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.settings_theme_card).performScrollTo()
     composeTestRule.onNodeWithTag(C.Tag.settings_theme_dark).performClick()
     composeTestRule.onNodeWithTag(C.Tag.settings_theme_dark).assertIsSelected()
@@ -441,7 +446,7 @@ class UserJourneyEndToEndTest {
     // Permissions and the saved choice start empty. Sign-in opens the real Android location
     // prompt. Choose precise location, then check Android's grants and Roam's saved choice.
     acceptPreciseLocationPermission()
-    acceptPermissionDialogIfVisible()
+    acceptPermissionDialogsUntilHomeIsShown()
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
       locationPermissionDecisions.getDecision() == LocationPermissionDecision.GRANTED
     }
@@ -1065,8 +1070,27 @@ class UserJourneyEndToEndTest {
     val precisionSelectors = permissionControllerPackages.map {
       By.res(it, "permission_location_accuracy_radio_fine")
     }
+    // An earlier test of this class, or an earlier run on this device, may have granted
+    // approximate location. Android then skips the prompt, so only wait briefly for it.
+    val approximateAlreadyGranted = hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+    val promptTimeout =
+        if (approximateAlreadyGranted) ALREADY_GRANTED_PROMPT_TIMEOUT_MS
+        else PERMISSION_DIALOG_TIMEOUT_MS
+    val shownPrecisionSelector =
+        waitForPermissionSelector(device, precisionSelectors, promptTimeout)
+    if (shownPrecisionSelector == null && approximateAlreadyGranted) {
+      // No prompt to answer: record the precise choice the prompt would have given. Granting,
+      // unlike revoking, does not restart the app's process.
+      InstrumentationRegistry.getInstrumentation()
+          .uiAutomation
+          .grantRuntimePermission(
+              ApplicationProvider.getApplicationContext<Context>().packageName,
+              Manifest.permission.ACCESS_FINE_LOCATION,
+          )
+      return
+    }
     val precisionSelector =
-        waitForPermissionSelector(device, precisionSelectors)
+        shownPrecisionSelector
             ?: run {
               val hierarchy = File.createTempFile("location-permission-dialog", ".xml")
               try {
@@ -1121,16 +1145,41 @@ class UserJourneyEndToEndTest {
         .click()
   }
 
-  private fun acceptPermissionDialogIfVisible() {
-    // Granting location can immediately trigger Android's notification prompt, which also
-    // blocks Compose UI inspection until it is dismissed. Match resource IDs because button
-    // labels vary with the emulator's locale.
+  /**
+   * Answers Android's permission prompts until Home opens. After location, the app asks for
+   * notifications and only opens Home once that prompt is answered, or at once if it was answered
+   * in an earlier run. The prompt can take several seconds to appear, so wait for Home rather than
+   * for a fixed time: a prompt left open would cover the camera prompt and the scan screen later.
+   * Resource IDs are matched because button labels vary with the emulator's locale.
+   */
+  private fun acceptPermissionDialogsUntilHomeIsShown() {
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     val selectors = permissionControllerPackages.flatMap { packageName ->
       allowResourceNames.map { resourceName -> By.res(packageName, resourceName) }
     }
-    waitForPermissionSelector(device, selectors, timeoutMillis = 3_000L)?.let { selector ->
-      device.findObject(selector)?.click()
+    val deadline = SystemClock.uptimeMillis() + POST_SIGN_IN_PROMPTS_TIMEOUT_MS
+    while (SystemClock.uptimeMillis() < deadline) {
+      val allowButton = selectors.firstNotNullOfOrNull { device.findObject(it) }
+      if (allowButton != null) {
+        allowButton.click()
+      } else if (
+          // A prompt blocks Compose inspection, so look for Home only once none is shown.
+          permissionControllerPackages.none { device.hasObject(By.pkg(it)) } &&
+              composeTestRule
+                  .onAllNodesWithTag(C.Tag.home_screen_container)
+                  .fetchSemanticsNodes()
+                  .isNotEmpty()
+      ) {
+        return
+      }
+      SystemClock.sleep(SELECTOR_POLL_INTERVAL_MS)
+    }
+    val hierarchy = File.createTempFile("post-sign-in-prompts", ".xml")
+    try {
+      device.dumpWindowHierarchy(hierarchy)
+      error("Expected Home to open after the permission prompts. " + hierarchy.readText())
+    } finally {
+      hierarchy.delete()
     }
   }
 
@@ -1195,23 +1244,20 @@ class UserJourneyEndToEndTest {
     const val PERMISSION_CONTROLLER_PACKAGE = "com.android.permissioncontroller"
     const val PERMISSION_DIALOG_TIMEOUT_MS = 10_000L
     private const val SELECTOR_POLL_INTERVAL_MS = 100L
+    private const val POST_SIGN_IN_PROMPTS_TIMEOUT_MS = 20_000L
+    private const val ALREADY_GRANTED_PROMPT_TIMEOUT_MS = 3_000L
     private const val INTERESTS_PROMPT_POLL_MS = 2_000L
     private const val INTERESTS_PROMPT_POLL_INTERVAL_MS = 50L
 
     @BeforeClass
     @JvmStatic
     fun resetPermissionsBeforeActivityStarts() {
-      // Start with no runtime grants and no saved location choice so Android shows real prompts.
+      // Start with no saved location choice so the app asks again. A fresh install, as on CI,
+      // has no runtime grant, so Android shows its real prompts. Grants left by an earlier run
+      // are kept: revoking a granted permission makes Android kill the app's process, which
+      // hosts this instrumentation, so the whole run would crash before any test. The prompt
+      // helpers accept permissions that are already granted.
       val context = ApplicationProvider.getApplicationContext<Context>()
-      val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
-      listOf(
-              Manifest.permission.CAMERA,
-              Manifest.permission.ACCESS_COARSE_LOCATION,
-              Manifest.permission.ACCESS_FINE_LOCATION,
-          )
-          .forEach { permission ->
-            uiAutomation.revokeRuntimePermission(context.packageName, permission)
-          }
       SharedPreferencesLocationPermissionDecisionRepository(context)
           .saveDecision(LocationPermissionDecision.NOT_ASKED)
     }
