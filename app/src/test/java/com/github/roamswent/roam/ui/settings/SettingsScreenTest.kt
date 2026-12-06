@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
@@ -86,6 +88,7 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.ScreenBackground
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -1484,6 +1487,18 @@ class SettingsScreenTest {
 
   @Test
   fun syncScrollToBottomAnchor_shiftsWhenContentGrowsAndNoOpsWhenAtTarget() {
+    verifySyncScrollToBottomAnchor(distanceFromBottom = 0, verifyNoOpAtTarget = true)
+  }
+
+  @Test
+  fun syncScrollToBottomAnchor_preservesNonZeroDistanceFromBottom() {
+    verifySyncScrollToBottomAnchor(distanceFromBottom = 40, verifyNoOpAtTarget = false)
+  }
+
+  private fun verifySyncScrollToBottomAnchor(
+      distanceFromBottom: Int,
+      verifyNoOpAtTarget: Boolean,
+  ) {
     var contentHeight by mutableStateOf(400.dp)
     lateinit var scrollState: ScrollState
     lateinit var scope: CoroutineScope
@@ -1500,80 +1515,32 @@ class SettingsScreenTest {
 
     composeTestRule.waitForIdle()
     val initialMax = scrollState.maxValue
-    assertTrue("Expected scrollable content", initialMax > 0)
-
-    composeTestRule.runOnIdle { scope.launch { scrollState.scrollTo(initialMax) } }
-    composeTestRule.waitForIdle()
-    assertEquals(initialMax, scrollState.value)
-
-    // No-op when delta == 0 (already anchored at the bottom).
-    composeTestRule.runOnIdle { syncScrollToBottomAnchor(scrollState, distanceFromBottom = 0) }
-    assertEquals(initialMax, scrollState.value)
-
-    contentHeight = 550.dp
-    composeTestRule.waitForIdle()
-    val grownMax = scrollState.maxValue
-    assertTrue("Expected maxValue to grow", grownMax > initialMax)
-
-    composeTestRule.runOnIdle { syncScrollToBottomAnchor(scrollState, distanceFromBottom = 0) }
-
-    assertEquals(grownMax, scrollState.value)
-    assertTrue(scrollState.value > initialMax)
-  }
-
-  @Test
-  fun syncScrollToBottomAnchor_preservesNonZeroDistanceFromBottom() {
-    var contentHeight by mutableStateOf(400.dp)
-    lateinit var scrollState: ScrollState
-    lateinit var scope: CoroutineScope
-
-    composeTestRule.setContent {
-      scrollState = rememberScrollState()
-      scope = rememberCoroutineScope()
-      Box(modifier = Modifier.height(200.dp).fillMaxWidth()) {
-        Column(modifier = Modifier.verticalScroll(scrollState)) {
-          Box(modifier = Modifier.height(contentHeight).fillMaxWidth())
-        }
-      }
-    }
-
-    composeTestRule.waitForIdle()
-    val distanceFromBottom = 40
-    val initialTarget = scrollState.maxValue - distanceFromBottom
+    val initialTarget = initialMax - distanceFromBottom
     assertTrue("Expected initial target > 0", initialTarget > 0)
 
     composeTestRule.runOnIdle { scope.launch { scrollState.scrollTo(initialTarget) } }
     composeTestRule.waitForIdle()
     assertEquals(distanceFromBottom, scrollState.maxValue - scrollState.value)
 
-    contentHeight = 550.dp
-    composeTestRule.waitForIdle()
-    composeTestRule.runOnIdle {
-      syncScrollToBottomAnchor(scrollState, distanceFromBottom = distanceFromBottom)
+    if (verifyNoOpAtTarget) {
+      composeTestRule.runOnIdle { syncScrollToBottomAnchor(scrollState, distanceFromBottom) }
+      assertEquals(initialTarget, scrollState.value)
     }
 
+    contentHeight = 550.dp
+    composeTestRule.waitForIdle()
+    assertTrue("Expected maxValue to grow", scrollState.maxValue > initialMax)
+
+    composeTestRule.runOnIdle { syncScrollToBottomAnchor(scrollState, distanceFromBottom) }
+
     assertEquals(distanceFromBottom, scrollState.maxValue - scrollState.value)
+    assertTrue(scrollState.value > initialTarget)
   }
 
   @Test
   fun languageSwitch_keepsLanguageCardAnchoredWhenContentGrowsAndHandlesTabSwitch() {
     val uiState = MutableStateFlow(SettingsUIState(interests = listOf("Architecture")))
-    val viewModel = mock<SettingsViewModel>()
-    whenever(viewModel.uiState).thenReturn(uiState)
-    val (cameraController, locationController) = permissionControllers()
-
-    composeTestRule.setContent {
-      SampleAppTheme {
-        Box(modifier = Modifier.height(400.dp).fillMaxWidth()) {
-          SettingsScreen(
-              initialTab = ProfileTab.Settings,
-              settingsViewModel = viewModel,
-              cameraPermissionController = cameraController,
-              locationPermissionController = locationController,
-          )
-        }
-      }
-    }
+    renderConstrainedSettingsScreen(uiState)
 
     composeTestRule
         .onNodeWithTag(C.Tag.settings_language_card)
@@ -1581,21 +1548,26 @@ class SettingsScreenTest {
         .assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.settings_language_option_fr).performClick()
     composeTestRule.waitForIdle()
-
     assertEquals("fr", AppCompatDelegate.getApplicationLocales().toLanguageTags())
+
+    val topBefore =
+        composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
 
     // Grow settings content height to trigger the pre-placement layout scroll sync.
     uiState.value = uiState.value.copy(interests = UserInterestCategories.ids)
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag(C.Tag.settings_language_card).assertIsDisplayed()
+    val topAfter =
+        composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
+    assertTrue(
+        "Expected LanguageCard to stay anchored (before=$topBefore, after=$topAfter)",
+        abs(topAfter.value - topBefore.value) <= 1f,
+    )
 
-    // Clicking the already-selected language is a safe no-op.
+    // Clicking the already-selected language is a safe no-op; tab switch clears state cleanly.
     composeTestRule.onNodeWithTag(C.Tag.settings_language_option_fr).performClick()
     composeTestRule.waitForIdle()
     assertEquals("fr", AppCompatDelegate.getApplicationLocales().toLanguageTags())
-
-    // Switching tabs clears any pending anchor cleanly without errors.
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
@@ -1605,28 +1577,12 @@ class SettingsScreenTest {
 
   @Test
   fun languageSwitch_clearsPendingAnchorWhenLocaleChangesWithoutHeightChange() {
-    val viewModel = mock<SettingsViewModel>()
-    whenever(viewModel.uiState).thenReturn(MutableStateFlow(SettingsUIState()))
-    val (cameraController, locationController) = permissionControllers()
+    val uiState = MutableStateFlow(SettingsUIState(interests = listOf("Architecture")))
     var configuration by
         mutableStateOf(
             Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) }
         )
-
-    composeTestRule.setContent {
-      CompositionLocalProvider(LocalConfiguration provides configuration) {
-        SampleAppTheme {
-          Box(modifier = Modifier.height(400.dp).fillMaxWidth()) {
-            SettingsScreen(
-                initialTab = ProfileTab.Settings,
-                settingsViewModel = viewModel,
-                cameraPermissionController = cameraController,
-                locationPermissionController = locationController,
-            )
-          }
-        }
-      }
-    }
+    renderConstrainedSettingsScreen(uiState, configuration = { configuration })
 
     composeTestRule
         .onNodeWithTag(C.Tag.settings_language_card)
@@ -1638,7 +1594,45 @@ class SettingsScreenTest {
     configuration = Configuration(configuration).apply { setLocale(Locale.FRENCH) }
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag(C.Tag.settings_language_card).assertIsDisplayed()
+    val topBefore =
+        composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
+    uiState.value = uiState.value.copy(interests = UserInterestCategories.ids)
+    composeTestRule.waitForIdle()
+
+    val topAfter =
+        composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
+    assertTrue(
+        "Expected LanguageCard to move down after anchor was cleared (before=$topBefore, after=$topAfter)",
+        topAfter > topBefore,
+    )
+  }
+
+  private fun renderConstrainedSettingsScreen(
+      uiState: MutableStateFlow<SettingsUIState>,
+      configuration: (() -> Configuration)? = null,
+  ) {
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState).thenReturn(uiState)
+    val (cameraController, locationController) = permissionControllers()
+    composeTestRule.setContent {
+      val content: @Composable () -> Unit = {
+        SampleAppTheme {
+          Box(modifier = Modifier.height(400.dp).fillMaxWidth()) {
+            SettingsScreen(
+                initialTab = ProfileTab.Settings,
+                settingsViewModel = viewModel,
+                cameraPermissionController = cameraController,
+                locationPermissionController = locationController,
+            )
+          }
+        }
+      }
+      if (configuration != null) {
+        CompositionLocalProvider(LocalConfiguration provides configuration()) { content() }
+      } else {
+        content()
+      }
+    }
   }
 
   private fun renderSettingsWithPickerResult(
