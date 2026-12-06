@@ -115,16 +115,16 @@ object GuideSpeechFormatter {
 
   /**
    * Cleans one text field into non-blank lines: each line is a segment break, so the engine pauses
-   * between lines. Leading/trailing whitespace is trimmed before stripping Markdown headings and
-   * unordered or ordered list markers, inline markers are unwrapped, and runs of spaces or tabs
-   * collapse to one space.
+   * between lines. Leading whitespace is trimmed before stripping Markdown headings and unordered
+   * or ordered list markers, inline markers are unwrapped, and runs of spaces or tabs collapse to
+   * one space.
    */
   private fun speechLines(raw: String?): List<String> =
       raw.orEmpty()
           .lines()
           .map { line ->
             line
-                .trim()
+                .trimStart()
                 .replace(heading, "")
                 .replace(listPrefix, "")
                 .replace(bold, "$1")
@@ -155,7 +155,10 @@ object GuideSpeechFormatter {
     return packUnits(units, maxChunkLength)
   }
 
-  /** Splits [text] into trimmed non-empty sentences using a locale-aware [BreakIterator]. */
+  /**
+   * Splits [text] into trimmed non-empty sentences using a locale-aware [BreakIterator], without
+   * breaking inside dotted tokens such as `J.-C.`.
+   */
   private fun splitSentences(text: String, locale: Locale): List<String> {
     val iterator = BreakIterator.getSentenceInstance(locale)
     iterator.setText(text)
@@ -163,6 +166,10 @@ object GuideSpeechFormatter {
     var start = iterator.first()
     var end = iterator.next()
     while (end != BreakIterator.DONE) {
+      if (end < text.length && text[end - 1] == '.' && !text[end].isWhitespace()) {
+        end = iterator.next()
+        continue
+      }
       val sentence = text.substring(start, end).trim()
       if (sentence.isNotEmpty()) sentences += sentence
       start = end
