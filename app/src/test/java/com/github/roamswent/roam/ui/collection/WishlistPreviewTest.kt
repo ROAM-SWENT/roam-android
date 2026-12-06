@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 package com.github.roamswent.roam.ui.collection
 
@@ -49,6 +50,9 @@ class WishlistPreviewTest {
   private fun assertEmptyPreview() {
     composeTestRule.onNodeWithTag(C.Tag.collection_filter_wishlist).assertIsSelected()
     composeTestRule.onNodeWithTag(C.Tag.collection_wishlist_empty).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(C.Tag.collection_wishlist_empty_icon, useUnmergedTree = true)
+        .assertIsDisplayed()
   }
 
   private fun assertFullPreview() {

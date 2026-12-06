@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -1411,6 +1412,11 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithTag("explore_filter_empty").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("explore_filter_all").performClick().assertIsSelected()
+    for (category in listOf("all", "mine", "friends", "nearby")) {
+      composeTestRule
+          .onNodeWithTag("explore_filter_icon_$category", useUnmergedTree = true)
+          .assertExists()
+    }
     summary.assertDoesNotExist()
     everyone.assertDoesNotExist()
     composeTestRule.runOnIdle {
@@ -1504,6 +1510,9 @@ class ExploreMapIntegrationTest {
         .onNodeWithText(context.getString(R.string.explore_loading_location))
         .assertIsDisplayed()
     refresh.assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag("explore_nearby_loading", useUnmergedTree = true)
+        .assertIsDisplayed()
 
     composeTestRule.runOnIdle { location.value = ExploreUiState.LocationUnavailable }
     composeTestRule

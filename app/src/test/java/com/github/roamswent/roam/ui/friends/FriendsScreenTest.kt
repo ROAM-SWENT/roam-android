@@ -186,6 +186,18 @@ class FriendsScreenTest {
   }
 
   @Test
+  fun closeButtonDismissesAddFriendsPanel() {
+    composeTestRule.setContent { SampleAppTheme { FriendsScreen(showAddFriendsInitially = true) } }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_add_close).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Close add friends").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friends_add_close).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_title).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_user_search).assertCountEquals(0)
+  }
+
+  @Test
   fun backButtonDismissesAddFriendsPanelAndKeepsFriendsScreenOpen() {
     composeTestRule.setContent { SampleAppTheme { FriendsScreen(showAddFriendsInitially = true) } }
 

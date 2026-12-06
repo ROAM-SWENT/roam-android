@@ -11,16 +11,19 @@ import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,11 +34,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +51,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -78,6 +88,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -124,12 +135,15 @@ import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.profile.ProfileTabSelector
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
 import com.github.roamswent.roam.ui.theme.GoogleBrandBlue
-import com.github.roamswent.roam.ui.theme.ScanTeal
 import com.github.roamswent.roam.ui.theme.ScreenBackground
+import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.destructiveContainer
 import com.github.roamswent.roam.ui.theme.destructiveContent
 import com.github.roamswent.roam.ui.theme.isDark
+import com.github.roamswent.roam.ui.theme.permissionGranted
+import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContent
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -824,7 +838,15 @@ private fun ProfileCard(
       }
       Button(
           onClick = onChangePasswordClick,
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_change_password_button),
+          modifier =
+              Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag(C.Tag.settings_change_password_button),
+          colors =
+              ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.profileTabActiveContainer,
+                  contentColor = MaterialTheme.profileTabActiveContent,
+              ),
       ) {
         Text(
             stringResource(
@@ -833,33 +855,24 @@ private fun ProfileCard(
             )
         )
       }
-      Button(
-          onClick = onSignOutClick,
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_sign_out_button),
-          shape = RoundedCornerShape(14.dp),
-          colors =
-              ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.destructiveContainer,
-                  contentColor = MaterialTheme.destructiveContent,
-              ),
+      Row(
+          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_account_actions_row),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-        Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.settings_sign_out))
-      }
-      Button(
-          onClick = onDeleteAccountClick,
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_delete_account_button),
-          shape = RoundedCornerShape(14.dp),
-          colors =
-              ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.destructiveContainer,
-                  contentColor = MaterialTheme.destructiveContent,
-              ),
-      ) {
-        Icon(Icons.Default.Delete, contentDescription = null)
-        Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.settings_delete_account))
+        DestructiveAccountButton(
+            label = stringResource(R.string.settings_sign_out),
+            icon = Icons.AutoMirrored.Filled.Logout,
+            onClick = onSignOutClick,
+            testTag = C.Tag.settings_sign_out_button,
+            modifier = Modifier.weight(1f),
+        )
+        DestructiveAccountButton(
+            label = stringResource(R.string.settings_delete_account),
+            icon = Icons.Default.Delete,
+            onClick = onDeleteAccountClick,
+            testTag = C.Tag.settings_delete_account_button,
+            modifier = Modifier.weight(1f),
+        )
       }
     }
   }
@@ -1078,6 +1091,33 @@ private fun SettingsPasswordField(
   )
 }
 
+/** A bordered red action (sign out, delete account), sized to share one row with its pair. */
+@Composable
+private fun DestructiveAccountButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+  OutlinedButton(
+      onClick = onClick,
+      modifier = modifier.heightIn(min = 48.dp).testTag(testTag),
+      shape = RoundedCornerShape(14.dp),
+      border = BorderStroke(1.5.dp, MaterialTheme.destructiveContent),
+      colors =
+          ButtonDefaults.outlinedButtonColors(
+              containerColor = MaterialTheme.destructiveContainer,
+              contentColor = MaterialTheme.destructiveContent,
+          ),
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+  ) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+    Spacer(Modifier.size(6.dp))
+    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+}
+
 @Composable
 private fun PermissionsCard(
     cameraPermissionGranted: Boolean,
@@ -1099,21 +1139,28 @@ private fun PermissionsCard(
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
       )
-      PermissionStatus(
-          name = stringResource(R.string.settings_notification_permission),
-          isGranted = notificationPermissionGranted,
-          testTag = C.Tag.settings_notification_permission,
-      )
-      PermissionStatus(
-          stringResource(R.string.settings_camera_permission),
-          cameraPermissionGranted,
-          C.Tag.settings_camera_permission_tag,
-      )
-      PermissionStatus(
-          stringResource(R.string.settings_location_permission),
-          locationPermissionGranted,
-          C.Tag.settings_location_permission_tag,
-      )
+      Column {
+        PermissionTableHeader()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        PermissionStatus(
+            name = stringResource(R.string.settings_notification_permission),
+            icon = Icons.Outlined.Notifications,
+            isGranted = notificationPermissionGranted,
+            testTag = C.Tag.settings_notification_permission,
+        )
+        PermissionStatus(
+            name = stringResource(R.string.settings_camera_permission),
+            icon = Icons.Outlined.PhotoCamera,
+            isGranted = cameraPermissionGranted,
+            testTag = C.Tag.settings_camera_permission_tag,
+        )
+        PermissionStatus(
+            name = stringResource(R.string.settings_location_permission),
+            icon = Icons.Outlined.LocationOn,
+            isGranted = locationPermissionGranted,
+            testTag = C.Tag.settings_location_permission_tag,
+        )
+      }
       OutlinedButton(
           onClick = onManagePermissionsClick,
           modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_manage_permissions_button),
@@ -1226,27 +1273,59 @@ private fun InterestChip(interest: String, onRemove: () -> Unit) {
 }
 
 @Composable
+private fun PermissionTableHeader() {
+  Row(
+      modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+        text = stringResource(R.string.settings_permissions_column_permission),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.weight(1f),
+    )
+    Text(
+        text = stringResource(R.string.settings_permissions_column_status),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+/** One table row: the permission on the left and a granted/denied status icon on the right. */
+@Composable
 private fun PermissionStatus(
     name: String,
+    icon: ImageVector,
     isGranted: Boolean,
     testTag: String = name,
 ) {
-  Column(
-      modifier = Modifier.testTag(testTag),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+  Row(
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(testTag),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.accentIcon,
+        modifier = Modifier.size(22.dp),
+    )
     Text(
         text = name,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-
-    Text(
-        text =
-            if (isGranted) stringResource(R.string.settings_permission_granted)
-            else stringResource(R.string.settings_permission_denied),
         style = MaterialTheme.typography.bodyLarge,
-        color = if (isGranted) ScanTeal else MaterialTheme.colorScheme.error,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f),
+    )
+    Icon(
+        imageVector = if (isGranted) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+        contentDescription =
+            stringResource(
+                if (isGranted) R.string.settings_permission_granted
+                else R.string.settings_permission_denied
+            ),
+        tint = if (isGranted) MaterialTheme.permissionGranted else MaterialTheme.colorScheme.error,
+        modifier = Modifier.size(24.dp),
     )
   }
 }
