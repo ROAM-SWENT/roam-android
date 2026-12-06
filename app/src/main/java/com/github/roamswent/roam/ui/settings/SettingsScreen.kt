@@ -70,7 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -415,8 +415,8 @@ internal fun targetScrollForBottomAnchor(newMaxValue: Int, distanceFromBottom: I
 
 /**
  * Synchronously shifts [scrollState] so it remains [distanceFromBottom] pixels above
- * [scrollState.maxValue]. Intended to be called from layout callbacks (`onSizeChanged`) so the
- * adjusted offset is applied before the frame draws.
+ * [scrollState.maxValue]. Intended to be called from layout callbacks (`onPlaced`) so the adjusted
+ * offset is applied before the frame draws.
  *
  * @param scrollState The [ScrollState] to adjust.
  * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
@@ -553,10 +553,11 @@ private fun SettingsContent(
             Column(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .onSizeChanged { size ->
-                          settingsContentHeight = size.height
+                        .onPlaced { coordinates ->
+                          val height = coordinates.size.height
+                          settingsContentHeight = height
                           val anchor = pendingBottomDistance
-                          if (anchor != null && size.height != preChangeContentHeight) {
+                          if (anchor != null && height != preChangeContentHeight) {
                             syncScrollToBottomAnchor(scrollState, anchor)
                             pendingBottomDistance = null
                             preChangeLocaleTag = null
