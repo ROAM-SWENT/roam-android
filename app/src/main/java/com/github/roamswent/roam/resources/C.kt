@@ -50,6 +50,7 @@ object C {
     const val onboarding_skip = "onboarding_skip"
     const val onboarding_next = "onboarding_next"
     const val onboarding_page_indicator = "onboarding_page_indicator"
+    const val onboarding_illustration_prefix = "onboarding_illustration_"
     const val settings_home_button = "settings_home_button"
     const val settings_profile_card = "settings_profile_card"
     const val settings_permissions_card = "settings_permissions_card"
