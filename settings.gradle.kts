@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 pluginManagement {
     repositories {
         google {
@@ -7,6 +8,12 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Maven Central answers "429 Too Many Requests" to busy CI runners, which failed builds
+        // at random. Google's mirror of Maven Central serves the same files without that limit,
+        // so it is tried first; Maven Central stays as the fallback.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            name = "MavenCentralGoogleMirror"
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -14,18 +21,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // Robolectric's android-all jars are about 150 MB each, and Maven Central answers
-        // "429 Too Many Requests" to CI runners that download them. Google's mirror of Maven
-        // Central serves the same files without that limit.
-        exclusiveContent {
-            forRepository {
-                maven("https://maven-central.storage-download.googleapis.com/maven2/") {
-                    name = "MavenCentralGoogleMirror"
-                }
-            }
-            filter { includeModule("org.robolectric", "android-all-instrumented") }
-        }
         google()
+        // Maven Central answers "429 Too Many Requests" to busy CI runners, which failed builds
+        // at random. Google's mirror of Maven Central serves the same files without that limit,
+        // so it is tried first; Maven Central stays as the fallback.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            name = "MavenCentralGoogleMirror"
+        }
         mavenCentral()
     }
 }
