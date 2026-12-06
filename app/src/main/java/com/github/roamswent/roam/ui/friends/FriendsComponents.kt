@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
@@ -331,6 +332,27 @@ private fun LeaderboardRow(entry: LeaderboardEntry, isCurrentUser: Boolean) {
               textAlign = TextAlign.Center,
           )
         },
+        subtitle = {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.friends_leaderboard_level, entry.level),
+                modifier = Modifier.semantics { testTag = C.Tag.friends_leaderboard_level },
+                color = MaterialTheme.accentIcon,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text =
+                    pluralStringResource(
+                        R.plurals.friends_leaderboard_monument_count,
+                        entry.verifiedMonumentCount,
+                        entry.verifiedMonumentCount,
+                    ),
+                color = MaterialTheme.secondaryText,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+          }
+        },
     ) {
       if (isCurrentUser) {
         Surface(
@@ -346,16 +368,6 @@ private fun LeaderboardRow(entry: LeaderboardEntry, isCurrentUser: Boolean) {
           )
         }
       }
-      Text(
-          text =
-              pluralStringResource(
-                  R.plurals.friends_leaderboard_monument_count,
-                  entry.verifiedMonumentCount,
-                  entry.verifiedMonumentCount,
-              ),
-          color = MaterialTheme.secondaryText,
-          style = MaterialTheme.typography.bodyMedium,
-      )
     }
   }
 }
@@ -420,12 +432,16 @@ private fun LeaderboardErrorNotice() {
   }
 }
 
-/** Avatar and username of a user card, between optional [leading] and [trailing] content. */
+/**
+ * Avatar and username of a user card, between optional [leading] and [trailing] content. The avatar
+ * spans the username and the optional [subtitle] shown below it.
+ */
 @Composable
 private fun UserCardRow(
     username: String,
     avatarBytes: ByteArray?,
     leading: @Composable RowScope.() -> Unit = {},
+    subtitle: (@Composable ColumnScope.() -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
   Row(
@@ -439,14 +455,16 @@ private fun UserCardRow(
         avatarBytes = avatarBytes,
         modifier = Modifier.size(52.dp),
     )
-    Text(
-        text = username,
-        modifier = Modifier.weight(1f),
-        color = textPrimaryColor(),
-        style = MaterialTheme.typography.titleMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+          text = username,
+          color = textPrimaryColor(),
+          style = MaterialTheme.typography.titleMedium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+      )
+      subtitle?.invoke(this)
+    }
     trailing()
   }
 }
