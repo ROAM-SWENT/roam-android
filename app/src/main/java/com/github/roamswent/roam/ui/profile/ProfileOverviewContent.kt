@@ -4,16 +4,11 @@
 package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,23 +18,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.PillTab
+import com.github.roamswent.roam.ui.components.PillTabSelector
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
-import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
-import com.github.roamswent.roam.ui.theme.profileTabActiveContent
-import com.github.roamswent.roam.ui.theme.profileTabInactiveContent
-import com.github.roamswent.roam.ui.theme.profileTabTrackContainer
 import com.github.roamswent.roam.ui.theme.secondaryText
 
 /** Top-level tabs displayed on the Profile screen. */
@@ -101,57 +90,24 @@ fun ProfileTabSelector(
     onTabSelected: (ProfileTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  val tabs =
-      listOf(
-          Triple(ProfileTab.Overview, R.string.profile_tab_overview, C.Tag.profile_tab_overview),
-          Triple(ProfileTab.Settings, R.string.profile_tab_settings, C.Tag.profile_tab_settings),
-      )
-  Surface(
-      modifier = modifier.fillMaxWidth(),
-      shape = CircleShape,
-      color = MaterialTheme.profileTabTrackContainer,
-  ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().selectableGroup().padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      tabs.forEach { (tab, labelRes, tag) ->
-        val isSelected = selectedTab == tab
-        Surface(
-            modifier =
-                Modifier.weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clip(CircleShape)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.Tab,
-                        onClick = { onTabSelected(tab) },
-                    )
-                    .testTag(tag),
-            shape = CircleShape,
-            color = if (isSelected) MaterialTheme.profileTabActiveContainer else Color.Transparent,
-        ) {
-          Box(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              contentAlignment = Alignment.Center,
-          ) {
-            Text(
-                text = stringResource(labelRes),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color =
-                    if (isSelected) {
-                      MaterialTheme.profileTabActiveContent
-                    } else {
-                      MaterialTheme.profileTabInactiveContent
-                    },
-                textAlign = TextAlign.Center,
-            )
-          }
-        }
-      }
-    }
-  }
+  PillTabSelector(
+      tabs =
+          listOf(
+              PillTab(
+                  ProfileTab.Overview,
+                  stringResource(R.string.profile_tab_overview),
+                  C.Tag.profile_tab_overview,
+              ),
+              PillTab(
+                  ProfileTab.Settings,
+                  stringResource(R.string.profile_tab_settings),
+                  C.Tag.profile_tab_settings,
+              ),
+          ),
+      selected = selectedTab,
+      onSelected = onTabSelected,
+      modifier = modifier,
+  )
 }
 
 /**

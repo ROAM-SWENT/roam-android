@@ -1,7 +1,9 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.theme
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -68,7 +70,11 @@ fun SampleAppTheme(
     }
   }
 
-  CompositionLocalProvider(LocalThemeIsDark provides darkTheme) {
+  // No stretch overscroll anywhere: cards, rows and images keep their shape at a scroll edge.
+  CompositionLocalProvider(
+      LocalThemeIsDark provides darkTheme,
+      LocalOverscrollFactory provides null,
+  ) {
     MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
   }
 }

@@ -62,7 +62,7 @@ fun ScanPromptCard(
       Spacer(modifier = Modifier.height(8.dp))
       Text(
           text = stringResource(R.string.home_scan_card_body),
-          style = MaterialTheme.typography.labelMedium,
+          style = MaterialTheme.typography.bodyLarge,
           fontWeight = FontWeight.Normal,
           color = OnBrand.copy(alpha = 0.85f),
           modifier = Modifier.semantics { testTag = C.Tag.home_scan_card_body },

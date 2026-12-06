@@ -126,6 +126,7 @@ class FriendsScreenTest {
     }
 
     composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.loading_friends)).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.friends_list).assertCountEquals(0)
   }
 
@@ -183,6 +184,18 @@ class FriendsScreenTest {
       click(Offset(1f, 1f))
     }
     composeTestRule.onAllNodesWithText("Search Result").assertCountEquals(0)
+  }
+
+  @Test
+  fun closeButtonDismissesAddFriendsPanel() {
+    composeTestRule.setContent { SampleAppTheme { FriendsScreen(showAddFriendsInitially = true) } }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_add_close).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Close add friends").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friends_add_close).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_title).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_user_search).assertCountEquals(0)
   }
 
   @Test
@@ -609,6 +622,9 @@ class FriendsScreenTest {
     openLeaderboard()
 
     composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+    // The leaderboard names what it loads, not the friends list.
+    composeTestRule.onNodeWithText(string(R.string.loading_leaderboard)).assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(string(R.string.loading_friends)).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(C.Tag.friends_leaderboard_empty).assertCountEquals(0)
   }
 

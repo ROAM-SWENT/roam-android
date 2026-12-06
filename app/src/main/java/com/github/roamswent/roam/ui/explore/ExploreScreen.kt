@@ -85,6 +85,7 @@ import com.github.roamswent.roam.model.basemap.BaseMapPolygon
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfileBubble
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.home.HomeViewModel
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.theme.CollectionPlaceholder
@@ -551,11 +552,18 @@ fun ExploreScreen(
                     R.string.explore_friends_loading
                 else R.string.explore_friends_load_error
             ExplorePreviewSurface(Modifier.testTag("explore_friends_status"), isExpanded = false) {
-              Text(
-                  stringResource(message),
-                  modifier = Modifier.padding(12.dp),
-                  style = MaterialTheme.typography.bodyMedium,
-              )
+              if (filtered.friendsStatus == ExploreFriendsStatus.LOADING) {
+                RoamLoadingIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    message = stringResource(message),
+                )
+              } else {
+                Text(
+                    stringResource(message),
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+              }
             }
           }
           if (
@@ -658,6 +666,7 @@ private fun ExploreLocationStatus(
         ExploreStateCard(
             message = stringResource(R.string.explore_loading_location),
             modifier = modifier,
+            loading = true,
         )
     is ExploreUiState.PermissionRequired ->
         ExploreStateCard(
@@ -864,6 +873,7 @@ private fun ExploreStateCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     showActionIcon: Boolean = false,
+    loading: Boolean = false,
 ) {
   Card(
       modifier =
@@ -877,7 +887,11 @@ private fun ExploreStateCard(
         modifier = Modifier.fillMaxWidth().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Text(text = message, color = MaterialTheme.secondaryText)
+      if (loading) {
+        RoamLoadingIndicator(message = message, testTag = C.Tag.explore_loading_indicator)
+      } else {
+        Text(text = message, color = MaterialTheme.secondaryText)
+      }
       if (actionLabel != null && onAction != null) {
         Spacer(Modifier.size(12.dp))
         Button(

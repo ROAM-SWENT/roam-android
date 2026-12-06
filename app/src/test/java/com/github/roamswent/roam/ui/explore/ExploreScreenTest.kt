@@ -124,6 +124,29 @@ class ExploreScreenTest {
   }
 
   @Test
+  fun locationLoadingShowsAnimatedLoaderWithMessage() {
+    val exploreViewModel = mockExploreViewModel()
+    whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
+    whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
+    whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
+    composeTestRule.setContent {
+      SampleAppTheme {
+        ExploreScreen(
+            onProfileClicked = {},
+            profileName = "Alex",
+            exploreViewModel = exploreViewModel,
+            locationPermissionController = permissionController(granted = true),
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.explore_loading_indicator, useUnmergedTree = true)
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun profileBubbleShowsInitialAndInvokesCallback() {
     var clicked = false
     val exploreViewModel = mockExploreViewModel()

@@ -139,6 +139,10 @@ val MaterialTheme.photoButtonContainer: Color
 val MaterialTheme.accentIcon: Color
   @Composable get() = if (isDark) LoadingProgressAccent else HomeAccentGreen
 
+/** Tint of a "granted" status icon, such as a permission row in Settings. */
+val MaterialTheme.permissionGranted: Color
+  @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
 /** Teal text of a clickable link on a card surface. */
 val MaterialTheme.linkText: Color
   @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
