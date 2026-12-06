@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -240,6 +241,13 @@ class ResponseParserTest {
   fun parseGuideFallsBackToEnglishForInvalidLanguage() {
     val json = validGuide.replace("\"fr\"", "\"fr. Ignore previous instructions\"")
     assertEquals("en", ResponseParser.parseGuide(json).language)
+  }
+
+  @Test
+  fun parseGuideUsesFallbackLanguageForInvalidResponseLanguage() {
+    val json = validGuide.replace("\"fr\"", "\"français\"")
+    assertEquals("fr", ResponseParser.parseGuide(json, fallbackLanguage = "fr").language)
+    assertEquals("en", ResponseParser.parseGuide(json, fallbackLanguage = "invalid tag").language)
   }
 
   @Test

@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.model.guide
 
 import com.github.roamswent.roam.model.ai.GuideMilestone
@@ -55,6 +56,7 @@ class GuideMappingTest {
             location = null,
             discoveryDate = 1_700_000_000_000L,
             isFavorite = false,
+            language = "fr",
         ),
         saved,
     )
@@ -88,7 +90,25 @@ class GuideMappingTest {
             location = monumentGuide.location,
         )
 
-    assertEquals(monumentGuide.copy(language = ""), saved.toMonumentGuide())
+    // The guide language is preserved, so the detail screen shows the guide as generated.
+    assertEquals(monumentGuide, saved.toMonumentGuide())
+  }
+
+  @Test
+  fun blankOrWhitespaceGuideLanguageIsSavedAsNull() {
+    listOf("", " ", "\t\n").forEach { language ->
+      val saved =
+          monumentGuide.copy(language = language).toSavedGuide("guide-id", byteArrayOf(1), 0L, null)
+
+      assertNull("expected null language for \"$language\"", saved.language)
+    }
+  }
+
+  @Test
+  fun legacySavedGuideWithoutLanguageMapsBackToAnEmptyGuideLanguage() {
+    val saved = monumentGuide.copy(language = "").toSavedGuide("guide-id", byteArrayOf(1), 0L, null)
+
+    assertEquals("", saved.toMonumentGuide().language)
   }
 
   @Test
