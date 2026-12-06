@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -32,10 +33,20 @@ object ResponseParser {
   private const val MAX_REASON = 200
 
   /**
+   * Parses a guide JSON response into a [MonumentGuide].
+   *
+   * @param raw the raw JSON string returned by Gemini.
+   * @param selectedInterests sanitized interest topics used to filter and order custom sections.
+   * @param fallbackLanguage preferred BCP-47 language tag used when the response's `language` field
+   *   is not a valid language tag.
    * @throws MonumentNotIdentifiedException when `monumentName` is null or blank.
    * @throws ParseException when the JSON is malformed, or a field is missing or has the wrong type.
    */
-  fun parseGuide(raw: String, selectedInterests: List<String> = emptyList()): MonumentGuide {
+  fun parseGuide(
+      raw: String,
+      selectedInterests: List<String> = emptyList(),
+      fallbackLanguage: String = PromptBuilder.DEFAULT_LANGUAGE,
+  ): MonumentGuide {
     val root = parseObject(raw)
     if (root.isNull("monumentName")) throw MonumentNotIdentifiedException()
     val name = root.string("monumentName").trim().take(MAX_NAME)
@@ -51,7 +62,7 @@ object ResponseParser {
         history = root.string("history").trim().take(MAX_LONG_TEXT),
         facts = facts.take(MAX_FACTS),
         culture = root.string("culture").trim().take(MAX_LONG_TEXT),
-        language = PromptBuilder.sanitizeLanguage(root.string("language")),
+        language = PromptBuilder.sanitizeLanguage(root.string("language"), fallbackLanguage),
         sections = root.optionalSections(selectedInterests),
         monumentLocation = root.optionalCoordinates("monumentLatitude", "monumentLongitude"),
         overview = root.optionalText("overview", MAX_OVERVIEW),
