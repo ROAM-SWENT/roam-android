@@ -67,11 +67,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -460,16 +460,20 @@ private fun SettingsContent(
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
   val scrollState = rememberScrollState()
+  val currentLocaleTag = LocalConfiguration.current.locales[0]?.toLanguageTag().orEmpty()
   var pendingBottomDistance by remember { mutableStateOf<Int?>(null) }
   var preChangeContentHeight by remember { mutableIntStateOf(0) }
+  var preChangeLocaleTag by remember { mutableStateOf<String?>(null) }
   var settingsContentHeight by remember { mutableIntStateOf(0) }
 
   LaunchedEffect(selectedTab) { pendingBottomDistance = null }
-  LaunchedEffect(pendingBottomDistance) {
-    if (pendingBottomDistance != null) {
-      withFrameNanos {}
-      withFrameNanos {}
+  LaunchedEffect(scrollState.isScrollInProgress) {
+    if (scrollState.isScrollInProgress) pendingBottomDistance = null
+  }
+  LaunchedEffect(currentLocaleTag) {
+    if (preChangeLocaleTag != null && currentLocaleTag != preChangeLocaleTag) {
       pendingBottomDistance = null
+      preChangeLocaleTag = null
     }
   }
 
@@ -555,6 +559,7 @@ private fun SettingsContent(
                           if (anchor != null && size.height != preChangeContentHeight) {
                             syncScrollToBottomAnchor(scrollState, anchor)
                             pendingBottomDistance = null
+                            preChangeLocaleTag = null
                           }
                         }
                         .testTag(C.Tag.profile_settings_container),
@@ -588,6 +593,7 @@ private fun SettingsContent(
               LanguageCard(
                   onBeforeLocaleChange = {
                     preChangeContentHeight = settingsContentHeight
+                    preChangeLocaleTag = currentLocaleTag
                     pendingBottomDistance =
                         (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
                   }
