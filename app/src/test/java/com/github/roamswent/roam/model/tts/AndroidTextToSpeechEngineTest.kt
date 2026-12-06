@@ -1,9 +1,11 @@
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.tts
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
@@ -267,6 +269,38 @@ class AndroidTextToSpeechEngineTest {
   }
 
   @Test
+  fun pauseAfterNonFinalChunkDoneResumesFromNextChunk() {
+    val engine = newEngine()
+    engine.play(listOf("One", "Two"), "en")
+    fireOnInit()
+
+    utterance().onStart("1_0")
+    utterance().onDone("1_0")
+    engine.pause()
+    engine.resume()
+
+    assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
+    verify { tts.speak("Two", TextToSpeech.QUEUE_FLUSH, null, "3_1") }
+    verify(exactly = 1) { tts.speak("One", any(), any(), any()) }
+  }
+
+  @Test
+  fun lateNonFinalOnDoneNeverMovesResumePositionBackward() {
+    val engine = newEngine()
+    engine.play(listOf("One", "Two", "Three"), "en")
+    fireOnInit()
+
+    utterance().onStart("1_2")
+    utterance().onDone("1_0")
+    engine.pause()
+    engine.resume()
+
+    assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
+    verify { tts.speak("Three", TextToSpeech.QUEUE_FLUSH, null, "3_2") }
+    verify(exactly = 1) { tts.speak("Two", any(), any(), any()) }
+  }
+
+  @Test
   fun pauseAndResumeOutsideTheirStatesAreSafeNoOps() {
     val engine = newEngine()
 
@@ -354,6 +388,53 @@ class AndroidTextToSpeechEngineTest {
     fireOnInit()
     assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
     verify(exactly = 0) { tts.speak(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun stopWhileLoadingFollowedByInitErrorShutsDownWithoutReportingError() {
+    val engine = newEngine()
+    engine.play(listOf("One"), "en")
+    engine.stop()
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+
+    fireOnInit(TextToSpeech.ERROR)
+
+    verify { tts.shutdown() }
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertNull(stateOf(engine).error)
+  }
+
+  @Test
+  fun lateInitErrorFromReleasedEngineDoesNotAffectReplacementEngine() {
+    val ttsA = mockk<TextToSpeech>(relaxed = true)
+    val ttsB = mockk<TextToSpeech>(relaxed = true)
+    val engines = ArrayDeque(listOf(ttsA, ttsB))
+    val listeners = mutableListOf<TextToSpeech.OnInitListener>()
+    val engine =
+        AndroidTextToSpeechEngine(
+            context = context,
+            ttsFactory = { _, listener ->
+              listeners += listener
+              engines.removeFirst()
+            },
+            defaultLocaleProvider = { defaultLocale },
+        )
+
+    engine.play(listOf("First."), "en")
+    engine.release()
+    engine.play(listOf("Second."), "en")
+    assertEquals(TtsPlaybackState.LOADING, stateOf(engine).playbackState)
+
+    // Stale init failure from released engine A must not touch replacement engine B.
+    listeners[0].onInit(TextToSpeech.ERROR)
+    verify(exactly = 0) { ttsB.shutdown() }
+    assertEquals(TtsPlaybackState.LOADING, stateOf(engine).playbackState)
+    assertNull(stateOf(engine).error)
+
+    listeners[1].onInit(TextToSpeech.SUCCESS)
+    assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
+    assertNull(stateOf(engine).error)
+    verify { ttsB.speak("Second.", TextToSpeech.QUEUE_FLUSH, null, "3_0") }
   }
 
   @Test
@@ -455,6 +536,67 @@ class AndroidTextToSpeechEngineTest {
   }
 
   @Test
+  fun unsupportedSystemLocaleFallsBackToDefaultVoiceWithoutDuplicatingSetLanguage() {
+    val mockVoice = mockk<Voice>()
+    every { tts.setLanguage(defaultLocale) } returns TextToSpeech.LANG_NOT_SUPPORTED
+    every { tts.defaultVoice } returns mockVoice
+    every { tts.setVoice(mockVoice) } returns TextToSpeech.SUCCESS
+    val engine = newEngine()
+
+    engine.play(listOf("Hello."), null)
+    fireOnInit()
+
+    verify(exactly = 1) { tts.setLanguage(defaultLocale) }
+    verify(exactly = 1) { tts.setVoice(mockVoice) }
+    assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+  }
+
+  @Test
+  fun unsupportedTargetAndSystemLocaleFallBackToDefaultVoice() {
+    val mockVoice = mockk<Voice>()
+    every { tts.setLanguage(Locale.forLanguageTag("fr")) } returns TextToSpeech.LANG_NOT_SUPPORTED
+    every { tts.setLanguage(defaultLocale) } returns TextToSpeech.LANG_NOT_SUPPORTED
+    every { tts.defaultVoice } returns mockVoice
+    every { tts.setVoice(mockVoice) } returns TextToSpeech.SUCCESS
+    val engine = newEngine()
+
+    engine.play(listOf("Bonjour."), "fr")
+    fireOnInit()
+
+    verifyOrder {
+      tts.setLanguage(Locale.forLanguageTag("fr"))
+      tts.setLanguage(defaultLocale)
+      tts.setVoice(mockVoice)
+    }
+    assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+  }
+
+  @Test
+  fun noUsableVoiceAbortsToIdleWithLanguageUnsupportedWithoutSpeaking() {
+    val mockVoice = mockk<Voice>()
+    every { tts.setLanguage(any()) } returns TextToSpeech.LANG_NOT_SUPPORTED
+    every { tts.defaultVoice } returns null
+    val engine = newEngine()
+
+    engine.play(listOf("Bonjour."), "fr")
+    fireOnInit()
+
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+
+    // Also aborts when a default voice is present but setVoice rejects it.
+    every { tts.defaultVoice } returns mockVoice
+    every { tts.setVoice(mockVoice) } returns TextToSpeech.ERROR
+    engine.play(listOf("Bonjour."), "fr")
+
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+    verify(exactly = 0) { tts.speak(any(), any(), any(), any()) }
+  }
+
+  @Test
   fun languageErrorSurvivesPauseResumeStopAndIsClearedByClearErrorOrANewPlay() {
     every { tts.setLanguage(Locale.forLanguageTag("fr")) } returns TextToSpeech.LANG_NOT_SUPPORTED
     val engine = newEngine()
@@ -510,19 +652,27 @@ class AndroidTextToSpeechEngineTest {
     fireOnInit()
     assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
 
-    // Deprecated single-argument variant.
+    // Deprecated single-argument variant stops the queue and invalidates the failed session.
     utterance().onError("1_0")
     assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
     assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+    verify(exactly = 1) { tts.stop() }
 
-    engine.play(listOf("One"), "en") // session 2, clears the error
+    // Subsequent callbacks from the failed session are ignored.
+    utterance().onStart("1_1")
+    utterance().onDone("1_1")
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+
+    engine.play(listOf("One"), "en") // session 3, clears the error
     assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
     assertNull(stateOf(engine).error)
 
     // ErrorCode variant.
-    utterance().onError("2_0", TextToSpeech.ERROR)
+    utterance().onError("3_0", TextToSpeech.ERROR)
     assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
     assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+    verify(exactly = 2) { tts.stop() }
   }
 
   @Test
@@ -597,6 +747,26 @@ class AndroidTextToSpeechEngineTest {
     val engine =
         AndroidTextToSpeechEngine(
             context = context,
+            ttsFactory = { _, listener ->
+              initListener.captured = listener
+              tts
+            },
+        )
+
+    engine.play(listOf("Hello."), null)
+    fireOnInit()
+
+    verify { tts.setLanguage(Locale.getDefault()) }
+    assertEquals(TtsPlaybackState.PLAYING, stateOf(engine).playbackState)
+  }
+
+  @Test
+  fun defaultLocaleProviderFallsBackToLocaleDefaultWhenSystemLocalesFail() {
+    val rawContext = mockk<Context>()
+    every { rawContext.applicationContext } returns null
+    val engine =
+        AndroidTextToSpeechEngine(
+            context = rawContext,
             ttsFactory = { _, listener ->
               initListener.captured = listener
               tts
