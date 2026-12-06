@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -99,6 +100,9 @@ internal fun FriendsContent(
     onFriendClicked: (FriendUser) -> Unit,
     onFriendCollectionClicked: (FriendUser) -> Unit,
     onRemoveFriend: (FriendUser) -> Unit,
+    blockedUsers: List<FriendUser>,
+    onBlockUser: (FriendUser) -> Unit,
+    onUnblockUser: (FriendUser) -> Unit,
     onAcceptRequest: (FriendRequest) -> Unit,
     onRejectRequest: (FriendRequest) -> Unit,
     isMutating: Boolean,
@@ -219,8 +223,26 @@ internal fun FriendsContent(
                     onClick = { onFriendClicked(friend) },
                     onViewCollection = { onFriendCollectionClicked(friend) },
                     onRemove = { onRemoveFriend(friend) },
+                    onBlock = { onBlockUser(friend) },
                     enabled = !isMutating,
                 )
+              }
+              if (blockedUsers.isNotEmpty()) {
+                item(key = "blocked-title") {
+                  Text(
+                      text = stringResource(R.string.friends_blocked_users_title),
+                      style = MaterialTheme.typography.titleMedium,
+                      color = textPrimaryColor(),
+                      modifier = Modifier.padding(top = 8.dp),
+                  )
+                }
+                items(blockedUsers, key = { "blocked-${it.id}" }) { user ->
+                  BlockedUserRow(
+                      user = user,
+                      onUnblock = { onUnblockUser(user) },
+                      enabled = !isMutating,
+                  )
+                }
               }
             }
           }
@@ -620,15 +642,45 @@ internal fun FriendsSearchField(
 }
 
 @Composable
+private fun BlockedUserRow(user: FriendUser, onUnblock: () -> Unit, enabled: Boolean) {
+  val unblockDescription = stringResource(R.string.friends_unblock_user_description, user.username)
+  Surface(
+      modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friends_blocked_row },
+      shape = RoundedCornerShape(16.dp),
+      color = cardBackgroundColor(),
+  ) {
+    UserCardRow(username = user.username, avatarBytes = user.avatarBytes) {
+      TextButton(
+          onClick = onUnblock,
+          enabled = enabled,
+          modifier =
+              Modifier.semantics {
+                contentDescription = unblockDescription
+                testTag = C.Tag.friends_unblock_user
+              },
+      ) {
+        Text(stringResource(R.string.friends_unblock_user))
+      }
+    }
+  }
+}
+
+@Composable
 private fun FriendRow(
     friend: FriendUser,
     onClick: () -> Unit,
     onViewCollection: () -> Unit,
     onRemove: () -> Unit,
+    onBlock: () -> Unit,
     enabled: Boolean,
 ) {
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showRemoveConfirmation by remember { mutableStateOf(false) }
+  var showBlockConfirmation by remember { mutableStateOf(false) }
+  val blockLabel = stringResource(R.string.friends_block_user)
+  val blockConfirmationTitle = stringResource(R.string.friends_block_confirmation_title)
+  val blockConfirmationMessage =
+      stringResource(R.string.friends_block_confirmation_message, friend.username)
   val moreOptionsDescription =
       stringResource(R.string.friends_more_options_description, friend.username)
   val viewCollectionDescription =
@@ -693,10 +745,48 @@ private fun FriendRow(
                 },
                 modifier = Modifier.semantics { testTag = C.Tag.friends_remove_friend },
             )
+            DropdownMenuItem(
+                text = { Text(blockLabel) },
+                onClick = {
+                  isMenuExpanded = false
+                  showBlockConfirmation = true
+                },
+                enabled = enabled,
+                leadingIcon = {
+                  Icon(
+                      imageVector = Icons.Default.Block,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.error,
+                  )
+                },
+                modifier = Modifier.semantics { testTag = C.Tag.friends_block_user },
+            )
           }
         }
       }
     }
+  }
+
+  if (showBlockConfirmation) {
+    AlertDialog(
+        onDismissRequest = { showBlockConfirmation = false },
+        title = { Text(blockConfirmationTitle) },
+        text = { Text(blockConfirmationMessage) },
+        confirmButton = {
+          TextButton(
+              onClick = {
+                showBlockConfirmation = false
+                onBlock()
+              },
+              enabled = enabled,
+          ) {
+            Text(blockLabel, color = MaterialTheme.colorScheme.error)
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showBlockConfirmation = false }) { Text(cancelLabel) }
+        },
+    )
   }
 
   if (showRemoveConfirmation) {
