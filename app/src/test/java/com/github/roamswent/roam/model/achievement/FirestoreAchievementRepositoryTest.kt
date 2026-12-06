@@ -10,13 +10,15 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.QuerySnapshot
-import com.google.firebase.firestore.Transaction
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableReference
+import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -42,13 +44,15 @@ import org.junit.Test
 class FirestoreAchievementRepositoryTest {
   private val firestore = mockk<FirebaseFirestore>()
   private val auth = mockk<FirebaseAuth>()
+  private val functions = mockk<FirebaseFunctions>()
+  private val unlockCallable = mockk<HttpsCallableReference>()
   private val user = mockk<FirebaseUser>()
   private val users = mockk<CollectionReference>()
   private val userDocs = mutableMapOf<String, DocumentReference>()
   private val achievementCollections = mutableMapOf<String, CollectionReference>()
   private val authListeners = mutableListOf<FirebaseAuth.AuthStateListener>()
 
-  private val repository = FirestoreAchievementRepository(firestore, auth)
+  private val repository = FirestoreAchievementRepository(firestore, auth, functions)
 
   @Before
   fun setUp() {
@@ -58,6 +62,7 @@ class FirestoreAchievementRepositoryTest {
     every { auth.addAuthStateListener(capture(authListeners)) } just Runs
     every { auth.removeAuthStateListener(any()) } just Runs
     every { firestore.collection("users") } returns users
+    every { functions.getHttpsCallable("unlockAchievement") } returns unlockCallable
   }
 
   @Test
@@ -92,6 +97,7 @@ class FirestoreAchievementRepositoryTest {
       }
     }
     verify(exactly = 0) { firestore.collection("users") }
+    verify(exactly = 0) { functions.getHttpsCallable(any()) }
   }
 
   @Test
@@ -104,10 +110,11 @@ class FirestoreAchievementRepositoryTest {
       )
     }
     verify(exactly = 0) { firestore.collection("users") }
+    verify(exactly = 0) { functions.getHttpsCallable(any()) }
   }
 
   @Test
-  fun unlockAchievement_rejectsInvalidIdsWithoutRunningTransaction() = runTest {
+  fun unlockAchievement_rejectsInvalidIdsBeforeInvokingCloudFunction() = runTest {
     for (badId in listOf("", "   ", "unknown_id", "FIRST_DISCOVERY")) {
       val error = captureFailure { repository.unlockAchievement(badId) }
       assertTrue(
@@ -119,34 +126,50 @@ class FirestoreAchievementRepositoryTest {
           (error as AchievementRepositoryException.UnknownAchievementId).achievementId,
       )
     }
-    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<*>>()) }
+    verify(exactly = 0) { functions.getHttpsCallable(any()) }
   }
 
   @Test
-  fun unlockAchievement_writesServerTimestampOnFirstUnlockAndIsIdempotentOnRepeat() = runTest {
-    val docRef = stubAchievementDoc(CURRENT_UID, VALID_ID)
-    val tx = mockk<Transaction>()
-    val payloadSlot = slot<Map<String, Any>>()
-    every { tx.set(docRef, capture(payloadSlot)) } returns tx
-    stubRunTransaction(tx)
+  fun unlockAchievement_delegatesToCloudFunctionForUnlockedAndAlreadyUnlockedResponses() = runTest {
+    val payloadSlot = slot<Any>()
+    every { unlockCallable.call(capture(payloadSlot)) } returns
+        Tasks.forResult(callableResult(mapOf("status" to "UNLOCKED")))
 
-    every { tx.get(docRef) } returns existenceSnapshot(exists = false)
     assertEquals(UnlockAchievementResult.UNLOCKED, repository.unlockAchievement(VALID_ID))
-    verify(exactly = 1) { tx.set(docRef, any<Map<String, Any>>()) }
-    assertEquals(
-        mapOf(
-            "id" to VALID_ID,
-            "unlockedAt" to FieldValue.serverTimestamp(),
-        ),
-        payloadSlot.captured,
-    )
+    verify(exactly = 1) { functions.getHttpsCallable("unlockAchievement") }
+    assertEquals(mapOf("achievementId" to VALID_ID), payloadSlot.captured)
 
-    val repeatTx = mockk<Transaction>()
-    stubRunTransaction(repeatTx)
-    every { repeatTx.get(docRef) } returns existenceSnapshot(exists = true)
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forResult(callableResult(mapOf("status" to "ALREADY_UNLOCKED")))
+
     assertEquals(UnlockAchievementResult.ALREADY_UNLOCKED, repository.unlockAchievement(VALID_ID))
-    verify(exactly = 0) { repeatTx.set(any(), any()) }
+    verify(exactly = 2) { functions.getHttpsCallable("unlockAchievement") }
   }
+
+  @Test
+  fun unlockAchievement_wrapsMissingUnexpectedOrNonMapResponsePayloadAsFirestoreFailure() =
+      runTest {
+        val malformedPayloads: List<Any?> =
+            listOf(
+                null,
+                "not-a-map",
+                emptyMap<String, Any>(),
+                mapOf("status" to 42),
+                mapOf("status" to "UNKNOWN_STATUS"),
+            )
+
+        for (payload in malformedPayloads) {
+          every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+              Tasks.forResult(callableResult(payload))
+
+          val error = captureFailure { repository.unlockAchievement(VALID_ID) }
+          assertTrue(
+              "Expected FirestoreFailure for payload=$payload",
+              error is AchievementRepositoryException.FirestoreFailure,
+          )
+          assertTrue(error.cause is IllegalStateException)
+        }
+      }
 
   @Test
   fun getUnlockedAchievements_returnsEmptySortsDeterministicallyAndSkipsMalformedDocs() = runTest {
@@ -462,15 +485,42 @@ class FirestoreAchievementRepositoryTest {
       }
       assertTrue(ownForUserError is AchievementRepositoryException.FirestoreFailure)
       assertSame(exception, ownForUserError.cause)
+    }
 
-      stubAchievementDoc(CURRENT_UID, VALID_ID)
-      every {
-        firestore.runTransaction(any<Transaction.Function<UnlockAchievementResult>>())
-      } returns Tasks.forException(exception)
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED))
+    assertTrue(
+        captureFailure { repository.unlockAchievement(VALID_ID) }
+            is AchievementRepositoryException.UnauthenticatedUser
+    )
+
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forException(functionsException(FirebaseFunctionsException.Code.INVALID_ARGUMENT))
+    val invalidArgError = captureFailure { repository.unlockAchievement(VALID_ID) }
+    assertTrue(invalidArgError is AchievementRepositoryException.UnknownAchievementId)
+    assertEquals(
+        VALID_ID,
+        (invalidArgError as AchievementRepositoryException.UnknownAchievementId).achievementId,
+    )
+
+    for (code in
+        listOf(
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+            FirebaseFunctionsException.Code.INTERNAL,
+        )) {
+      val functionsFailure = functionsException(code)
+      every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+          Tasks.forException(functionsFailure)
       val unlockError = captureFailure { repository.unlockAchievement(VALID_ID) }
       assertTrue(unlockError is AchievementRepositoryException.FirestoreFailure)
-      assertSame(exception, unlockError.cause)
+      assertSame(functionsFailure, unlockError.cause)
     }
+
+    val readInvalidArg = functionsException(FirebaseFunctionsException.Code.INVALID_ARGUMENT)
+    every { selfCol.get() } returns Tasks.forException(readInvalidArg)
+    val readInvalidArgError = captureFailure { repository.getUnlockedAchievements() }
+    assertTrue(readInvalidArgError is AchievementRepositoryException.FirestoreFailure)
+    assertSame(readInvalidArg, readInvalidArgError.cause)
 
     val genericError = IllegalStateException("Unexpected failure")
     every { selfCol.get() } returns Tasks.forException(genericError)
@@ -484,10 +534,8 @@ class FirestoreAchievementRepositoryTest {
   }
 
   @Test
-  fun cancellationException_isRethrownUntouchedAcrossTransactionAndReads() = runTest {
-    stubAchievementDoc(CURRENT_UID, VALID_ID)
-    every { firestore.runTransaction(any<Transaction.Function<UnlockAchievementResult>>()) } returns
-        Tasks.forCanceled()
+  fun cancellationException_isRethrownUntouchedAcrossCallableAndReads() = runTest {
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns Tasks.forCanceled()
     assertTrue(captureFailure { repository.unlockAchievement(VALID_ID) } is CancellationException)
 
     val selfCol = stubAchievementCollection(CURRENT_UID)
@@ -517,28 +565,17 @@ class FirestoreAchievementRepositoryTest {
         col
       }
 
-  private fun stubAchievementDoc(uid: String, achievementId: String): DocumentReference {
-    val col = stubAchievementCollection(uid)
-    val doc = mockk<DocumentReference>()
-    every { col.document(achievementId) } returns doc
-    return doc
+  private fun callableResult(data: Any?): HttpsCallableResult = mockk {
+    every { getData() } returns data
   }
 
-  private fun stubRunTransaction(tx: Transaction) {
-    every { firestore.runTransaction(any<Transaction.Function<UnlockAchievementResult>>()) } answers
-        {
-          val function = firstArg<Transaction.Function<UnlockAchievementResult>>()
-          try {
-            Tasks.forResult(function.apply(tx))
-          } catch (exception: Exception) {
-            Tasks.forException(exception)
-          }
-        }
-  }
-
-  private fun existenceSnapshot(exists: Boolean): DocumentSnapshot = mockk {
-    every { exists() } returns exists
-  }
+  private fun functionsException(
+      code: FirebaseFunctionsException.Code
+  ): FirebaseFunctionsException =
+      mockk(relaxed = true) {
+        every { this@mockk.code } returns code
+        every { message } returns code.name
+      }
 
   private fun querySnapshot(docs: List<DocumentSnapshot>): QuerySnapshot = mockk {
     every { documents } returns docs

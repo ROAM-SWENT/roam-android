@@ -1,0 +1,193 @@
+/*
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { Timestamp, getFirestore } from "firebase-admin/firestore";
+import { unlockAchievementForUser } from "../lib/achievements.js";
+
+const projectId = process.env.GCLOUD_PROJECT || "demo-roam-functions";
+const app = getApps()[0] ?? initializeApp({ projectId });
+const firestore = getFirestore(app);
+
+async function seedSavedGuides(uid, guides) {
+  const collection = firestore.collection("users").doc(uid).collection("savedGuides");
+  await Promise.all(guides.map((guide, index) => collection.doc(`guide-${index}`).set(guide)));
+}
+
+async function seedFriendship(uidA, uidB, status) {
+  const participantUids = [uidA, uidB].sort();
+  await firestore
+    .collection("friendships")
+    .doc(`${participantUids[0]}~${participantUids[1]}`)
+    .set({
+      participantUids,
+      requesterUid: uidA,
+      recipientUid: uidB,
+      status,
+    });
+}
+
+async function expectHttpsError(promise, expectedCode) {
+  await assert.rejects(
+    promise,
+    (error) =>
+      error instanceof Error &&
+      error.constructor?.name === "HttpsError" &&
+      error.code === expectedCode,
+    `Expected HttpsError with code '${expectedCode}'`,
+  );
+}
+
+test("rejects unknown achievement ID with invalid-argument", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "unknown_badge", firestore),
+    "invalid-argument",
+  );
+});
+
+test("rejects unearned guide and friend achievements with failed-precondition", async () => {
+  const uid = `ach-${randomUUID()}`;
+  const friendUid = `ach-friend-${randomUUID()}`;
+
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "first_discovery", firestore),
+    "failed-precondition",
+  );
+
+  await seedSavedGuides(uid, [
+    {
+      monumentName: "Eiffel Tower",
+      location: { latitude: 48.8584, longitude: 2.2945 },
+      shareAudience: "NONE",
+    },
+    {
+      monumentName: "eiffel tower",
+      location: { latitude: 48.8566, longitude: 2.3522 },
+      shareAudience: "NONE",
+    },
+  ]);
+
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "monuments_5", firestore),
+    "failed-precondition",
+  );
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "cities_3", firestore),
+    "failed-precondition",
+  );
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "first_share", firestore),
+    "failed-precondition",
+  );
+
+  await seedFriendship(uid, friendUid, "PENDING");
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "first_friend", firestore),
+    "failed-precondition",
+  );
+
+  const unlockedSnap = await firestore.collection("users").doc(uid).collection("achievements").get();
+  assert.equal(unlockedSnap.empty, true);
+});
+
+test("unlocks earned guide achievements with server timestamp", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [
+    {
+      monumentName: "Lausanne Cathedral",
+      location: { latitude: 46.5226, longitude: 6.6356 },
+      shareAudience: "ALL_FRIENDS",
+    },
+    {
+      monumentName: "Eiffel Tower",
+      location: { latitude: 48.8584, longitude: 2.2945 },
+      shareAudience: "NONE",
+    },
+    {
+      monumentName: "Colosseum",
+      location: { latitude: 41.8902, longitude: 12.4922 },
+      shareAudience: "NONE",
+    },
+  ]);
+
+  for (const achievementId of ["first_discovery", "cities_3", "first_share"]) {
+    const result = await unlockAchievementForUser(uid, achievementId, firestore);
+    assert.deepEqual(result, { status: "UNLOCKED" });
+
+    const doc = await firestore
+      .collection("users")
+      .doc(uid)
+      .collection("achievements")
+      .doc(achievementId)
+      .get();
+    assert.equal(doc.exists, true);
+    assert.equal(doc.get("id"), achievementId);
+    assert.ok(doc.get("unlockedAt") instanceof Timestamp);
+  }
+});
+
+test("unlocks earned friend achievement once friendship is ACCEPTED", async () => {
+  const uid = `ach-${randomUUID()}`;
+  const friendUid = `ach-friend-${randomUUID()}`;
+
+  await seedFriendship(uid, friendUid, "ACCEPTED");
+  const result = await unlockAchievementForUser(uid, "first_friend", firestore);
+  assert.deepEqual(result, { status: "UNLOCKED" });
+
+  const doc = await firestore
+    .collection("users")
+    .doc(uid)
+    .collection("achievements")
+    .doc("first_friend")
+    .get();
+  assert.equal(doc.exists, true);
+  assert.equal(doc.get("id"), "first_friend");
+  assert.ok(doc.get("unlockedAt") instanceof Timestamp);
+});
+
+test("is idempotent on repeat unlock and preserves original unlockedAt timestamp", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [{ monumentName: "Eiffel Tower" }]);
+
+  const first = await unlockAchievementForUser(uid, "first_discovery", firestore);
+  assert.deepEqual(first, { status: "UNLOCKED" });
+
+  const docRef = firestore
+    .collection("users")
+    .doc(uid)
+    .collection("achievements")
+    .doc("first_discovery");
+  const firstTimestamp = (await docRef.get()).get("unlockedAt");
+  assert.ok(firstTimestamp instanceof Timestamp);
+
+  const second = await unlockAchievementForUser(uid, "first_discovery", firestore);
+  assert.deepEqual(second, { status: "ALREADY_UNLOCKED" });
+
+  const secondTimestamp = (await docRef.get()).get("unlockedAt");
+  assert.ok(secondTimestamp instanceof Timestamp);
+  assert.equal(secondTimestamp.isEqual(firstTimestamp), true);
+});
+
+test("rejects unlock with failed-precondition when account deletion lock exists", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [{ monumentName: "Eiffel Tower" }]);
+  await firestore.collection("accountDeletionLocks").doc(uid).set({ createdAt: new Date() });
+
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "first_discovery", firestore),
+    "failed-precondition",
+  );
+
+  const doc = await firestore
+    .collection("users")
+    .doc(uid)
+    .collection("achievements")
+    .doc("first_discovery")
+    .get();
+  assert.equal(doc.exists, false);
+});
