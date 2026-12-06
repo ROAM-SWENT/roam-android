@@ -427,6 +427,29 @@ class FriendsScreenTest {
   }
 
   @Test
+  fun leaderboardShowsEachUsersLevel() {
+    val high = LeaderboardEntry("high", "Ada", verifiedMonumentCount = 1, rank = 1, level = 7)
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            leaderboard = listOf(high, self),
+            currentUserUid = "self",
+            hasLoaded = true,
+            hasLoadedLeaderboard = true,
+        )
+      }
+    }
+    openLeaderboard()
+
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.friends_leaderboard_row)[0]
+        .assert(hasText(string(R.string.friends_leaderboard_level, 7)))
+    composeTestRule
+        .onNodeWithTag(C.Tag.friends_leaderboard_current_user_row)
+        .assert(hasText(string(R.string.friends_leaderboard_level, 1)))
+  }
+
+  @Test
   fun currentUserRowIsIdentifiedByUidOnly() {
     // Another user shares the current user's username: only the UID decides the highlight.
     val namesake = LeaderboardEntry("other", "Traveler", verifiedMonumentCount = 9, rank = 1)
