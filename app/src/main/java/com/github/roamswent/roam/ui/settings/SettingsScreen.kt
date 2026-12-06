@@ -460,21 +460,15 @@ private fun SettingsContent(
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
   val scrollState = rememberScrollState()
-  val currentLocaleTag = LocalConfiguration.current.locales[0]?.toLanguageTag().orEmpty()
+  val currentLocaleTag = LocalConfiguration.current.locales.toLanguageTags()
   var pendingBottomDistance by remember { mutableStateOf<Int?>(null) }
   var preChangeMaxValue by remember { mutableIntStateOf(0) }
-  var preChangeLocaleTag by remember { mutableStateOf<String?>(null) }
 
   LaunchedEffect(selectedTab) { pendingBottomDistance = null }
   LaunchedEffect(scrollState.isScrollInProgress) {
     if (scrollState.isScrollInProgress) pendingBottomDistance = null
   }
-  LaunchedEffect(currentLocaleTag) {
-    if (preChangeLocaleTag != null && currentLocaleTag != preChangeLocaleTag) {
-      pendingBottomDistance = null
-      preChangeLocaleTag = null
-    }
-  }
+  LaunchedEffect(currentLocaleTag) { pendingBottomDistance = null }
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -508,7 +502,6 @@ private fun SettingsContent(
                   if (anchor != null && scrollState.maxValue != preChangeMaxValue) {
                     syncScrollToBottomAnchor(scrollState, anchor)
                     pendingBottomDistance = null
-                    preChangeLocaleTag = null
                   }
                   layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
                 }
@@ -591,7 +584,6 @@ private fun SettingsContent(
               LanguageCard(
                   onBeforeLocaleChange = {
                     preChangeMaxValue = scrollState.maxValue
-                    preChangeLocaleTag = currentLocaleTag
                     pendingBottomDistance =
                         (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
                   }
