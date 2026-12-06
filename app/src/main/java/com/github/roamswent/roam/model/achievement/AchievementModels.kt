@@ -127,6 +127,18 @@ sealed class AchievementRepositoryException(
       AchievementRepositoryException("Permission denied while reading achievements")
 
   /**
+   * The server verified that the signed-in user does not yet meet the unlock requirements for
+   * [achievementId] (or unlocking is currently disallowed by server precondition).
+   *
+   * @property achievementId The achievement identifier that failed server verification.
+   */
+  class RequirementsNotMet(val achievementId: String, cause: Throwable? = null) :
+      AchievementRepositoryException(
+          "Server unlock requirements are not met for achievement '$achievementId'.",
+          cause,
+      )
+
+  /**
    * Thrown when an underlying Firestore operation fails unexpectedly.
    *
    * @param cause The underlying Firestore or runtime exception.

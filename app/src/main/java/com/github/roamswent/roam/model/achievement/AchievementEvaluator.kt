@@ -164,9 +164,13 @@ class DefaultAchievementEvaluator(
         }
     val newlyUnlocked = mutableListOf<AchievementDefinition>()
     for (definition in candidates) {
-      if (
-          achievementRepository.unlockAchievement(definition.id) == UnlockAchievementResult.UNLOCKED
-      ) {
+      val result =
+          try {
+            achievementRepository.unlockAchievement(definition.id)
+          } catch (_: AchievementRepositoryException.RequirementsNotMet) {
+            continue
+          }
+      if (result == UnlockAchievementResult.UNLOCKED) {
         newlyUnlocked += definition
       }
     }

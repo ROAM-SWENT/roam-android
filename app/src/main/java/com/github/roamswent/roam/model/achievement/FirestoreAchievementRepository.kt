@@ -50,6 +50,8 @@ class FirestoreAchievementRepository(
    * @throws AchievementRepositoryException.UnauthenticatedUser if no valid signed-in user exists.
    * @throws AchievementRepositoryException.UnknownAchievementId if [achievementId] is not in
    *   [AchievementCatalog].
+   * @throws AchievementRepositoryException.RequirementsNotMet if the server rejects the unlock
+   *   because eligibility or account preconditions are not met.
    * @throws AchievementRepositoryException.FirestoreFailure if the Cloud Function call fails or
    *   returns an unexpected response.
    */
@@ -217,6 +219,12 @@ class FirestoreAchievementRepository(
           FirebaseFunctionsException.Code.INVALID_ARGUMENT ->
               if (achievementId != null) {
                 throw AchievementRepositoryException.UnknownAchievementId(achievementId)
+              } else {
+                throw AchievementRepositoryException.FirestoreFailure(exception)
+              }
+          FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
+              if (achievementId != null) {
+                throw AchievementRepositoryException.RequirementsNotMet(achievementId, exception)
               } else {
                 throw AchievementRepositoryException.FirestoreFailure(exception)
               }
