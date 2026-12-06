@@ -9,6 +9,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
+    <!-- Package visibility on Android 11+: without this, the app cannot see any installed
+        TTS engine to synthesize guide speech. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".RoamApplication"
         android:allowBackup="true"
