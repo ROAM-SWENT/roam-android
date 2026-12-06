@@ -503,10 +503,22 @@ class FirestoreAchievementRepositoryTest {
         (invalidArgError as AchievementRepositoryException.UnknownAchievementId).achievementId,
     )
 
+    val failedPrecondition = functionsException(FirebaseFunctionsException.Code.FAILED_PRECONDITION)
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forException(failedPrecondition)
+    val requirementsNotMetError = captureFailure { repository.unlockAchievement(VALID_ID) }
+    assertTrue(requirementsNotMetError is AchievementRepositoryException.RequirementsNotMet)
+    assertEquals(
+        VALID_ID,
+        (requirementsNotMetError as AchievementRepositoryException.RequirementsNotMet)
+            .achievementId,
+    )
+    assertSame(failedPrecondition, requirementsNotMetError.cause)
+
     for (code in
         listOf(
-            FirebaseFunctionsException.Code.FAILED_PRECONDITION,
             FirebaseFunctionsException.Code.INTERNAL,
+            FirebaseFunctionsException.Code.UNAVAILABLE,
         )) {
       val functionsFailure = functionsException(code)
       every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
@@ -515,6 +527,13 @@ class FirestoreAchievementRepositoryTest {
       assertTrue(unlockError is AchievementRepositoryException.FirestoreFailure)
       assertSame(functionsFailure, unlockError.cause)
     }
+
+    val readFailedPrecondition =
+        functionsException(FirebaseFunctionsException.Code.FAILED_PRECONDITION)
+    every { selfCol.get() } returns Tasks.forException(readFailedPrecondition)
+    val readFailedPreconditionError = captureFailure { repository.getUnlockedAchievements() }
+    assertTrue(readFailedPreconditionError is AchievementRepositoryException.FirestoreFailure)
+    assertSame(readFailedPrecondition, readFailedPreconditionError.cause)
 
     val readInvalidArg = functionsException(FirebaseFunctionsException.Code.INVALID_ARGUMENT)
     every { selfCol.get() } returns Tasks.forException(readInvalidArg)
