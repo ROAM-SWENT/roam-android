@@ -551,6 +551,7 @@
     <string name="loading_collection">Chargement de votre collection…</string>
     <string name="loading_shared_monuments">Chargement des partages de vos amis…</string>
     <string name="loading_friends">Chargement de vos amis…</string>
+    <string name="loading_leaderboard">Chargement du classement…</string>
     <string name="loading_profile">Chargement du profil…</string>
     <string name="loading_guide">Ouverture du guide…</string>
 </resources>

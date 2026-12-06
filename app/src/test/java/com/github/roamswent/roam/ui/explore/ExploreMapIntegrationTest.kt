@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -43,6 +44,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
 import coil.EventListener
@@ -1458,9 +1460,21 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithText("Not scanned yet").assertIsDisplayed()
     refresh.assertIsEnabled().performClick()
     composeTestRule.runOnIdle { verify(viewModel).refreshNearbyLandmarks() }
+    val nearTopBeforeRefresh = near.getUnclippedBoundsInRoot().top
     composeTestRule.runOnIdle { refreshing.value = true }
     refresh.assertIsNotEnabled()
     near.assertIsDisplayed()
+    // A refresh over a visible list keeps the one-line message: no big loader pushes it down.
+    composeTestRule
+        .onAllNodesWithTag("explore_nearby_loading", useUnmergedTree = true)
+        .assertCountEquals(0)
+    composeTestRule
+        .onNodeWithText(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.explore_nearby_loading)
+        )
+        .assertIsDisplayed()
+    assertTrue(near.getUnclippedBoundsInRoot().top - nearTopBeforeRefresh < 40.dp)
     composeTestRule.runOnIdle {
       refreshing.value = false
       nearby.value =

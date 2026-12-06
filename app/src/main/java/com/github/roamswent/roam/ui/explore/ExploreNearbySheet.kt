@@ -104,10 +104,12 @@ internal fun ExploreNearbySheet(
             Icon(Icons.Default.Refresh, stringResource(R.string.explore_nearby_refresh))
           }
         }
-        if (
+        // The large loader only fills an empty sheet: refreshing a list already on screen keeps the
+        // one-line message, so the entries do not drop down and jump back.
+        val isLoadingMessage =
             message == R.string.explore_loading_location ||
                 message == R.string.explore_nearby_loading
-        ) {
+        if (isLoadingMessage && rankedEntries.isEmpty()) {
           RoamLoadingIndicator(
               modifier = Modifier.fillMaxWidth(),
               message = stringResource(message),

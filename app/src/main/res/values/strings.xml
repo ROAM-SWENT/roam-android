@@ -546,6 +546,7 @@
     <string name="loading_collection">Loading your collection…</string>
     <string name="loading_shared_monuments">Loading what your friends shared…</string>
     <string name="loading_friends">Loading your friends…</string>
+    <string name="loading_leaderboard">Loading the leaderboard…</string>
     <string name="loading_profile">Loading profile…</string>
     <string name="loading_guide">Opening the guide…</string>
 </resources>

@@ -126,6 +126,7 @@ class FriendsScreenTest {
     }
 
     composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.loading_friends)).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.friends_list).assertCountEquals(0)
   }
 
@@ -621,6 +622,9 @@ class FriendsScreenTest {
     openLeaderboard()
 
     composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+    // The leaderboard names what it loads, not the friends list.
+    composeTestRule.onNodeWithText(string(R.string.loading_leaderboard)).assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(string(R.string.loading_friends)).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(C.Tag.friends_leaderboard_empty).assertCountEquals(0)
   }
 

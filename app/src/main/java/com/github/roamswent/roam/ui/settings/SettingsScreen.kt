@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -79,16 +80,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -855,28 +863,97 @@ private fun ProfileCard(
             )
         )
       }
-      Row(
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_account_actions_row),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        DestructiveAccountButton(
-            label = stringResource(R.string.settings_sign_out),
-            icon = Icons.AutoMirrored.Filled.Logout,
-            onClick = onSignOutClick,
-            testTag = C.Tag.settings_sign_out_button,
-            modifier = Modifier.weight(1f),
-        )
-        DestructiveAccountButton(
-            label = stringResource(R.string.settings_delete_account),
-            icon = Icons.Default.Delete,
-            onClick = onDeleteAccountClick,
-            testTag = C.Tag.settings_delete_account_button,
-            modifier = Modifier.weight(1f),
-        )
+      AccountActions(onSignOutClick = onSignOutClick, onDeleteAccountClick = onDeleteAccountClick)
+    }
+  }
+}
+
+/**
+ * Sign out and Delete account side by side when both labels fit their half of the row, each on at
+ * most two lines without splitting a word. Otherwise (narrow phone, long translation, large font
+ * scale) the buttons stack at full width so no label is ever cut off.
+ */
+@Composable
+private fun AccountActions(onSignOutClick: () -> Unit, onDeleteAccountClick: () -> Unit) {
+  val signOut = stringResource(R.string.settings_sign_out)
+  val deleteAccount = stringResource(R.string.settings_delete_account)
+  val measurer = rememberTextMeasurer()
+  val style = MaterialTheme.typography.labelLarge
+  val density = LocalDensity.current
+  BoxWithConstraints(Modifier.fillMaxWidth().testTag(C.Tag.settings_account_actions_row)) {
+    val textRoom = (maxWidth - AccountActionsGap) / 2 - AccountButtonChrome
+    val sideBySide =
+        textRoom > 0.dp &&
+            listOf(signOut, deleteAccount).all { label ->
+              labelFits(label, with(density) { textRoom.roundToPx() }, style, measurer)
+            }
+    val signOutButton: @Composable (Modifier) -> Unit = { modifier ->
+      DestructiveAccountButton(
+          label = signOut,
+          icon = Icons.AutoMirrored.Filled.Logout,
+          onClick = onSignOutClick,
+          testTag = C.Tag.settings_sign_out_button,
+          modifier = modifier,
+      )
+    }
+    val deleteButton: @Composable (Modifier) -> Unit = { modifier ->
+      DestructiveAccountButton(
+          label = deleteAccount,
+          icon = Icons.Default.Delete,
+          onClick = onDeleteAccountClick,
+          testTag = C.Tag.settings_delete_account_button,
+          modifier = modifier,
+      )
+    }
+    if (sideBySide) {
+      Row(horizontalArrangement = Arrangement.spacedBy(AccountActionsGap)) {
+        signOutButton(Modifier.weight(1f))
+        deleteButton(Modifier.weight(1f))
+      }
+    } else {
+      Column(verticalArrangement = Arrangement.spacedBy(AccountActionsGap)) {
+        signOutButton(Modifier.fillMaxWidth())
+        deleteButton(Modifier.fillMaxWidth())
       }
     }
   }
 }
+
+/** True when [label] fits [widthPx] in at most two lines, with every word on a single line. */
+private fun labelFits(
+    label: String,
+    widthPx: Int,
+    style: TextStyle,
+    measurer: TextMeasurer,
+): Boolean {
+  val wordsFit =
+      label
+          .split(' ')
+          .filter { it.isNotEmpty() }
+          .all { word -> measurer.measure(word, style, maxLines = 1).size.width <= widthPx }
+  if (!wordsFit) return false
+  val layout =
+      measurer.measure(
+          label,
+          style,
+          maxLines = 2,
+          constraints = Constraints(maxWidth = widthPx),
+      )
+  return !layout.hasVisualOverflow
+}
+
+private val AccountActionsGap = 12.dp
+private val AccountButtonHorizontalPadding = 12.dp
+private val AccountButtonIconSize = 20.dp
+private val AccountButtonIconGap = 6.dp
+private val AccountButtonBorder = 1.5.dp
+
+/** Width a [DestructiveAccountButton] spends on everything but its label. */
+private val AccountButtonChrome =
+    AccountButtonHorizontalPadding * 2 +
+        AccountButtonIconSize +
+        AccountButtonIconGap +
+        AccountButtonBorder * 2
 
 @Composable
 private fun DeleteAccountDialog(
@@ -1091,7 +1168,7 @@ private fun SettingsPasswordField(
   )
 }
 
-/** A bordered red action (sign out, delete account), sized to share one row with its pair. */
+/** A bordered red action (sign out, delete account); see [AccountActions] for its layout. */
 @Composable
 private fun DestructiveAccountButton(
     label: String,
@@ -1104,17 +1181,17 @@ private fun DestructiveAccountButton(
       onClick = onClick,
       modifier = modifier.heightIn(min = 48.dp).testTag(testTag),
       shape = RoundedCornerShape(14.dp),
-      border = BorderStroke(1.5.dp, MaterialTheme.destructiveContent),
+      border = BorderStroke(AccountButtonBorder, MaterialTheme.destructiveContent),
       colors =
           ButtonDefaults.outlinedButtonColors(
               containerColor = MaterialTheme.destructiveContainer,
               contentColor = MaterialTheme.destructiveContent,
           ),
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+      contentPadding = PaddingValues(horizontal = AccountButtonHorizontalPadding, vertical = 8.dp),
   ) {
-    Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-    Spacer(Modifier.size(6.dp))
-    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Icon(icon, contentDescription = null, modifier = Modifier.size(AccountButtonIconSize))
+    Spacer(Modifier.size(AccountButtonIconGap))
+    Text(label, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -1282,7 +1359,7 @@ private fun PermissionTableHeader() {
         text = stringResource(R.string.settings_permissions_column_permission),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).padding(start = PermissionIconSize + PermissionIconGap),
     )
     Text(
         text = stringResource(R.string.settings_permissions_column_status),
@@ -1292,7 +1369,13 @@ private fun PermissionTableHeader() {
   }
 }
 
-/** One table row: the permission on the left and a granted/denied status icon on the right. */
+private val PermissionIconSize = 22.dp
+private val PermissionIconGap = 12.dp
+
+/**
+ * One table row: the permission on the left and a granted/denied status icon on the right. The row
+ * is one accessibility node, so a screen reader says "Camera, Granted" in a single stop.
+ */
 @Composable
 private fun PermissionStatus(
     name: String,
@@ -1301,15 +1384,19 @@ private fun PermissionStatus(
     testTag: String = name,
 ) {
   Row(
-      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(testTag),
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .semantics(mergeDescendants = true) {}
+              .testTag(testTag),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(PermissionIconGap),
   ) {
     Icon(
         imageVector = icon,
         contentDescription = null,
         tint = MaterialTheme.accentIcon,
-        modifier = Modifier.size(22.dp),
+        modifier = Modifier.size(PermissionIconSize),
     )
     Text(
         text = name,
