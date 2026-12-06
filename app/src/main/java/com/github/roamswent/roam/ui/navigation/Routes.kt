@@ -15,6 +15,7 @@ object Routes {
   const val EmailVerification = "email_verification"
   const val RegisterProfile = "register_profile"
   const val Onboarding = "onboarding"
+  const val OnboardingReplay = "onboarding_replay"
   const val Home = "home"
   const val Explore = "explore"
   const val Scan = "scan"
