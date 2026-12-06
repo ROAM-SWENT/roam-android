@@ -113,6 +113,7 @@ import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
 import com.github.roamswent.roam.ui.profile.AchievementsExpandedOverlay
 import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewActivitySection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
 import com.github.roamswent.roam.ui.profile.ProfileOverviewShowcaseSection
@@ -166,6 +167,7 @@ fun SettingsScreen(
     isOnline: Boolean = true,
     onSeeAllAchievementsClick: () -> Unit = {},
     onEditShowcaseClick: () -> Unit = {},
+    onMonumentClick: (guideId: String) -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -350,6 +352,7 @@ fun SettingsScreen(
         onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
         onEditShowcaseClick = onEditShowcaseClick,
+        onMonumentClick = onMonumentClick,
         hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
         onChangePasswordClick = {
           resolvedSettingsViewModel.clearPasswordChangeFeedback()
@@ -422,6 +425,7 @@ private fun SettingsContent(
     onRefreshOverview: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
     onEditShowcaseClick: () -> Unit,
+    onMonumentClick: (guideId: String) -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -481,6 +485,12 @@ private fun SettingsContent(
                   ProfileOverviewStatsSection(
                       uiState = overviewUiState,
                       onRetry = onRefreshOverview,
+                  )
+                },
+                activitySection = {
+                  ProfileOverviewActivitySection(
+                      uiState = overviewUiState,
+                      onMonumentClick = onMonumentClick,
                   )
                 },
                 achievementsSection = {

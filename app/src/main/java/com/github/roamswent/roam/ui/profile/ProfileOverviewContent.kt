@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -160,7 +161,8 @@ fun ProfileTabSelector(
  * @param header Profile summary displayed in the header card.
  * @param modifier Modifier applied to the overview column container.
  * @param statsSection Optional slot rendered below the header card for user statistics.
- * @param achievementsSection Optional slot rendered below [statsSection] for achievements.
+ * @param activitySection Optional slot rendered below [statsSection] for the activity graph.
+ * @param achievementsSection Optional slot rendered below [activitySection] for achievements.
  * @param showcaseSection Optional slot rendered at the end of the overview.
  */
 @Composable
@@ -168,6 +170,7 @@ fun ProfileOverviewContent(
     header: ProfileOverviewHeader,
     modifier: Modifier = Modifier,
     statsSection: @Composable () -> Unit = {},
+    activitySection: @Composable () -> Unit = {},
     achievementsSection: @Composable () -> Unit = {},
     showcaseSection: @Composable () -> Unit = {},
 ) {
@@ -225,6 +228,7 @@ fun ProfileOverviewContent(
       }
     }
     statsSection()
+    activitySection()
     achievementsSection()
     showcaseSection()
   }
