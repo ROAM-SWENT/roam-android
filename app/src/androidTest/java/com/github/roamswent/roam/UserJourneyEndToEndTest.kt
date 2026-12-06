@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -99,6 +100,12 @@ private val GALLERY_PHOTO_LOCATION = Coordinates(48.8600, 2.2960)
 
 /** EXIF stores coordinates as rationals, so a round trip is only this precise. */
 private const val EXIF_TOLERANCE_METERS = 1.0
+
+/** How long the journey keeps tapping the shutter before it fails. */
+private const val CAPTURE_TIMEOUT_MILLIS = 30_000L
+
+/** How long one shutter tap may take to open the photo review screen. */
+private const val CAPTURE_RETRY_MILLIS = 3_000L
 
 /**
  * Tests one user journey with Roam's real screens and navigation. The test uses Android's
@@ -572,10 +579,30 @@ class UserJourneyEndToEndTest {
   }
 
   private fun capturePhoto() {
-    // Use the camera shutter and wait for the photo review screen.
+    // Use the camera shutter and wait for the photo review screen. On a slow device the camera
+    // may still be starting when its screen appears, and a tap then fails and leaves the camera
+    // streaming, so tap again until a photo is taken.
     val existingFiles = captureFiles().toSet()
+    val deadline = SystemClock.uptimeMillis() + CAPTURE_TIMEOUT_MILLIS
 
-    composeTestRule.onNodeWithTag(C.Tag.scan_shutter_button).performClick()
+    while (
+        composeTestRule.onAllNodesWithTag(C.Tag.scan_review_screen).fetchSemanticsNodes().isEmpty()
+    ) {
+      check(SystemClock.uptimeMillis() < deadline) {
+        "No photo was taken within $CAPTURE_TIMEOUT_MILLIS ms"
+      }
+      composeTestRule.onNodeWithTag(C.Tag.scan_shutter_button).performClick()
+      try {
+        composeTestRule.waitUntil(timeoutMillis = CAPTURE_RETRY_MILLIS) {
+          composeTestRule
+              .onAllNodesWithTag(C.Tag.scan_review_screen)
+              .fetchSemanticsNodes()
+              .isNotEmpty()
+        }
+      } catch (_: ComposeTimeoutException) {
+        // The camera was not ready yet: tap again.
+      }
+    }
     waitAndAssertDisplayed(C.Tag.scan_review_screen)
 
     val newFiles = captureFiles().filterNot { it in existingFiles }

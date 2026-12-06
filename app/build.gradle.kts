@@ -128,7 +128,7 @@ sonar {
     property(
         "sonar.junit.reportPaths",
         "${project.layout.buildDirectory.get()}/test-results/testDebugUnitTest/," +
-            "${project.layout.buildDirectory.get()}/outputs/androidTest-results/connected/",
+            "${project.layout.buildDirectory.get()}/outputs/androidTest-results/connected/debug/",
     )
     // Paths to xml files with Android Lint issues. If the main flavor is changed, this file will
     // have to be changed too.
@@ -254,6 +254,12 @@ val robolectricSdk32: Configuration by configurations.creating {
 dependencies {
   robolectricSdk34(libs.robolectric.android.all.sdk34)
   robolectricSdk32(libs.robolectric.android.all.sdk32)
+}
+
+// Espresso pulls in protobuf-lite 3.0.1, which clashes with the protobuf Firestore uses and
+// crashes the Firestore emulator tests with a NoSuchMethodError in the test APK.
+configurations.named("androidTestImplementation") {
+  exclude(group = "com.google.protobuf", module = "protobuf-lite")
 }
 
 val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")

@@ -271,8 +271,13 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          # A real phone size: the default AVD screen is too small for the sign-in
+          # screen, and the camera test needs an emulated back camera.
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
           script: |
             adb reverse tcp:9099 tcp:9099
             adb reverse tcp:8080 tcp:8080
