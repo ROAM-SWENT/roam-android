@@ -332,6 +332,43 @@ class FriendsScreenTest {
   }
 
   @Test
+  fun blockingFriendRequiresConfirmation() {
+    val friend = FriendUser("friend-id", "Ada")
+    val blocked = mutableListOf<FriendUser>()
+    composeTestRule.setContent {
+      SampleAppTheme { FriendsScreen(friends = listOf(friend), onBlockUser = { blocked.add(it) }) }
+    }
+
+    composeTestRule.onNodeWithContentDescription("More options for Ada").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.friends_block_user).assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithText("Block user?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Cancel").performClick()
+    assertEquals(emptyList<FriendUser>(), blocked)
+
+    composeTestRule.onNodeWithContentDescription("More options for Ada").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.friends_block_user).performClick()
+    composeTestRule.onNodeWithText("Block user").performClick()
+
+    assertEquals(listOf(friend), blocked)
+  }
+
+  @Test
+  fun blockedUsersCanBeUnblocked() {
+    val user = FriendUser("bad", "Eve")
+    val unblocked = mutableListOf<FriendUser>()
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(blockedUsers = listOf(user), onUnblockUser = { unblocked.add(it) })
+      }
+    }
+
+    composeTestRule.onNodeWithText("Blocked users").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Unblock Eve").performClick()
+
+    assertEquals(listOf(user), unblocked)
+  }
+
+  @Test
   fun viewCollectionButtonReportsTheFriend() {
     var clicked: FriendUser? = null
     composeTestRule.setContent {
