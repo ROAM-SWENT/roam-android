@@ -71,6 +71,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -413,31 +414,18 @@ internal fun targetScrollForBottomAnchor(newMaxValue: Int, distanceFromBottom: I
 }
 
 /**
- * Restores [scrollState] to [pendingBottomDistance] pixels from the bottom when
- * [scrollState.maxValue] changes from [preChangeMaxValue], then invokes [onConsumed]. If the layout
- * height does not change within two frames, clears the pending anchor via [onConsumed] so later
- * layout changes are unaffected.
+ * Synchronously shifts [scrollState] so it remains [distanceFromBottom] pixels above
+ * [scrollState.maxValue]. Intended to be called from layout callbacks (`onSizeChanged`) so the
+ * adjusted offset is applied before the frame draws.
+ *
+ * @param scrollState The [ScrollState] to adjust.
+ * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
  */
-@Composable
-internal fun PreserveBottomAnchorOnHeightChange(
-    scrollState: ScrollState,
-    pendingBottomDistance: Int?,
-    preChangeMaxValue: Int,
-    onConsumed: () -> Unit,
-) {
-  LaunchedEffect(pendingBottomDistance, scrollState.maxValue) {
-    val anchor = pendingBottomDistance ?: return@LaunchedEffect
-    if (scrollState.maxValue != preChangeMaxValue) {
-      scrollState.scrollTo(targetScrollForBottomAnchor(scrollState.maxValue, anchor))
-      onConsumed()
-    } else {
-      withFrameNanos {}
-      withFrameNanos {}
-      if (scrollState.maxValue != preChangeMaxValue) {
-        scrollState.scrollTo(targetScrollForBottomAnchor(scrollState.maxValue, anchor))
-      }
-      onConsumed()
-    }
+internal fun syncScrollToBottomAnchor(scrollState: ScrollState, distanceFromBottom: Int) {
+  val target = targetScrollForBottomAnchor(scrollState.maxValue, distanceFromBottom)
+  val delta = target - scrollState.value
+  if (delta != 0) {
+    scrollState.dispatchRawDelta(delta.toFloat())
   }
 }
 
@@ -473,15 +461,17 @@ private fun SettingsContent(
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
   val scrollState = rememberScrollState()
   var pendingBottomDistance by remember { mutableStateOf<Int?>(null) }
-  var preChangeMaxValue by remember { mutableIntStateOf(0) }
+  var preChangeContentHeight by remember { mutableIntStateOf(0) }
+  var settingsContentHeight by remember { mutableIntStateOf(0) }
 
   LaunchedEffect(selectedTab) { pendingBottomDistance = null }
-  PreserveBottomAnchorOnHeightChange(
-      scrollState = scrollState,
-      pendingBottomDistance = pendingBottomDistance,
-      preChangeMaxValue = preChangeMaxValue,
-      onConsumed = { pendingBottomDistance = null },
-  )
+  LaunchedEffect(pendingBottomDistance) {
+    if (pendingBottomDistance != null) {
+      withFrameNanos {}
+      withFrameNanos {}
+      pendingBottomDistance = null
+    }
+  }
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -557,7 +547,17 @@ private fun SettingsContent(
             )
         ProfileTab.Settings ->
             Column(
-                modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_settings_container),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .onSizeChanged { size ->
+                          settingsContentHeight = size.height
+                          val anchor = pendingBottomDistance
+                          if (anchor != null && size.height != preChangeContentHeight) {
+                            syncScrollToBottomAnchor(scrollState, anchor)
+                            pendingBottomDistance = null
+                          }
+                        }
+                        .testTag(C.Tag.profile_settings_container),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
               ProfileCard(
@@ -587,7 +587,7 @@ private fun SettingsContent(
               )
               LanguageCard(
                   onBeforeLocaleChange = {
-                    preChangeMaxValue = scrollState.maxValue
+                    preChangeContentHeight = settingsContentHeight
                     pendingBottomDistance =
                         (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
                   }
