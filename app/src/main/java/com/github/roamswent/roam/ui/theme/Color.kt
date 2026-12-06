@@ -82,7 +82,7 @@ val CameraOverlayContent = Color.White
 val MaterialTheme.screenBackground: Color
   @Composable get() = if (isDark) colorScheme.background else ScreenBackground
 
-/** Body of a monument marker below its photo thumbnail. */
+/** Fill behind the placeholder glyph of a saved monument marker. */
 val MaterialTheme.monumentMarkerBody: Color
   @Composable get() = if (isDark) colorScheme.surfaceVariant else Color(0xFFE5E9E7)
 
@@ -143,9 +143,13 @@ val MaterialTheme.accentIcon: Color
 val MaterialTheme.linkText: Color
   @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
 
-/** The turquoise outline and pin on a Nearby marker's neutral surface. */
+/** The teal outline and glyph on a Nearby marker. */
 val MaterialTheme.nearbyMarkerAccent: Color
   @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
+/** A grey Nearby marker background in dark mode and the regular surface in light mode. */
+val MaterialTheme.nearbyMarkerContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerHighest else colorScheme.surface
 
 /** Secondary text on a surface, such as a hint or an empty-state message. */
 val MaterialTheme.secondaryText: Color

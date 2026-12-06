@@ -19,8 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
@@ -64,17 +62,19 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** Shows a shared marker's guides and wishlist actions in a map-managed preview. */
+/** Shows a monument's personal and shared scans, with wishlist actions for shared-only markers. */
 @Composable
-internal fun ExploreFriendPreview(
-    group: ExploreFriendPinGroup,
+internal fun ExploreMonumentGroupPreview(
+    group: ExploreMonumentPinGroup,
     friends: List<ExploreFriendMonuments>,
-    mapArtwork: Map<String, FriendMarkerArtwork>,
+    personalProfileName: String,
+    personalAvatarBytes: ByteArray?,
+    mapArtwork: Map<String?, MarkerAvatarArtwork>,
     viewModel: ExploreViewModel,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onGuideClick: (ExploreSharedPin) -> Unit,
+    onGuideClick: (ExploreMonumentPin) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   var hasExpanded by rememberSaveable { mutableStateOf(false) }
@@ -86,19 +86,26 @@ internal fun ExploreFriendPreview(
       }
   val profiles = remember(friends) { friends.associateBy { it.ownerUid } }
   val ownerPositions =
-      remember(group) { group.ownerUids.withIndex().associate { it.value to it.index + 1 } }
+      remember(group) {
+        group.ownerUids.filterNotNull().withIndex().associate { it.value to it.index + 1 }
+      }
   val context = LocalContext.current
   val locality by
       produceState<MonumentLocality?>(null, monument.coordinates, context) {
         value = resolveMonumentLocality(context, monument.coordinates)
       }
-  val monumentKey = remember(first) { first.wishlistKey() }
-  val alternateKeys = remember(group) { group.wishlistKeys() - monumentKey }
+  // Own scans are already in the collection, so mixed stacks need no wishlist lookup.
+  val wishlistPin = first as? ExploreSharedPin
+  val monumentKey = remember(wishlistPin) { wishlistPin?.wishlistKey() }
+  val alternateKeys =
+      remember(group, monumentKey) {
+        if (monumentKey == null) emptySet() else group.wishlistKeys() - monumentKey
+      }
   var wishlistCheckAttempt by remember(monumentKey) { mutableStateOf(0) }
   val wishlistStatus by
       key(monumentKey, wishlistCheckAttempt) {
         produceState(ExploreWishlistStatus.LOADING) {
-          value = viewModel.checkWishlist(monumentKey, alternateKeys)
+          if (monumentKey != null) value = viewModel.checkWishlist(monumentKey, alternateKeys)
         }
       }
   val write by viewModel.wishlistWrite.collectAsStateWithLifecycle()
@@ -117,24 +124,26 @@ internal fun ExploreFriendPreview(
       )
   val wishlistingFriends by
       produceState(emptyList<PublicProfile>(), monumentKey, hasExpanded) {
-        if (hasExpanded) value = viewModel.friendsWhoWishlisted(monumentKey, alternateKeys)
+        if (hasExpanded && monumentKey != null) {
+          value = viewModel.friendsWhoWishlisted(monumentKey, alternateKeys)
+        }
       }
   val wishlistFailed = selectedWriteStatus == ExploreWishlistWrite.Status.FAILED && !saved
-  val friendCount = group.ownerUids.size
+  val friendCount = ownerPositions.size
   val countLabel =
-      pluralStringResource(R.plurals.explore_friend_scanned_count, friendCount, friendCount)
-  val viewGuide = stringResource(R.string.explore_friend_view_guide)
+      pluralStringResource(
+          if (group.hasPersonal) R.plurals.explore_monument_scanned_by_you_and_friends
+          else R.plurals.explore_friend_scanned_count,
+          friendCount,
+          friendCount,
+      )
+  val viewGuide = stringResource(R.string.explore_view_guide)
   val onViewGuide = { onGuideClick(first) }
-  val onAdd = { viewModel.addToWishlist(first) }
+  val onAdd: () -> Unit = { wishlistPin?.let(viewModel::addToWishlist) }
 
   ExplorePreviewSurface(
-      modifier =
-          modifier.padding(
-              top = if (expanded) EXPLORE_CARD_DOCK_CLEARANCE else 0.dp,
-              bottom = EXPLORE_CARD_DOCK_CLEARANCE,
-          ),
+      modifier = modifier,
       isExpanded = expanded,
-      expandedHeightFraction = 1f,
       onExpand = {
         onExpandedChange(true)
         hasExpanded = true
@@ -146,17 +155,11 @@ internal fun ExploreFriendPreview(
               Modifier.fillMaxSize()
                   .verticalScroll(rememberScrollState())
                   .padding(EXPLORE_PREVIEW_PADDING),
-          verticalArrangement = Arrangement.spacedBy(PREVIEW_GAP),
+          verticalArrangement = Arrangement.spacedBy(EXPLORE_PREVIEW_GAP),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           PreviewTitle(monument.name, Modifier.weight(1f))
-          IconButton(onClick = { onExpandedChange(false) }) {
-            Icon(
-                Icons.Default.KeyboardArrowDown,
-                stringResource(R.string.explore_minimize_monument_description),
-                tint = MaterialTheme.accentIcon,
-            )
-          }
+          ExplorePreviewDismissButton(isExpanded = true, onClick = { onExpandedChange(false) })
         }
         ExploreMonumentPhoto(
             photoMonument,
@@ -165,11 +168,24 @@ internal fun ExploreFriendPreview(
         PreviewLocation(locality)
         Text(countLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         for (pin in group.pins) {
-          val friend = profiles[pin.ownerUid]
-          FriendScanRow(
-              friend?.profile,
-              ownerPositions.getValue(pin.ownerUid),
-              friend?.scanDates?.get(pin.monument.guideId),
+          val owner = pin.ownerUid
+          val friend = profiles[owner]
+          val avatarName =
+              if (owner == null) personalProfileName
+              else previewFriendName(friend?.profile, ownerPositions.getValue(owner))
+          MonumentScanRow(
+              label =
+                  if (owner == null) stringResource(R.string.explore_monument_scan_you)
+                  else avatarName,
+              avatarName = avatarName,
+              avatarBytes =
+                  if (owner == null) personalAvatarBytes else friend?.profile?.avatarBytes,
+              scanDate = friend?.scanDates?.get(pin.monument.guideId),
+              action =
+                  stringResource(
+                      if (owner == null) R.string.explore_monument_read_your_guide
+                      else R.string.explore_friend_read_guide
+                  ),
           ) {
             onGuideClick(pin)
           }
@@ -178,7 +194,7 @@ internal fun ExploreFriendPreview(
         if (wishlistingFriends.isNotEmpty()) {
           WishlistAttribution(wishlistingFriends, profiles, mapArtwork)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(PREVIEW_GAP)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(EXPLORE_PREVIEW_GAP)) {
           OutlinedButton(
               onClick = onViewGuide,
               modifier = Modifier.weight(1f),
@@ -187,39 +203,44 @@ internal fun ExploreFriendPreview(
           ) {
             Text(viewGuide)
           }
-          Button(
-              onClick = onAdd,
-              enabled = canAdd,
-              modifier = Modifier.weight(1f),
-              colors =
-                  ButtonDefaults.buttonColors(
-                      containerColor = MaterialTheme.accentIcon,
-                      contentColor =
-                          if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface else OnBrand,
-                  ),
-          ) {
-            Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null)
-            Text(wishlistLabel, modifier = Modifier.padding(start = PREVIEW_INLINE_GAP))
+          if (wishlistPin != null) {
+            Button(
+                onClick = onAdd,
+                enabled = canAdd,
+                modifier = Modifier.weight(1f),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.accentIcon,
+                        contentColor =
+                            if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface
+                            else OnBrand,
+                    ),
+            ) {
+              Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null)
+              Text(wishlistLabel, modifier = Modifier.padding(start = PREVIEW_INLINE_GAP))
+            }
           }
         }
-        WishlistFeedback(wishlistStatus, saved, wishlistFailed) { wishlistCheckAttempt++ }
-        Row(horizontalArrangement = Arrangement.spacedBy(PREVIEW_INLINE_GAP)) {
-          Icon(
-              Icons.Outlined.Info,
-              contentDescription = null,
-              modifier = Modifier.size(PREVIEW_INLINE_ICON_SIZE),
-              tint = MaterialTheme.accentIcon,
-          )
-          Text(
-              stringResource(R.string.explore_friend_collection_info),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        if (wishlistPin != null) {
+          WishlistFeedback(wishlistStatus, saved, wishlistFailed) { wishlistCheckAttempt++ }
+          Row(horizontalArrangement = Arrangement.spacedBy(PREVIEW_INLINE_GAP)) {
+            Icon(
+                Icons.Outlined.Info,
+                contentDescription = null,
+                modifier = Modifier.size(PREVIEW_INLINE_ICON_SIZE),
+                tint = MaterialTheme.accentIcon,
+            )
+            Text(
+                stringResource(R.string.explore_friend_collection_info),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
     } else {
       Column(Modifier.fillMaxWidth().padding(EXPLORE_PREVIEW_PADDING)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(PREVIEW_GAP)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(EXPLORE_PREVIEW_GAP)) {
           ExploreMonumentPhoto(photoMonument, Modifier.size(EXPLORE_PREVIEW_THUMBNAIL_SIZE))
           Column(
               modifier = Modifier.weight(1f),
@@ -227,16 +248,8 @@ internal fun ExploreFriendPreview(
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               PreviewTitle(monument.name, Modifier.weight(1f))
-              IconButton(onClick = onDismiss) {
-                Icon(
-                    Icons.Default.Close,
-                    stringResource(R.string.explore_close_monument_description),
-                    tint = MaterialTheme.accentIcon,
-                )
-              }
+              ExplorePreviewDismissButton(isExpanded = false, onClick = onDismiss)
             }
-            val profile = profiles[first.ownerUid]?.profile
-            val name = previewFriendName(profile, 1)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(PREVIEW_INLINE_GAP),
@@ -246,8 +259,10 @@ internal fun ExploreFriendPreview(
                   group.additionalOwnerCount,
               )
               Text(
-                  if (friendCount == 1) stringResource(R.string.explore_friend_scanned_by, name)
-                  else countLabel,
+                  if (!group.hasPersonal && friendCount == 1) {
+                    val name = previewFriendName(profiles[first.ownerUid]?.profile, 1)
+                    stringResource(R.string.explore_friend_scanned_by, name)
+                  } else countLabel,
                   style = MaterialTheme.typography.bodySmall,
               )
             }
@@ -256,15 +271,23 @@ internal fun ExploreFriendPreview(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
           Column(Modifier.weight(1f)) { GuideAction(viewGuide, onClick = onViewGuide) }
-          IconButton(
-              onClick = onAdd,
-              enabled = canAdd,
-              colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.accentIcon),
-          ) {
-            Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, wishlistLabel)
+          if (wishlistPin != null) {
+            IconButton(
+                onClick = onAdd,
+                enabled = canAdd,
+                colors =
+                    IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.accentIcon),
+            ) {
+              Icon(
+                  if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                  wishlistLabel,
+              )
+            }
           }
         }
-        WishlistFeedback(wishlistStatus, saved, wishlistFailed) { wishlistCheckAttempt++ }
+        if (wishlistPin != null) {
+          WishlistFeedback(wishlistStatus, saved, wishlistFailed) { wishlistCheckAttempt++ }
+        }
       }
     }
   }
@@ -274,15 +297,15 @@ internal fun ExploreFriendPreview(
 private fun WishlistAttribution(
     friends: List<PublicProfile>,
     mapFriends: Map<String, ExploreFriendMonuments>,
-    mapArtwork: Map<String, FriendMarkerArtwork>,
+    mapArtwork: Map<String?, MarkerAvatarArtwork>,
 ) {
-  val avatars = mutableListOf<FriendMarkerArtwork>()
+  val avatars = mutableListOf<MarkerAvatarArtwork>()
   for (friend in friends.take(MAX_STACKED_AVATARS)) {
     key(friend.uid) {
       val mapAvatar = mapArtwork[friend.uid]
       avatars +=
           if (mapAvatar != null && mapFriends[friend.uid]?.profile == friend) mapAvatar
-          else rememberFriendMarkerArtwork(friend)
+          else rememberMarkerAvatarArtwork(friend.username, friend.avatarBytes)
     }
   }
   Row(
@@ -298,20 +321,26 @@ private fun WishlistAttribution(
 }
 
 @Composable
-private fun FriendScanRow(
-    profile: PublicProfile?,
-    position: Int,
+private fun MonumentScanRow(
+    label: String,
+    avatarName: String,
+    avatarBytes: ByteArray?,
     scanDate: Long?,
+    action: String,
     onGuideClick: () -> Unit,
 ) {
-  val name = previewFriendName(profile, position)
   Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(PREVIEW_GAP),
+      horizontalArrangement = Arrangement.spacedBy(EXPLORE_PREVIEW_GAP),
   ) {
-    PreviewAvatar(name, profile)
+    ProfilePicture(
+        name = avatarName,
+        avatarBytes = avatarBytes,
+        modifier = Modifier.size(SCAN_AVATAR_SIZE),
+        textStyle = MaterialTheme.typography.labelSmall,
+    )
     Column(Modifier.weight(1f)) {
-      Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+      Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
       if (scanDate != null) {
         Text(
             text = remember(scanDate) { relativeScanDate(scanDate) },
@@ -321,7 +350,7 @@ private fun FriendScanRow(
       }
     }
     GuideAction(
-        stringResource(R.string.explore_friend_read_guide),
+        action,
         Modifier.weight(1f),
         onGuideClick,
     )
@@ -395,8 +424,8 @@ private fun PreviewLocation(locality: MonumentLocality?) {
   val label =
       when {
         city != null && country != null ->
-            stringResource(R.string.explore_friend_city_country, city, country)
-        else -> city ?: country ?: stringResource(R.string.explore_friend_location_unavailable)
+            stringResource(R.string.explore_monument_city_country, city, country)
+        else -> city ?: country ?: stringResource(R.string.explore_monument_location_unavailable)
       }
   Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -418,28 +447,15 @@ internal fun previewFriendName(profile: PublicProfile?, position: Int): String =
     profile?.username?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.explore_friend_pin_unknown_owner, position)
 
-@Composable
-private fun PreviewAvatar(
-    name: String,
-    profile: PublicProfile?,
-) {
-  ProfilePicture(
-      name,
-      profile?.avatarBytes,
-      Modifier.size(FRIEND_AVATAR_SIZE),
-      MaterialTheme.typography.labelSmall,
-  )
-}
-
 /** Draws the map's avatar stack at the compact size used by Explore cards. */
 @Composable
 internal fun PreviewAvatarStack(
-    avatars: List<FriendMarkerArtwork>,
+    avatars: List<MarkerAvatarArtwork>,
     extra: Int,
     useWishlistColors: Boolean = false,
 ) {
   val bitmap =
-      rememberFriendAvatarStack(avatars, extra, COMPACT_AVATAR_SIZE, useWishlistColors) ?: return
+      rememberMarkerAvatarStack(avatars, extra, COMPACT_AVATAR_SIZE, useWishlistColors) ?: return
   val image = remember(bitmap) { bitmap.asImageBitmap() }
   val width = with(LocalDensity.current) { bitmap.width.toDp() }
   Image(
@@ -461,9 +477,8 @@ private fun GuideAction(label: String, modifier: Modifier = Modifier, onClick: (
   }
 }
 
-private val PREVIEW_GAP = 12.dp
 private val PREVIEW_INLINE_GAP = 4.dp
 private val COMPACT_AVATAR_SIZE = 24.dp
-private val FRIEND_AVATAR_SIZE = 36.dp
+private val SCAN_AVATAR_SIZE = 36.dp
 private val PREVIEW_INLINE_ICON_SIZE = 16.dp
 private val PREVIEW_ACTION_BORDER = 1.dp

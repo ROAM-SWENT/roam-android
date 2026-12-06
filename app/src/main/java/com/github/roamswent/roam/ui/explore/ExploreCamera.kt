@@ -21,6 +21,9 @@ internal data class ExploreCameraTarget(val center: Coordinates, val zoom: Float
 /** Zoom used around a single point: the user's location or a lone monument. */
 internal const val EXPLORE_POINT_ZOOM = 14f
 
+/** Minimum Google Maps zoom at which Nearby recommendations appear as pins. */
+internal const val EXPLORE_NEARBY_MIN_ZOOM = 12f
+
 /** Zoom that shows the whole world on a phone screen. */
 internal const val EXPLORE_WORLD_ZOOM = 1f
 

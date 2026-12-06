@@ -47,17 +47,22 @@ class ExploreMapMarkersTest {
     assertEquals(null, selectedMonumentForId(listOf(monument), "guide-2"))
   }
 
-  /** Verifies that a selected monument remains selected while it is still available. */
+  /** Verifies that a selection still resolves after the visible monuments are reordered. */
   @Test
-  fun selectedMonumentRemainsSelectedWhenStillAvailable() {
-    val monument = ExploreMonument("guide-1", "Eiffel Tower", userLocation)
+  fun selectedMonumentRemainsSelectedAfterReorder() {
+    val selected = ExploreMonument("guide-1", "Eiffel Tower", userLocation)
+    val other = ExploreMonument("guide-2", "Arc de Triomphe", userLocation)
 
-    assertEquals("guide-1", updateSelectedMonumentId(listOf(monument), "guide-1"))
+    assertEquals(selected, selectedMonumentForId(listOf(selected, other), selected.guideId))
+    assertEquals(selected, selectedMonumentForId(listOf(other, selected), selected.guideId))
   }
 
-  /** Verifies that a selected monument is cleared after it disappears from the collection. */
+  /** Verifies that a selection no longer resolves when the visible collection is cleared. */
   @Test
-  fun selectedMonumentIsClearedWhenNoLongerAvailable() {
-    assertEquals(null, updateSelectedMonumentId(emptyList(), "guide-1"))
+  fun selectedMonumentNoLongerResolvesWhenCollectionIsCleared() {
+    val selected = ExploreMonument("guide-1", "Eiffel Tower", userLocation)
+
+    assertEquals(selected, selectedMonumentForId(listOf(selected), selected.guideId))
+    assertEquals(null, selectedMonumentForId(emptyList(), selected.guideId))
   }
 }

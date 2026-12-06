@@ -1053,6 +1053,9 @@ internal fun RoamApp(
                 onSharedMonumentClick = { ownerUid, guideId ->
                   navController.navigate(Routes.sharedMonumentDetail(ownerUid, guideId))
                 },
+                onPersonalMonumentClick = { guideId ->
+                  navController.navigate(Routes.monumentDetail(guideId))
+                },
             )
           }
         }

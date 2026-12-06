@@ -6,9 +6,25 @@ import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import java.text.Normalizer
 import java.util.Locale
 
-internal data class ExploreSharedPin(val ownerUid: String, val monument: ExploreMonument) {
-  val key = ownerUid to monument.guideId
+/** A visible scan. A null owner identifies a guide from the signed-in user's collection. */
+internal sealed interface ExploreMonumentPin {
+  val ownerUid: String?
+  val monument: ExploreMonument
+  val key: Pair<String?, String>
+    get() = ownerUid to monument.guideId
 }
+
+/** A pin for a guide saved in the signed-in user's collection. */
+internal data class ExplorePersonalPin(override val monument: ExploreMonument) :
+    ExploreMonumentPin {
+  override val ownerUid: String? = null
+}
+
+/** A pin for a guide shared by a friend. */
+internal data class ExploreSharedPin(
+    override val ownerUid: String,
+    override val monument: ExploreMonument,
+) : ExploreMonumentPin
 
 /**
  * The single place where Explore derives a wishlist key, the one shared with the wishlist and
@@ -30,34 +46,41 @@ internal fun ExploreSharedPin.guideWishlistKey(): String =
 internal fun ExploreSharedPin.legacyWishlistKey(): String =
     WishlistMonumentKey.fromCoordinates(monument.coordinates)
 
-/** Every key one of [pins] may have been saved under, whatever the format. */
-internal fun ExploreFriendPinGroup.wishlistKeys(): Set<String> =
-    pins.flatMapTo(linkedSetOf()) {
+/** Every key one of the shared guides may have been saved under, whatever the format. */
+internal fun ExploreMonumentPinGroup.wishlistKeys(): Set<String> =
+    sharedPins.flatMapTo(linkedSetOf()) {
       listOf(it.wishlistKey(), it.guideWishlistKey(), it.legacyWishlistKey())
     }
 
-/** Holds the shared guides represented by one pin and its ordered avatar stack. */
-internal data class ExploreFriendPinGroup(val pins: List<ExploreSharedPin>) {
+/** Holds matching scans in display order, with any personal scans first. */
+internal data class ExploreMonumentPinGroup(val pins: List<ExploreMonumentPin>) {
   val first = pins.first()
+  val hasPersonal = first is ExplorePersonalPin
+  val sharedPins = pins.filterIsInstance<ExploreSharedPin>()
   val ownerUids = pins.map { it.ownerUid }.distinct()
   val visibleOwnerUids = ownerUids.take(MAX_STACKED_AVATARS)
   val additionalOwnerCount = ownerUids.size - visibleOwnerUids.size
 }
 
 /**
- * Groups shared pins by Wikidata ID, or by normalized name and proximity when both IDs are absent.
+ * Groups visible scans by Wikidata ID, or by normalized name and proximity when both IDs are
+ * absent.
  */
-internal fun List<ExploreFriendMonuments>.groupFriendPins(): List<ExploreFriendPinGroup> {
-  val groupsById = mutableMapOf<String, MutableList<ExploreSharedPin>>()
-  val groupsWithoutIdByName = mutableMapOf<String, MutableList<MutableList<ExploreSharedPin>>>()
-  val groups = mutableListOf<MutableList<ExploreSharedPin>>()
-  val pins = flatMap { friend -> friend.monuments.map { ExploreSharedPin(friend.ownerUid, it) } }
-  for (pin in pins.sortedWith(friendPinOrder)) {
+internal fun List<ExploreFriendMonuments>.groupMonumentPins(
+    personal: List<ExploreMonument> = emptyList()
+): List<ExploreMonumentPinGroup> {
+  val groupsById = mutableMapOf<String, MutableList<ExploreMonumentPin>>()
+  val groupsWithoutIdByName = mutableMapOf<String, MutableList<MutableList<ExploreMonumentPin>>>()
+  val groups = mutableListOf<MutableList<ExploreMonumentPin>>()
+  val pins =
+      personal.map(::ExplorePersonalPin) +
+          flatMap { friend -> friend.monuments.map { ExploreSharedPin(friend.ownerUid, it) } }
+  for (pin in pins.sortedWith(monumentPinOrder)) {
     val monument = pin.monument
     val id = monument.wikidataId
     val group =
         if (id != null) {
-          groupsById.getOrPut(id) { mutableListOf<ExploreSharedPin>().also(groups::add) }
+          groupsById.getOrPut(id) { mutableListOf<ExploreMonumentPin>().also(groups::add) }
         } else {
           val name =
               Normalizer.normalize(monument.name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFC)
@@ -66,18 +89,19 @@ internal fun List<ExploreFriendMonuments>.groupFriendPins(): List<ExploreFriendP
           candidates.firstOrNull {
             it.first().monument.coordinates.distanceTo(monument.coordinates) <= SAME_MONUMENT_METRES
           }
-              ?: mutableListOf<ExploreSharedPin>().also {
+              ?: mutableListOf<ExploreMonumentPin>().also {
                 candidates.add(it)
                 groups.add(it)
               }
         }
     group.add(pin)
   }
-  return groups.map(::ExploreFriendPinGroup)
+  return groups.map(::ExploreMonumentPinGroup)
 }
 
-private val friendPinOrder =
-    compareBy<ExploreSharedPin>(
+private val monumentPinOrder =
+    compareBy<ExploreMonumentPin>(
+        { it.ownerUid != null },
         { it.monument.coordinates.latitude },
         { it.monument.coordinates.longitude },
         { it.ownerUid },
