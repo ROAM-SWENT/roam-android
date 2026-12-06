@@ -18,7 +18,8 @@ import org.junit.Test
 
 /**
  * Fails the build if any ViewModel imports Firebase or a concrete repository/store implementation,
- * or if a domain repository interface leaks Firebase Auth SDK types.
+ * or if a domain repository interface references Firebase SDK types (`com.google.firebase.*`, via
+ * imports or inline fully-qualified names).
  */
 class MvvmArchitectureGuardTest {
 
@@ -31,7 +32,7 @@ class MvvmArchitectureGuardTest {
   }
 
   @Test
-  fun productionModelRepositoryInterfacesContainNoFirebaseAuthTypes() {
+  fun productionModelRepositoryInterfacesContainNoFirebaseTypes() {
     val result = MvvmScanner.scanModelRepositoryInterfaces(resolveModelSourceDirectory())
     assertNull(result.skipReason, result.skipReason)
     assertTrue(
@@ -118,8 +119,31 @@ class MvvmArchitectureGuardTest {
 
       assertEquals(
           listOf(
-              "authentication/SampleRepository.kt:2: import com.google.firebase.auth.FirebaseUser",
-              "authentication/SampleRepository.kt:3: import com.google.firebase.auth.EmailAuthProvider",
+              "authentication/SampleRepository.kt:2: com.google.firebase.auth.FirebaseUser",
+              "authentication/SampleRepository.kt:3: com.google.firebase.auth.EmailAuthProvider",
+          ),
+          result.violations,
+      )
+    }
+  }
+
+  @Test
+  fun modelRepositoryInterfaceExposingFirestoreDocumentSnapshotIsFlagged() {
+    withScratchKotlinFile(
+        "guide/SampleRepository.kt",
+        "package com.github.roamswent.roam.model.guide\n" +
+            "import com.google.firebase.firestore.DocumentSnapshot\n" +
+            "interface SampleRepository {\n" +
+            "  fun fromImported(snapshot: DocumentSnapshot)\n" +
+            "  fun fromFqn(snapshot: com.google.firebase.firestore.DocumentSnapshot)\n" +
+            "}\n",
+    ) { rootDir ->
+      val result = MvvmScanner.scanModelRepositoryInterfaces(rootDir)
+
+      assertEquals(
+          listOf(
+              "guide/SampleRepository.kt:2: com.google.firebase.firestore.DocumentSnapshot",
+              "guide/SampleRepository.kt:5: com.google.firebase.firestore.DocumentSnapshot",
           ),
           result.violations,
       )
@@ -163,10 +187,12 @@ class MvvmArchitectureGuardTest {
             """^\s*(import\s+[\w.]+\.(?:Firestore\w*|AuthRepositoryFirebase|ProfileRepositoryFirebase|FirebaseGeminiClient|GuideRepositoryImpl|SharedPreferences\w*|DataStore\w*|AndroidLocation\w*|AssetOffline\w*|WikidataNearby\w*|CachingNearby\w*))\b""",
             RegexOption.MULTILINE,
         )
-    private val modelInterfaceFirebaseAuthPattern =
-        Regex(
-            """^\s*(import\s+com\.google\.firebase\.auth\.(?:FirebaseUser|EmailAuthProvider))\b""",
-            RegexOption.MULTILINE,
+    // Repository files that currently co-locate their interface and Firebase/Firestore
+    // implementation in a single file; tracked for splitting in #403.
+    private val coLocatedImplementationFiles =
+        setOf(
+            "NotificationInstallationRepository.kt",
+            "FriendWishlistRepository.kt",
         )
 
     fun scanViewModels(sourceDirectory: File): ScanResult =
@@ -191,11 +217,12 @@ class MvvmArchitectureGuardTest {
               fileName.endsWith("Repository.kt") &&
                   !fileName.startsWith("Firestore") &&
                   !fileName.endsWith("Firebase.kt") &&
-                  !fileName.endsWith("Impl.kt")
+                  !fileName.endsWith("Impl.kt") &&
+                  fileName !in coLocatedImplementationFiles
           if (!isRepositoryInterface) {
             emptyList()
           } else {
-            findLineMatches(stripComments(source), modelInterfaceFirebaseAuthPattern).map {
+            findLineMatches(stripComments(source), firebaseReferencePattern).map {
               "$relativePath:${it.line}: ${it.literal}"
             }
           }

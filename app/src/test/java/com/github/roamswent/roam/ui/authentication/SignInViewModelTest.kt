@@ -610,6 +610,118 @@ class SignInViewModelTest {
       }
 
   @Test
+  fun checkEmailVerification_refreshesUserSnapshotBeforeOnVerifiedWithoutFlowEmission() =
+      runTest(dispatcher) {
+        val unverifiedUser =
+            AuthenticatedUser(
+                uid = "u1",
+                displayName = "Old",
+                email = "a@b.com",
+                isEmailVerified = false,
+                hasEmailPasswordProvider = true,
+            )
+        val reloadedUser =
+            AuthenticatedUser(
+                uid = "u1",
+                displayName = "Fresh",
+                email = "a@b.com",
+                isEmailVerified = true,
+                hasEmailPasswordProvider = true,
+            )
+        whenever(repository.currentUserFlow()).thenReturn(emptyFlow())
+        whenever(repository.currentUser()).thenReturn(unverifiedUser, reloadedUser)
+        whenever(repository.reloadEmailVerificationStatus()).thenReturn(Result.success(true))
+
+        val viewModel = SignInViewModel(repository)
+        assertTrue(isUnverifiedEmailPasswordUser(viewModel.uiState.value.user))
+
+        var callbackCalled = false
+        viewModel.checkEmailVerification {
+          callbackCalled = true
+          val currentUser = viewModel.uiState.value.user
+          assertEquals(true, currentUser?.isEmailVerified)
+          assertEquals("Fresh", currentUser?.displayName)
+          assertFalse(isUnverifiedEmailPasswordUser(currentUser))
+        }
+        advanceUntilIdle()
+
+        assertTrue(callbackCalled)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertFalse(viewModel.uiState.value.verificationEmailSent)
+        assertEquals(reloadedUser, viewModel.uiState.value.user)
+      }
+
+  @Test
+  fun checkEmailVerification_whenCurrentUserIsNull_marksExistingUserVerified() =
+      runTest(dispatcher) {
+        val unverifiedUser =
+            AuthenticatedUser(
+                uid = "u1",
+                displayName = "Old",
+                email = "a@b.com",
+                isEmailVerified = false,
+                hasEmailPasswordProvider = true,
+            )
+        whenever(repository.currentUserFlow()).thenReturn(emptyFlow())
+        whenever(repository.currentUser()).thenReturn(unverifiedUser, null)
+        whenever(repository.reloadEmailVerificationStatus()).thenReturn(Result.success(true))
+
+        val viewModel = SignInViewModel(repository)
+        var callbackCalled = false
+        viewModel.checkEmailVerification {
+          callbackCalled = true
+          val currentUser = viewModel.uiState.value.user
+          assertEquals("u1", currentUser?.uid)
+          assertEquals("Old", currentUser?.displayName)
+          assertEquals(true, currentUser?.isEmailVerified)
+          assertFalse(isUnverifiedEmailPasswordUser(currentUser))
+        }
+        advanceUntilIdle()
+
+        assertTrue(callbackCalled)
+        assertEquals(unverifiedUser.copy(isEmailVerified = true), viewModel.uiState.value.user)
+      }
+
+  @Test
+  fun checkEmailVerification_whenCurrentUserHasDifferentUid_keepsExistingUserVerified() =
+      runTest(dispatcher) {
+        val unverifiedUser =
+            AuthenticatedUser(
+                uid = "u1",
+                displayName = "Old",
+                email = "a@b.com",
+                isEmailVerified = false,
+                hasEmailPasswordProvider = true,
+            )
+        val otherUser =
+            AuthenticatedUser(
+                uid = "u2",
+                displayName = "Other",
+                email = "other@b.com",
+                isEmailVerified = true,
+                hasEmailPasswordProvider = true,
+            )
+        whenever(repository.currentUserFlow()).thenReturn(emptyFlow())
+        whenever(repository.currentUser()).thenReturn(unverifiedUser, otherUser)
+        whenever(repository.reloadEmailVerificationStatus()).thenReturn(Result.success(true))
+
+        val viewModel = SignInViewModel(repository)
+        var callbackCalled = false
+        viewModel.checkEmailVerification {
+          callbackCalled = true
+          val currentUser = viewModel.uiState.value.user
+          assertEquals("u1", currentUser?.uid)
+          assertEquals("Old", currentUser?.displayName)
+          assertEquals(true, currentUser?.isEmailVerified)
+          assertFalse(isUnverifiedEmailPasswordUser(currentUser))
+        }
+        advanceUntilIdle()
+
+        assertTrue(callbackCalled)
+        assertEquals(unverifiedUser.copy(isEmailVerified = true), viewModel.uiState.value.user)
+      }
+
+  @Test
   fun checkEmailVerificationStatus_notVerifiedSetsError() =
       runTest(dispatcher) {
         whenever(repository.reloadEmailVerificationStatus()).thenReturn(Result.success(false))
