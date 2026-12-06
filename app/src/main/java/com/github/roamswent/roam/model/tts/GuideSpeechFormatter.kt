@@ -1,7 +1,10 @@
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.tts
 
 import com.github.roamswent.roam.model.ai.MonumentGuide
+import java.text.BreakIterator
+import java.util.Locale
 
 /**
  * Localized labels and formats injected into [GuideSpeechFormatter.format], so the formatter stays
@@ -23,10 +26,11 @@ data class GuideSpeechLabels(
 /**
  * Formats a [MonumentGuide] into plain-text speech chunks for a text-to-speech engine.
  *
- * Markdown headings, bullets and inline emphasis are stripped, and each non-blank line becomes its
- * own segment so the engine pauses between lines instead of running them together. Segments longer
- * than the chunk limit are split on sentence boundaries, then word boundaries, so every chunk fits
- * a speech engine's input limit.
+ * Markdown headings, list markers and inline emphasis are stripped. Ordinary guide content is
+ * segmented by non-blank line so the engine pauses between lines instead of running them together,
+ * whereas timeline content is segmented by milestone (joining multi-line event text into one
+ * milestone segment). Segments longer than the chunk limit are split on locale-aware sentence
+ * boundaries, then word boundaries, so every chunk fits a speech engine's input limit.
  */
 object GuideSpeechFormatter {
 
@@ -37,13 +41,12 @@ object GuideSpeechFormatter {
   const val DEFAULT_MAX_CHUNK_LENGTH: Int = 500
 
   private val heading = Regex("^#{1,6}\\s+")
-  private val bullet = Regex("^[-*\u2022]\\s+")
+  private val listPrefix = Regex("^(?:[-*+\\u2022]|\\d+[.)])\\s+")
   private val bold = Regex("\\*\\*(.+?)\\*\\*")
   private val italicStar = Regex("\\*(.+?)\\*")
   private val italicUnderscore = Regex("_(.+?)_")
   private val code = Regex("`([^`]*)`")
   private val repeatedSpaces = Regex("[ \\t]+")
-  private val sentenceBreak = Regex("(?<=[.!?])\\s+")
   private val whitespace = Regex("\\s+")
 
   /**
@@ -64,8 +67,11 @@ object GuideSpeechFormatter {
       maxChunkLength: Int = DEFAULT_MAX_CHUNK_LENGTH,
   ): List<String> {
     require(maxChunkLength > 0)
+    val locale =
+        guide.language.trim().takeIf { it.isNotEmpty() }?.let(Locale::forLanguageTag)
+            ?: Locale.getDefault()
     return segments(guide, labels)
-        .flatMap { segment -> chunkText(segment, maxChunkLength) }
+        .flatMap { segment -> chunkText(segment, maxChunkLength, locale) }
         .filter { chunk -> chunk.isNotBlank() }
   }
 
@@ -109,16 +115,18 @@ object GuideSpeechFormatter {
 
   /**
    * Cleans one text field into non-blank lines: each line is a segment break, so the engine pauses
-   * between lines. Markdown headings, bullet prefixes and inline markers are stripped, and runs of
-   * spaces or tabs collapse to one space.
+   * between lines. Leading/trailing whitespace is trimmed before stripping Markdown headings and
+   * unordered or ordered list markers, inline markers are unwrapped, and runs of spaces or tabs
+   * collapse to one space.
    */
   private fun speechLines(raw: String?): List<String> =
       raw.orEmpty()
           .lines()
           .map { line ->
             line
+                .trim()
                 .replace(heading, "")
-                .replace(bullet, "")
+                .replace(listPrefix, "")
                 .replace(bold, "$1")
                 .replace(italicStar, "$1")
                 .replace(italicUnderscore, "$1")
@@ -129,12 +137,12 @@ object GuideSpeechFormatter {
           .filter { line -> line.isNotEmpty() }
 
   /**
-   * Splits [text] into chunks of at most [maxChunkLength] characters, first on sentence boundaries,
-   * then on word boundaries for sentences that are still too long.
+   * Splits [text] into chunks of at most [maxChunkLength] characters, first on locale-aware
+   * sentence boundaries, then on word boundaries for sentences that are still too long.
    */
-  private fun chunkText(text: String, maxChunkLength: Int): List<String> {
+  private fun chunkText(text: String, maxChunkLength: Int, locale: Locale): List<String> {
     if (text.length <= maxChunkLength) return listOf(text)
-    val sentences = sentenceBreak.split(text)
+    val sentences = splitSentences(text, locale)
     val units =
         if (sentences.all { sentence -> sentence.length <= maxChunkLength }) {
           sentences
@@ -145,6 +153,22 @@ object GuideSpeechFormatter {
           }
         }
     return packUnits(units, maxChunkLength)
+  }
+
+  /** Splits [text] into trimmed non-empty sentences using a locale-aware [BreakIterator]. */
+  private fun splitSentences(text: String, locale: Locale): List<String> {
+    val iterator = BreakIterator.getSentenceInstance(locale)
+    iterator.setText(text)
+    val sentences = mutableListOf<String>()
+    var start = iterator.first()
+    var end = iterator.next()
+    while (end != BreakIterator.DONE) {
+      val sentence = text.substring(start, end).trim()
+      if (sentence.isNotEmpty()) sentences += sentence
+      start = end
+      end = iterator.next()
+    }
+    return sentences
   }
 
   /**

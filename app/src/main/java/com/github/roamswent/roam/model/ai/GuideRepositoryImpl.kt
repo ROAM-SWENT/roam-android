@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.LocationProvider
@@ -51,8 +52,13 @@ class GuideRepositoryImpl(
             ?: if (request.useDeviceLocation) locationProvider.currentCoordinates() else null
     val prompt = PromptBuilder.guidePrompt(request.preferences, location)
     val interests = PromptBuilder.sanitizeInterests(request.preferences.interests)
+    val requestedLanguage = PromptBuilder.sanitizeLanguage(request.preferences.language)
     val guide = withRetries {
-      ResponseParser.parseGuide(geminiClient.generate(prompt, photo), interests)
+      ResponseParser.parseGuide(
+          geminiClient.generate(prompt, photo),
+          interests,
+          fallbackLanguage = requestedLanguage,
+      )
     }
     // Reuse the position and photo prepared here so callers can store them without redoing it.
     return guide.copy(
