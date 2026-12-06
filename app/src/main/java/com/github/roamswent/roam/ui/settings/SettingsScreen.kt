@@ -11,6 +11,7 @@ import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,11 +61,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -396,6 +399,48 @@ fun SettingsScreen(
   }
 }
 
+/**
+ * Computes the scroll offset that keeps the viewport at [distanceFromBottom] pixels above the
+ * bottom edge after the scrollable content's maximum offset changes to [newMaxValue].
+ *
+ * @param newMaxValue The updated maximum scroll offset of the container.
+ * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
+ * @return The clamped target scroll offset in `0..newMaxValue`.
+ */
+internal fun targetScrollForBottomAnchor(newMaxValue: Int, distanceFromBottom: Int): Int {
+  val clampedMax = newMaxValue.coerceAtLeast(0)
+  return (clampedMax - distanceFromBottom.coerceAtLeast(0)).coerceIn(0, clampedMax)
+}
+
+/**
+ * Restores [scrollState] to [pendingBottomDistance] pixels from the bottom when
+ * [scrollState.maxValue] changes from [preChangeMaxValue], then invokes [onConsumed]. If the layout
+ * height does not change within two frames, clears the pending anchor via [onConsumed] so later
+ * layout changes are unaffected.
+ */
+@Composable
+internal fun PreserveBottomAnchorOnHeightChange(
+    scrollState: ScrollState,
+    pendingBottomDistance: Int?,
+    preChangeMaxValue: Int,
+    onConsumed: () -> Unit,
+) {
+  LaunchedEffect(pendingBottomDistance, scrollState.maxValue) {
+    val anchor = pendingBottomDistance ?: return@LaunchedEffect
+    if (scrollState.maxValue != preChangeMaxValue) {
+      scrollState.scrollTo(targetScrollForBottomAnchor(scrollState.maxValue, anchor))
+      onConsumed()
+    } else {
+      withFrameNanos {}
+      withFrameNanos {}
+      if (scrollState.maxValue != preChangeMaxValue) {
+        scrollState.scrollTo(targetScrollForBottomAnchor(scrollState.maxValue, anchor))
+      }
+      onConsumed()
+    }
+  }
+}
+
 @Composable
 private fun SettingsContent(
     cameraPermissionGranted: Boolean,
@@ -426,6 +471,17 @@ private fun SettingsContent(
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
+  val scrollState = rememberScrollState()
+  var pendingBottomDistance by remember { mutableStateOf<Int?>(null) }
+  var preChangeMaxValue by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(selectedTab) { pendingBottomDistance = null }
+  PreserveBottomAnchorOnHeightChange(
+      scrollState = scrollState,
+      pendingBottomDistance = pendingBottomDistance,
+      preChangeMaxValue = preChangeMaxValue,
+      onConsumed = { pendingBottomDistance = null },
+  )
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -453,7 +509,7 @@ private fun SettingsContent(
                       Modifier
                     }
                 )
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -529,7 +585,13 @@ private fun SettingsContent(
                   themeMode = themeMode,
                   onThemeSelected = onThemeModeSelected,
               )
-              LanguageCard()
+              LanguageCard(
+                  onBeforeLocaleChange = {
+                    preChangeMaxValue = scrollState.maxValue
+                    pendingBottomDistance =
+                        (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
+                  }
+              )
             }
       }
     }
@@ -657,7 +719,7 @@ private val languageOptions =
 @SuppressLint("NonObservableLocale")
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun LanguageCard() {
+private fun LanguageCard(onBeforeLocaleChange: () -> Unit = {}) {
   Card(
       modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_language_card),
       shape = RoundedCornerShape(20.dp),
@@ -687,6 +749,7 @@ private fun LanguageCard() {
                 val explicitlySelected =
                     !currentLocales.isEmpty && currentLocales[0]?.language == option.languageTag
                 if (!explicitlySelected) {
+                  onBeforeLocaleChange()
                   AppCompatDelegate.setApplicationLocales(
                       LocaleListCompat.forLanguageTags(option.languageTag)
                   )
