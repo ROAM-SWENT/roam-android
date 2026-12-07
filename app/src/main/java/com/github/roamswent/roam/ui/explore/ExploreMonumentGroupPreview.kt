@@ -180,7 +180,9 @@ internal fun ExploreMonumentGroupPreview(
               avatarName = avatarName,
               avatarBytes =
                   if (owner == null) personalAvatarBytes else friend?.profile?.avatarBytes,
-              scanDate = friend?.scanDates?.get(pin.monument.guideId),
+              scanDate =
+                  if (owner == null) pin.monument.scanDate
+                  else friend?.scanDates?.get(pin.monument.guideId),
               action =
                   stringResource(
                       if (owner == null) R.string.explore_monument_read_your_guide

@@ -21,10 +21,13 @@ data class ExploreMonument(
     val wikidataId: String? = null,
     /** General description shown before the history in the expanded personal preview. */
     val overview: String? = null,
+    /** The saved scan time in epoch milliseconds, when available. */
+    val scanDate: Long? = null,
 ) {
   /**
    * Changes to position, label, or Wikidata identity invalidate derived map state. Overview,
-   * history, and photo are display payload and do not affect marker-list change detection.
+   * history, photo, and scan date are display payload and do not affect marker-list change
+   * detection.
    */
   override fun equals(other: Any?): Boolean =
       other is ExploreMonument &&
@@ -56,6 +59,7 @@ fun List<Guide>.toExploreMonuments(): List<ExploreMonument> = mapNotNull { guide
         coordinates = it,
         wikidataId = guide.wikidataId,
         overview = guide.overview,
+        scanDate = guide.discoveryDate,
     )
   }
 }

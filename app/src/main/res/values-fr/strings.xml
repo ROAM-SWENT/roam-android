@@ -178,8 +178,8 @@
     <string name="explore_monument_scan_you">Vous</string>
     <string name="explore_monument_read_your_guide">Lire votre guide</string>
     <plurals name="explore_monument_scanned_by_you_and_friends">
-        <item quantity="one">Scann? par vous et %1$d ami</item>
-        <item quantity="other">Scann? par vous et %1$d amis</item>
+        <item quantity="one">Scanné par vous et %1$d ami</item>
+        <item quantity="other">Scanné par vous et %1$d amis</item>
     </plurals>
     <string name="explore_friend_read_guide">Lire son guide</string>
     <string name="explore_friend_wishlist_add">Ajouter aux envies</string>

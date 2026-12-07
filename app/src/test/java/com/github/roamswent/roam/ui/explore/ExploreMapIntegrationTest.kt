@@ -1442,7 +1442,12 @@ class ExploreMapIntegrationTest {
     val alice = ExploreFriendMonuments("alice", PublicProfile("alice", "Alice"), listOf(shared))
     val bob = ExploreFriendMonuments("bob", PublicProfile("bob", "Bob"), listOf(shared, bridge))
     val shares = MutableStateFlow(listOf(alice, bob))
-    val personal = monument.copy(wikidataId = shared.wikidataId)
+    val yesterday = LocalDate.now().minusDays(1).atStartOfDay(ZoneId.systemDefault())
+    val personal =
+        monument.copy(
+            wikidataId = shared.wikidataId,
+            scanDate = yesterday.toInstant().toEpochMilli(),
+        )
     val openedPersonal = mutableListOf<String>()
     showExplore(
         personal,
@@ -1475,6 +1480,7 @@ class ExploreMapIntegrationTest {
     expandGroupPreview(personal.name)
     val expandedStackBounds = composeTestRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithText("You").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("yesterday").performScrollTo().assertIsDisplayed()
     composeTestRule.onNode(hasText("Z") and hasAnyAncestor(hasScrollAction())).assertIsDisplayed()
     composeTestRule.onNodeWithText("Alice").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("View guide").performScrollTo().performClick()
@@ -1724,6 +1730,7 @@ class ExploreMapIntegrationTest {
                 confidence = 1.0,
                 history = monument.description,
                 overview = monument.overview,
+                discoveryDate = monument.scanDate,
                 facts = emptyList(),
                 culture = "",
                 location = monument.coordinates,
