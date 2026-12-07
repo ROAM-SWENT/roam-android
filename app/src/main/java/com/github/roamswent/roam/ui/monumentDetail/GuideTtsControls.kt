@@ -78,14 +78,14 @@ import com.github.roamswent.roam.model.tts.TtsEngineState
 import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
-import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.achievementDivider
 import com.github.roamswent.roam.ui.theme.destructiveContainer
 import com.github.roamswent.roam.ui.theme.destructiveContent
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.guideHeading
 import com.github.roamswent.roam.ui.theme.guidePanel
-import com.github.roamswent.roam.ui.theme.onAccentContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContent
 import com.github.roamswent.roam.ui.theme.secondaryText
 import java.util.Locale
 
@@ -289,7 +289,7 @@ fun GuideTtsControls(
               modifier =
                   Modifier.size(48.dp)
                       .clip(CircleShape)
-                      .background(MaterialTheme.accentContainer)
+                      .background(MaterialTheme.profileTabActiveContainer)
                       .semantics {
                         contentDescription = loadingDesc
                         testTag = C.Tag.monument_detail_tts_loading
@@ -299,7 +299,7 @@ fun GuideTtsControls(
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp,
-                color = MaterialTheme.onAccentContainer,
+                color = MaterialTheme.profileTabActiveContent,
             )
           }
         } else {
@@ -314,8 +314,8 @@ fun GuideTtsControls(
               modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_play_button),
               colors =
                   IconButtonDefaults.iconButtonColors(
-                      containerColor = MaterialTheme.accentContainer,
-                      contentColor = MaterialTheme.onAccentContainer,
+                      containerColor = MaterialTheme.profileTabActiveContainer,
+                      contentColor = MaterialTheme.profileTabActiveContent,
                   ),
           ) {
             Icon(
@@ -406,7 +406,7 @@ private fun LegacyLanguagePickerBubble(
       properties = PopupProperties(focusable = true),
   ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.End,
     ) {
       Canvas(

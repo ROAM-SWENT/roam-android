@@ -76,6 +76,8 @@ import com.github.roamswent.roam.ui.theme.monumentShareUnavailableTitle
 import com.github.roamswent.roam.ui.theme.offlineNoticeContainer
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.photoButtonContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContent
 import com.github.roamswent.roam.ui.theme.secondaryText
 import kotlinx.coroutines.launch
 
@@ -175,55 +177,57 @@ fun MonumentDetailScreen(
                 .semantics { testTag = C.Tag.monument_detail_panel },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Column(
-          modifier =
-              Modifier.widthIn(max = 640.dp)
-                  .weight(1f)
-                  .fillMaxWidth()
-                  .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                  .padding(horizontal = 24.dp, vertical = 24.dp)
-                  .semantics { testTag = C.Tag.monument_detail_text },
-          verticalArrangement = Arrangement.spacedBy(18.dp),
+      Box(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          contentAlignment = Alignment.TopCenter,
       ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier =
+                Modifier.widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .semantics { testTag = C.Tag.monument_detail_text },
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
           Box(
               modifier =
                   Modifier.fillMaxWidth().padding(end = if (ttsState != null) 56.dp else 0.dp)
           ) {
             GuideHeader(guide)
           }
-          if (ttsState != null) {
-            GuideTtsControls(
-                state = ttsState,
-                onPlayPauseClick = onTtsPlayPauseClick,
-                onStopClick = onTtsStopClick,
-                requiresLanguageChoice = ttsRequiresLanguageChoice,
-                onSelectLanguage = onTtsSelectLanguage,
-                modifier = Modifier.align(Alignment.TopEnd),
+          if (exploreOptIn != null) {
+            ShowInExploreRow(
+                optIn = exploreOptIn,
+                onCheckedChange = onShowInExploreChange,
+                isGalleryImage = isGalleryImage,
+            )
+          } else if (
+              exploreUnavailableReason != null &&
+                  !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
+                      sharingState.unavailableBecauseTooFar)
+          ) {
+            ExploreUnavailableMessage(
+                reason = exploreUnavailableReason,
+                isGalleryImage = isGalleryImage,
+            )
+          }
+          GuideContent(guide)
+          if (showSharingControls) {
+            MonumentDetailSharingStatus(
+                state = sharingState,
+                monumentName = guide.monumentName,
             )
           }
         }
-        if (exploreOptIn != null) {
-          ShowInExploreRow(
-              optIn = exploreOptIn,
-              onCheckedChange = onShowInExploreChange,
-              isGalleryImage = isGalleryImage,
-          )
-        } else if (
-            exploreUnavailableReason != null &&
-                !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
-                    sharingState.unavailableBecauseTooFar)
-        ) {
-          ExploreUnavailableMessage(
-              reason = exploreUnavailableReason,
-              isGalleryImage = isGalleryImage,
-          )
-        }
-        GuideContent(guide)
-        if (showSharingControls) {
-          MonumentDetailSharingStatus(
-              state = sharingState,
-              monumentName = guide.monumentName,
+        if (ttsState != null) {
+          GuideTtsControls(
+              state = ttsState,
+              onPlayPauseClick = onTtsPlayPauseClick,
+              onStopClick = onTtsStopClick,
+              requiresLanguageChoice = ttsRequiresLanguageChoice,
+              onSelectLanguage = onTtsSelectLanguage,
+              modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
           )
         }
       }
@@ -354,8 +358,8 @@ fun MonumentDetailScreen(
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.accentContainer,
-                        contentColor = MaterialTheme.onAccentContainer,
+                        containerColor = MaterialTheme.profileTabActiveContainer,
+                        contentColor = MaterialTheme.profileTabActiveContent,
                     ),
             ) {
               Text(stringResource(R.string.monument_detail_tts_open_settings))
