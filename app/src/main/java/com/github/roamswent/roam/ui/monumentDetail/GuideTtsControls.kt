@@ -15,7 +15,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -404,7 +405,10 @@ private fun LegacyLanguagePickerBubble(
       onDismissRequest = onDismiss,
       properties = PopupProperties(focusable = true),
   ) {
-    Column(horizontalAlignment = Alignment.End) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
       Canvas(
           modifier = Modifier.padding(end = 16.dp).size(width = 16.dp, height = 8.dp).zIndex(1f)
       ) {
@@ -433,7 +437,8 @@ private fun LegacyLanguagePickerBubble(
       Surface(
           modifier =
               Modifier.offset(y = (-1).dp)
-                  .widthIn(max = 260.dp)
+                  .fillMaxWidth()
+                  .widthIn(max = 592.dp)
                   .testTag(C.Tag.monument_detail_tts_language_picker),
           shape = RoundedCornerShape(16.dp),
           color = fillColor,
@@ -445,38 +450,53 @@ private fun LegacyLanguagePickerBubble(
               text = stringResource(R.string.monument_detail_tts_legacy_language_prompt),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.secondaryText,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+              modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 10.dp),
           )
-          HorizontalDivider(color = borderColor)
           Row(
               modifier =
-                  Modifier.fillMaxWidth()
-                      .heightIn(min = 48.dp)
-                      .clickable { onSelectLanguage("en") }
-                      .padding(horizontal = 16.dp)
-                      .testTag(C.Tag.monument_detail_tts_language_option_en),
-              verticalAlignment = Alignment.CenterVertically,
+                  Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Text(
-                text = stringResource(R.string.settings_language_english),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.guideHeading,
-            )
-          }
-          Row(
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .heightIn(min = 48.dp)
-                      .clickable { onSelectLanguage("fr") }
-                      .padding(horizontal = 16.dp)
-                      .testTag(C.Tag.monument_detail_tts_language_option_fr),
-              verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-                text = stringResource(R.string.settings_language_french),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.guideHeading,
-            )
+            FilledTonalButton(
+                onClick = { onSelectLanguage("en") },
+                modifier =
+                    Modifier.weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(C.Tag.monument_detail_tts_language_option_en),
+                shape = CircleShape,
+                colors =
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.guideCalloutContainer,
+                        contentColor = MaterialTheme.guideHeading,
+                    ),
+            ) {
+              Text(
+                  text = stringResource(R.string.settings_language_english),
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+              )
+            }
+            FilledTonalButton(
+                onClick = { onSelectLanguage("fr") },
+                modifier =
+                    Modifier.weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(C.Tag.monument_detail_tts_language_option_fr),
+                shape = CircleShape,
+                colors =
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.guideCalloutContainer,
+                        contentColor = MaterialTheme.guideHeading,
+                    ),
+            ) {
+              Text(
+                  text = stringResource(R.string.settings_language_french),
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
         }
       }

@@ -67,6 +67,7 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
+import com.github.roamswent.roam.ui.theme.guideHeading
 import com.github.roamswent.roam.ui.theme.guidePanel
 import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.monumentShareUnavailableIcon
@@ -319,24 +320,31 @@ fun MonumentDetailScreen(
         onSharingErrorShown()
       }
     }
-    val ttsInitErrorMessage = stringResource(R.string.monument_detail_tts_init_error)
-    val ttsPlaybackErrorMessage = stringResource(R.string.monument_detail_tts_playback_error)
-    LaunchedEffect(ttsState?.error) {
-      val message =
-          when (ttsState?.error) {
-            TtsError.INIT_FAILED -> ttsInitErrorMessage
-            TtsError.SYNTHESIS_ERROR -> ttsPlaybackErrorMessage
-            TtsError.LANGUAGE_UNSUPPORTED,
-            null -> return@LaunchedEffect
+    ttsState?.error?.let { ttsError ->
+      val errorMessageRes =
+          when (ttsError) {
+            TtsError.LANGUAGE_UNSUPPORTED -> R.string.monument_detail_tts_missing_voice_message
+            TtsError.SYNTHESIS_ERROR -> R.string.monument_detail_tts_playback_error
+            TtsError.INIT_FAILED -> R.string.monument_detail_tts_init_error
           }
-      snackbarHostState.showSnackbar(message)
-      onTtsErrorShown()
-    }
-    if (ttsState?.error == TtsError.LANGUAGE_UNSUPPORTED) {
       AlertDialog(
           onDismissRequest = onTtsErrorShown,
-          title = { Text(stringResource(R.string.monument_detail_tts_missing_voice_title)) },
-          text = { Text(stringResource(R.string.monument_detail_tts_missing_voice_message)) },
+          shape = RoundedCornerShape(20.dp),
+          containerColor = MaterialTheme.guidePanel,
+          titleContentColor = MaterialTheme.guideHeading,
+          textContentColor = MaterialTheme.secondaryText,
+          title = {
+            Text(
+                text = stringResource(R.string.monument_detail_tts_missing_voice_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+          },
+          text = {
+            Text(
+                text = stringResource(errorMessageRes),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+          },
           confirmButton = {
             Button(
                 onClick = {
@@ -344,6 +352,11 @@ fun MonumentDetailScreen(
                   onOpenTtsSettings()
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.accentContainer,
+                        contentColor = MaterialTheme.onAccentContainer,
+                    ),
             ) {
               Text(stringResource(R.string.monument_detail_tts_open_settings))
             }
@@ -352,6 +365,10 @@ fun MonumentDetailScreen(
             TextButton(
                 onClick = onTtsErrorShown,
                 modifier = Modifier.heightIn(min = 48.dp),
+                colors =
+                    ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.guideHeading,
+                    ),
             ) {
               Text(stringResource(R.string.monument_detail_tts_dismiss))
             }

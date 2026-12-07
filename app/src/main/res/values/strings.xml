@@ -554,12 +554,11 @@
     <string name="monument_detail_tts_resume_description">Resume audio guide</string>
     <string name="monument_detail_tts_stop_description">Stop audio guide</string>
     <string name="monument_detail_tts_loading_description">Loading audio guide</string>
-    <string name="monument_detail_tts_init_error">Audio playback isn\'t available on this device.</string>
-    <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
-    <string name="monument_detail_tts_playback_error">Audio playback failed. Please try again.</string>
+    <string name="monument_detail_tts_init_error">Text-to-speech isn\'t available on this device. Check your text-to-speech settings.</string>
+    <string name="monument_detail_tts_playback_error">Audio playback couldn\'t start. Connect to the internet or download the voice pack in your text-to-speech settings.</string>
     <string name="monument_detail_tts_legacy_language_prompt">Automatic language detection isn\'t supported on older guides. Choose a voice language:</string>
-    <string name="monument_detail_tts_missing_voice_title">Voice data missing</string>
-    <string name="monument_detail_tts_missing_voice_message">The voice for this guide\'s language isn\'t installed on your device. You can install it in your text-to-speech settings.</string>
+    <string name="monument_detail_tts_missing_voice_title">Audio unavailable</string>
+    <string name="monument_detail_tts_missing_voice_message">The voice for this guide\'s language isn\'t installed on your device. Connect to the internet or download it in your text-to-speech settings.</string>
     <string name="monument_detail_tts_open_settings">Open settings</string>
     <string name="monument_detail_tts_dismiss">Dismiss</string>
 </resources>
