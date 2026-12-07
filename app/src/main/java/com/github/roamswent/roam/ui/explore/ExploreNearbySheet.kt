@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.NearbySearchPolicy
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.theme.accentIcon
 
 /** Shows Nearby recommendations closest first when the user's location is available. */
@@ -102,13 +104,25 @@ internal fun ExploreNearbySheet(
             Icon(Icons.Default.Refresh, stringResource(R.string.explore_nearby_refresh))
           }
         }
-        message?.let {
-          Text(
-              stringResource(it),
-              style = MaterialTheme.typography.bodySmall,
-              modifier = Modifier.padding(bottom = 8.dp),
+        // The large loader only fills an empty sheet: refreshing a list already on screen keeps the
+        // one-line message, so the entries do not drop down and jump back.
+        val isLoadingMessage =
+            message == R.string.explore_loading_location ||
+                message == R.string.explore_nearby_loading
+        if (isLoadingMessage && rankedEntries.isEmpty()) {
+          RoamLoadingIndicator(
+              modifier = Modifier.fillMaxWidth(),
+              message = stringResource(message),
+              testTag = "explore_nearby_loading",
           )
-        }
+        } else
+            message?.let {
+              Text(
+                  stringResource(it),
+                  style = MaterialTheme.typography.bodySmall,
+                  modifier = Modifier.padding(bottom = 8.dp),
+              )
+            }
       }
       items(rankedEntries, key = { (entry, _) -> entry.landmark.id }) { (entry, distance) ->
         HorizontalDivider()

@@ -59,6 +59,7 @@
     <string name="friends_refreshing">Refreshing friends</string>
     <string name="friends_no_users_found">No users found</string>
     <string name="friends_add_title">Add friends</string>
+    <string name="friends_add_close_description">Close add friends</string>
     <string name="friends_search_users_hint">Search users</string>
     <string name="friends_searching">Searching…</string>
     <string name="friends_add_user_description">Add user</string>
@@ -132,7 +133,7 @@
     <string name="home_scan_unavailable_short">No camera</string>
     <string name="home_scan_description">Scan a monument</string>
     <string name="settings_title">Profile</string>
-    <string name="settings_notification_permission">Notification permission</string>
+    <string name="settings_notification_permission">Notifications</string>
     <string name="notification_friend_requests_channel">Friend requests</string>
     <string name="notification_monument_shares_channel">Shared monuments</string>
     <string name="notification_friend_request_title">New friend request</string>
@@ -222,7 +223,11 @@
     <string name="collection_filter_favorites">Favourites</string>
     <string name="collection_filter_wishlist">Wishlist</string>
     <string name="collection_wishlist_info">From friends. Scan one to move it to your collection.</string>
+    <string name="collection_favorites_info">Monuments you hearted. Tap the heart on any guide to add or remove it.</string>
+    <string name="collection_search_hint_favorites">Search your favourites</string>
+    <string name="collection_search_hint_wishlist">Search your wishlist</string>
     <string name="collection_wishlist_empty">No monuments in your wishlist yet.</string>
+    <string name="collection_wishlist_empty_subtitle">Tap the bookmark on a monument a friend shared to save it here.</string>
     <string name="collection_wishlist_add">Add to wishlist</string>
     <string name="collection_wishlist_remove">Remove from wishlist</string>
     <string name="collection_wishlist_load_error">Couldn’t load your wishlist. Please try again.</string>
@@ -383,6 +388,8 @@
     <string name="settings_sign_out">Sign Out</string>
     <string name="settings_permission_granted">Granted</string>
     <string name="settings_permission_denied">Denied</string>
+    <string name="settings_permissions_column_permission">Permission</string>
+    <string name="settings_permissions_column_status">Status</string>
     <string name="settings_remove_interest">Remove %1$s</string>
     <string name="loading_error_description">Error</string>
     <string name="monument_detail_picture_description">Monument picture</string>
@@ -399,8 +406,8 @@
     <string name="settings_theme_auto">Auto</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
-    <string name="settings_camera_permission">Camera permission</string>
-    <string name="settings_location_permission">Location permission</string>
+    <string name="settings_camera_permission">Camera</string>
+    <string name="settings_location_permission">Location</string>
     <string name="settings_manage_permissions">Manage Permissions</string>
     <string name="settings_interests_title">My Interests (AI Guide)</string>
     <string name="settings_interests_subtitle">Used by AI to personalize your tourist guides.</string>
@@ -536,4 +543,10 @@
     <string name="profile_achievements_unlocked_on">Unlocked %1$s</string>
     <string name="profile_achievements_in_progress_header">In progress (%1$d)</string>
     <string name="profile_achievements_all_unlocked">All achievements unlocked!</string>
+    <string name="loading_collection">Loading your collection…</string>
+    <string name="loading_shared_monuments">Loading what your friends shared…</string>
+    <string name="loading_friends">Loading your friends…</string>
+    <string name="loading_leaderboard">Loading the leaderboard…</string>
+    <string name="loading_profile">Loading profile…</string>
+    <string name="loading_guide">Opening the guide…</string>
 </resources>
