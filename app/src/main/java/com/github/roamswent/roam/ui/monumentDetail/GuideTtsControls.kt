@@ -12,27 +12,33 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,7 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -54,7 +63,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.tts.AndroidTextToSpeechEngine
@@ -65,6 +78,7 @@ import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.accentContainer
+import com.github.roamswent.roam.ui.theme.achievementDivider
 import com.github.roamswent.roam.ui.theme.destructiveContainer
 import com.github.roamswent.roam.ui.theme.destructiveContent
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
@@ -363,46 +377,109 @@ fun GuideTtsControls(
       }
     }
 
-    DropdownMenu(
-        expanded = showLanguageMenu,
-        onDismissRequest = { showLanguageMenu = false },
-        modifier =
-            Modifier.widthIn(max = 260.dp).testTag(C.Tag.monument_detail_tts_language_picker),
-    ) {
-      Text(
-          text = stringResource(R.string.monument_detail_tts_legacy_language_prompt),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.secondaryText,
-          modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+    if (showLanguageMenu) {
+      LegacyLanguagePickerBubble(
+          onDismiss = { showLanguageMenu = false },
+          onSelectLanguage = { tag ->
+            showLanguageMenu = false
+            onSelectLanguage(tag)
+          },
       )
-      DropdownMenuItem(
-          text = {
+    }
+  }
+}
+
+@Composable
+private fun LegacyLanguagePickerBubble(
+    onDismiss: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
+) {
+  val fillColor = MaterialTheme.guidePanel
+  val borderColor = MaterialTheme.achievementDivider
+  val verticalOffsetPx = with(LocalDensity.current) { 52.dp.roundToPx() }
+
+  Popup(
+      alignment = Alignment.TopEnd,
+      offset = IntOffset(0, verticalOffsetPx),
+      onDismissRequest = onDismiss,
+      properties = PopupProperties(focusable = true),
+  ) {
+    Column(horizontalAlignment = Alignment.End) {
+      Canvas(
+          modifier = Modifier.padding(end = 16.dp).size(width = 16.dp, height = 8.dp).zIndex(1f)
+      ) {
+        val fillPath =
+            Path().apply {
+              moveTo(0f, size.height)
+              lineTo(size.width / 2f, 0f)
+              lineTo(size.width, size.height)
+              close()
+            }
+        drawPath(path = fillPath, color = fillColor)
+
+        val borderPath =
+            Path().apply {
+              moveTo(0f, size.height)
+              lineTo(size.width / 2f, 0f)
+              lineTo(size.width, size.height)
+            }
+        drawPath(
+            path = borderPath,
+            color = borderColor,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+      }
+
+      Surface(
+          modifier =
+              Modifier.offset(y = (-1).dp)
+                  .widthIn(max = 260.dp)
+                  .testTag(C.Tag.monument_detail_tts_language_picker),
+          shape = RoundedCornerShape(16.dp),
+          color = fillColor,
+          border = BorderStroke(1.dp, borderColor),
+          shadowElevation = 6.dp,
+      ) {
+        Column {
+          Text(
+              text = stringResource(R.string.monument_detail_tts_legacy_language_prompt),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.secondaryText,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+          )
+          HorizontalDivider(color = borderColor)
+          Row(
+              modifier =
+                  Modifier.fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .clickable { onSelectLanguage("en") }
+                      .padding(horizontal = 16.dp)
+                      .testTag(C.Tag.monument_detail_tts_language_option_en),
+              verticalAlignment = Alignment.CenterVertically,
+          ) {
             Text(
                 text = stringResource(R.string.settings_language_english),
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.guideHeading,
             )
-          },
-          onClick = {
-            showLanguageMenu = false
-            onSelectLanguage("en")
-          },
-          modifier =
-              Modifier.heightIn(min = 48.dp).testTag(C.Tag.monument_detail_tts_language_option_en),
-      )
-      DropdownMenuItem(
-          text = {
+          }
+          Row(
+              modifier =
+                  Modifier.fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .clickable { onSelectLanguage("fr") }
+                      .padding(horizontal = 16.dp)
+                      .testTag(C.Tag.monument_detail_tts_language_option_fr),
+              verticalAlignment = Alignment.CenterVertically,
+          ) {
             Text(
                 text = stringResource(R.string.settings_language_french),
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.guideHeading,
             )
-          },
-          onClick = {
-            showLanguageMenu = false
-            onSelectLanguage("fr")
-          },
-          modifier =
-              Modifier.heightIn(min = 48.dp).testTag(C.Tag.monument_detail_tts_language_option_fr),
-      )
+          }
+        }
+      }
     }
   }
 }

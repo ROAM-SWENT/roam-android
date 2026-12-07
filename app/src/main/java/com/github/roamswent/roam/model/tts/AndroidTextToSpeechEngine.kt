@@ -67,7 +67,7 @@ class AndroidTextToSpeechEngine(
             synchronized(lock) { onUtteranceError(utteranceId) }
 
         override fun onError(utteranceId: String?, errorCode: Int) =
-            synchronized(lock) { onUtteranceError(utteranceId) }
+            synchronized(lock) { onUtteranceError(utteranceId, errorCode) }
       }
 
   override fun play(chunks: List<String>, languageTag: String?) {
@@ -280,14 +280,21 @@ class AndroidTextToSpeechEngine(
     }
   }
 
-  private fun onUtteranceError(utteranceId: String?) {
+  private fun onUtteranceError(utteranceId: String?, errorCode: Int = TextToSpeech.ERROR) {
     val (session, _) = parseUtteranceId(utteranceId) ?: return
     if (session != sessionId) return
+    val isMissingOfflineVoice =
+        errorCode == TextToSpeech.ERROR_NOT_INSTALLED_YET ||
+            ((errorCode == TextToSpeech.ERROR_NETWORK ||
+                errorCode == TextToSpeech.ERROR_NETWORK_TIMEOUT) &&
+                tts?.voice?.isNetworkConnectionRequired == true)
+    val error =
+        if (isMissingOfflineVoice) TtsError.LANGUAGE_UNSUPPORTED else TtsError.SYNTHESIS_ERROR
     sessionId++
     tts?.stop()
     chunks = emptyList()
     currentChunkIndex = 0
-    transitionTo(TtsPlaybackState.IDLE, TtsError.SYNTHESIS_ERROR)
+    transitionTo(TtsPlaybackState.IDLE, error)
   }
 
   /** Parses the `"<sessionId>_<chunkIndex>"` utterance ID, or null when malformed. */
