@@ -204,9 +204,12 @@ class GuideTtsControlsTest {
     composeTestRule.waitForIdle()
     assertEquals(1, engine.releaseCalls)
 
-    // Default GuideTtsBinding callbacks and default engineFactory wire cleanly.
-    val defaultBinding = GuideTtsBinding(TtsEngineState(), {}, {}, {})
+    // Default GuideTtsBinding callbacks wire cleanly.
+    val defaultBinding = GuideTtsBinding(TtsEngineState())
     assertFalse(defaultBinding.requiresLanguageChoice)
+    defaultBinding.onPlayPauseClick()
+    defaultBinding.onStopClick()
+    defaultBinding.onErrorShown()
     defaultBinding.onSelectLanguageAndPlay("en")
     defaultBinding.onOpenTtsSettings()
   }
@@ -300,5 +303,21 @@ class GuideTtsControlsTest {
     every { missingContext.startActivity(any()) } throws ActivityNotFoundException("none")
     openAndroidTtsSettings(missingContext)
     verify(exactly = 2) { missingContext.startActivity(any()) }
+  }
+
+  @Test
+  fun previewsRenderPlayPauseAndStopInLightAndDarkThemes() {
+    var darkTheme by mutableStateOf(false)
+    composeTestRule.setContent {
+      if (darkTheme) PreviewGuideTtsControlsDark() else PreviewGuideTtsControlsLight()
+    }
+
+    for (dark in listOf(false, true)) {
+      composeTestRule.runOnIdle { darkTheme = dark }
+      composeTestRule.waitForIdle()
+      composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_play_button).assertCountEquals(2)
+      composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_pause_button).assertCountEquals(1)
+      composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_stop_button).assertCountEquals(2)
+    }
   }
 }

@@ -1041,14 +1041,14 @@ class MonumentDetailScreenTest {
 
   @Test
   fun ttsControlsAreHiddenWhenStateIsNullAndShownWhenProvided() {
-    var ttsState by mutableStateOf<TtsEngineState?>(null)
+    var ttsBinding by mutableStateOf<GuideTtsBinding?>(null)
     composeTestRule.setContent {
       SampleAppTheme {
         MonumentDetailScreen(
             image = ColorPainter(Color.LightGray),
             guide = guide,
             onBackClick = {},
-            ttsState = ttsState,
+            ttsBinding = ttsBinding,
         )
       }
     }
@@ -1058,7 +1058,9 @@ class MonumentDetailScreenTest {
     composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_stop_button).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_loading).assertCountEquals(0)
 
-    composeTestRule.runOnIdle { ttsState = TtsEngineState(TtsPlaybackState.IDLE) }
+    composeTestRule.runOnIdle {
+      ttsBinding = GuideTtsBinding(state = TtsEngineState(TtsPlaybackState.IDLE))
+    }
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_play_button).assertIsDisplayed()
   }
 
@@ -1074,9 +1076,12 @@ class MonumentDetailScreenTest {
             image = ColorPainter(Color.LightGray),
             guide = guide,
             onBackClick = {},
-            ttsState = TtsEngineState(TtsPlaybackState.IDLE, error = ttsError),
-            onTtsErrorShown = { errorShownCalls++ },
-            onOpenTtsSettings = { openSettingsCalls++ },
+            ttsBinding =
+                GuideTtsBinding(
+                    state = TtsEngineState(TtsPlaybackState.IDLE, error = ttsError),
+                    onErrorShown = { errorShownCalls++ },
+                    onOpenTtsSettings = { openSettingsCalls++ },
+                ),
         )
       }
     }
