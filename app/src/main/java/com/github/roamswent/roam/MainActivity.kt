@@ -461,6 +461,7 @@ internal fun RoamApp(
                     Routes.EmailVerification,
                     Routes.RegisterProfile,
                     Routes.Onboarding,
+                    Routes.OnboardingReplay,
                 ) &&
             pendingNotificationNavigation != null
     ) {

@@ -71,7 +71,7 @@ class HomeScreenTest {
       }
     }
 
-    composeTestRule.onNodeWithTag(C.Tag.home_scan_card).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).performClick()
     assertEquals(1, cardClicks)
     assertEquals(0, scanClicks)
   }

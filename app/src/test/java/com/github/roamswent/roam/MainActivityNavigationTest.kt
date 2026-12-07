@@ -222,12 +222,32 @@ class MainActivityNavigationTest {
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
 
-    composeTestRule.onNodeWithTag(C.Tag.home_scan_card).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).performClick()
 
     waitAndAssertDisplayed(C.Tag.onboarding_screen)
     composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+  }
+
+  /** Get started on the replay returns to Home without any permission prompt. */
+  @Test
+  fun onboardingReplayGetStartedReturnsHomeWithoutPermissionRequest() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).performClick()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+
+    repeat(5) { composeTestRule.onNodeWithTag(C.Tag.onboarding_next).performClick() }
+
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+    assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
   }
 
   /** Onboarding runs before the location permission prompt, which follows Get started. */

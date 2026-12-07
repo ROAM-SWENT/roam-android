@@ -70,10 +70,10 @@ class HomeDashboardTest {
     composeTestRule.setContent { SampleAppTheme { ScanPromptCard(onPromptClick = {}) } }
 
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_title, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_title, useUnmergedTree = true)
         .assertTextEquals("A monument in front of you?")
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_body, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_body, useUnmergedTree = true)
         .assertTextEquals("Tap the scan button to discover what you're looking at.")
   }
 
@@ -99,7 +99,7 @@ class HomeDashboardTest {
     var clicks = 0
     composeTestRule.setContent { SampleAppTheme { ScanPromptCard(onPromptClick = { clicks++ }) } }
 
-    val card = composeTestRule.onNodeWithTag(C.Tag.home_scan_card)
+    val card = composeTestRule.onNodeWithTag(C.Tag.home_presentation_card)
     card.performClick()
     assertEquals(1, clicks)
     card.performClick()
@@ -111,7 +111,7 @@ class HomeDashboardTest {
     composeTestRule.setContent { SampleAppTheme { ScanPromptCard(onPromptClick = {}) } }
 
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_icon, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_icon, useUnmergedTree = true)
         .assertIsDisplayed()
         .assertContentDescriptionEquals("Monument")
   }
@@ -125,7 +125,7 @@ class HomeDashboardTest {
     composeTestRule
         .onNodeWithTag(C.Tag.home_greeting_subtitle, useUnmergedTree = true)
         .assertTextEquals("Hello Test User,")
-    composeTestRule.onNodeWithTag(C.Tag.home_scan_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
   }
 }
