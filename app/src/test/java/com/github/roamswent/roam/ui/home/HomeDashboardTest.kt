@@ -89,7 +89,7 @@ class HomeDashboardTest {
 
     val results = mutableListOf<TextLayoutResult>()
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_body, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_body, useUnmergedTree = true)
         .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
     assertEquals(expected, results.single().layoutInput.style.fontSize.value)
   }
