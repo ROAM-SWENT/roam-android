@@ -107,8 +107,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
+import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
+import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.follow.FirestoreFollowRepository
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
@@ -120,6 +122,7 @@ import com.github.roamswent.roam.model.notification.NotificationInstallationRepo
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
@@ -201,12 +204,16 @@ fun SettingsScreen(
       settingsViewModel
           ?: viewModel {
             SettingsViewModel(
+                authRepository = AuthRepositoryFirebase(),
+                profileRepository = ProfileRepositoryFirebase(),
                 userInterestsRepository = userInterestsRepository,
                 publicProfileRepository =
                     publicProfileRepository ?: FirestorePublicProfileRepository(),
                 notificationInstallationRepository =
                     notificationInstallationRepository
                         ?: FirestoreNotificationInstallationRepository(),
+                pendingAchievementEvaluationStore =
+                    SharedPreferencesPendingAchievementEvaluationStore(context.applicationContext),
             )
           }
   val resolvedOverviewViewModel =
@@ -825,7 +832,7 @@ private fun ProfileCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              if (profile.provider == ProfileRepositoryFirebase.PROVIDER_GOOGLE) {
+              if (profile.provider == UserProfile.PROVIDER_GOOGLE) {
                 Text("G", color = GoogleBrandBlue, fontWeight = FontWeight.Bold)
               }
               Text(

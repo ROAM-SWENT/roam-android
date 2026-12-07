@@ -9,9 +9,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.friend.FriendRepository
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -19,7 +19,6 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
-import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -33,18 +32,15 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class FriendRequestActionReceiverAchievementTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
-  private val auth = mockk<FirebaseAuth>()
-  private val user = mockk<FirebaseUser>()
+  private val authRepository = mockk<AuthRepository>()
   private val friendRepository = mockk<FriendRepository>()
   private val achievementEvaluator = mockk<AchievementEvaluator>()
   private val pendingEvaluationStore = mockk<PendingAchievementEvaluationStore>()
 
   @Before
   fun setUp() {
-    mockkStatic(FirebaseAuth::class)
-    every { FirebaseAuth.getInstance() } returns auth
-    every { auth.currentUser } returns user
-    every { user.uid } returns RECIPIENT_UID
+    every { authRepository.currentUser() } returns
+        AuthenticatedUser(RECIPIENT_UID, "Recipient", "recipient@example.com", true, false)
 
     mockkObject(FriendRequestNotifications)
     every { FriendRequestNotifications.cancel(any(), any()) } just Runs
@@ -162,6 +158,7 @@ class FriendRequestActionReceiverAchievementTest {
                   achievementEvaluatorFactory = { achievementEvaluator },
                   pendingEvaluationStoreFactory = { pendingEvaluationStore },
                   achievementEvaluationTimeoutMillis = achievementEvaluationTimeoutMillis,
+                  authRepositoryFactory = { authRepository },
               )
           )
           .also { every { it.goAsync() } returns pendingResult }

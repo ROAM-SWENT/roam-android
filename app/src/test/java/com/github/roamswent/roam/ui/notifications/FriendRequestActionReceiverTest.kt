@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.notifications
@@ -9,7 +10,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.firestore.RoamFirestore
+import com.github.roamswent.roam.model.friend.FriendRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
@@ -34,7 +41,7 @@ import org.robolectric.RobolectricTestRunner
 class FriendRequestActionReceiverTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val auth = mockk<FirebaseAuth>()
-  private val user = mockk<FirebaseUser>()
+  private val user = mockk<FirebaseUser>(relaxed = true)
   private val firestore = mockk<FirebaseFirestore>(relaxed = true)
 
   @After
@@ -203,6 +210,61 @@ class FriendRequestActionReceiverTest {
     }
     verify(timeout = 2_000) { pendingResult.finish() }
     verify { FriendRequestNotifications.showActionFailure(context, "request") }
+  }
+
+  @Test
+  fun onReceive_withInjectedAuthRepository_acceptsMatchingUidWithoutFirebaseAuth() {
+    val authRepository = mockk<AuthRepository>()
+    every { authRepository.currentUser() } returns
+        AuthenticatedUser("user-b", "User B", "b@example.com", true, false)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.acceptFriendRequest("request") } returns Unit
+    val evaluator = mockk<AchievementEvaluator>()
+    coEvery { evaluator.evaluateAndUnlock() } returns
+        AchievementEvaluationResult(emptyList(), emptyList())
+    val pendingStore = mockk<PendingAchievementEvaluationStore>(relaxed = true)
+    mockkObject(FriendRequestNotifications)
+    every { FriendRequestNotifications.cancel(any(), any()) } just Runs
+    val pendingResult = mockk<BroadcastReceiver.PendingResult>(relaxed = true)
+    val receiver =
+        spyk(
+            FriendRequestActionReceiver(
+                friendRepositoryFactory = { friendRepository },
+                achievementEvaluatorFactory = { evaluator },
+                pendingEvaluationStoreFactory = { pendingStore },
+                authRepositoryFactory = { authRepository },
+            )
+        )
+    every { receiver.goAsync() } returns pendingResult
+
+    receiver.onReceive(context, validIntent("accept"))
+
+    coVerify(timeout = 2_000) { friendRepository.acceptFriendRequest("request") }
+    verify(timeout = 2_000) { pendingResult.finish() }
+    verify { FriendRequestNotifications.cancel(context, "request") }
+  }
+
+  @Test
+  fun onReceive_withInjectedAuthRepository_ignoresMismatchedAndNullUsers() {
+    val authRepository = mockk<AuthRepository>()
+    val friendRepository = mockk<FriendRepository>()
+    mockkObject(FriendRequestNotifications)
+    every { FriendRequestNotifications.cancel(any(), any()) } just Runs
+    val receiver =
+        FriendRequestActionReceiver(
+            friendRepositoryFactory = { friendRepository },
+            authRepositoryFactory = { authRepository },
+        )
+
+    every { authRepository.currentUser() } returns
+        AuthenticatedUser("other-uid", "Other", "o@example.com", true, false)
+    receiver.onReceive(context, validIntent("accept"))
+
+    every { authRepository.currentUser() } returns null
+    receiver.onReceive(context, validIntent("accept"))
+
+    verify(exactly = 2) { FriendRequestNotifications.cancel(context, "request") }
+    coVerify(exactly = 0) { friendRepository.acceptFriendRequest(any()) }
   }
 
   private fun validIntent(action: String) =

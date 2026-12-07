@@ -55,6 +55,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.basemap.AssetOfflineBaseMapRepository
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -194,7 +196,7 @@ class MainActivity : AppCompatActivity() {
             ThemeMode.DARK -> true
           }
       SampleAppTheme(darkTheme = darkTheme) {
-        val authViewModel: SignInViewModel = viewModel()
+        val authViewModel: SignInViewModel = viewModel { SignInViewModel(AuthRepositoryFirebase()) }
         RoamApp(
             authViewModel = authViewModel,
             themeMode = selectedTheme,
@@ -244,6 +246,7 @@ internal data class RoamAppTestOverrides(
     val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
     val notificationInstallationRepository: NotificationInstallationRepository? = null,
     val privateProfileRepository: ProfileRepository? = null,
+    val authRepository: AuthRepository? = null,
 )
 
 @Composable
@@ -268,6 +271,8 @@ internal fun RoamApp(
   val publicProfileRepository = remember {
     testOverrides?.publicProfileRepository ?: FirestorePublicProfileRepository()
   }
+  val authRepository: AuthRepository =
+      remember(testOverrides) { testOverrides?.authRepository ?: AuthRepositoryFirebase() }
   val registerProfileViewModel: RegisterProfileViewModel = viewModel {
     RegisterProfileViewModel(
         publicProfileRepository,
@@ -641,7 +646,10 @@ internal fun RoamApp(
       }
       composable(Routes.Home) {
         val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(publicProfileRepository = publicProfileRepository)
+          HomeViewModel(
+              repository = authRepository,
+              publicProfileRepository = publicProfileRepository,
+          )
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
@@ -762,7 +770,10 @@ internal fun RoamApp(
 
       composable(Routes.Collection) {
         val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(publicProfileRepository = publicProfileRepository)
+          HomeViewModel(
+              repository = authRepository,
+              publicProfileRepository = publicProfileRepository,
+          )
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
@@ -819,7 +830,10 @@ internal fun RoamApp(
 
       composable(Routes.Friends) {
         val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(publicProfileRepository = publicProfileRepository)
+          HomeViewModel(
+              repository = authRepository,
+              publicProfileRepository = publicProfileRepository,
+          )
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
@@ -1001,7 +1015,10 @@ internal fun RoamApp(
 
       composable(Routes.Explore) {
         val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(publicProfileRepository = publicProfileRepository)
+          HomeViewModel(
+              repository = authRepository,
+              publicProfileRepository = publicProfileRepository,
+          )
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
