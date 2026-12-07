@@ -148,6 +148,13 @@ sonar {
   }
 }
 
+// Kaspresso pulls espresso-contrib, whose accessibility test framework brings the old
+// protobuf-lite 3.0.1. In the test APK its GeneratedMessageLite shadows the protobuf-javalite
+// Firestore needs, so the test process crashes (NoSuchMethodError) as soon as Firestore starts.
+configurations
+    .matching { it.name.contains("AndroidTest") }
+    .configureEach { exclude(group = "com.google.protobuf", module = "protobuf-lite") }
+
 // When a library is used both by robolectric and connected tests, use this function
 fun DependencyHandlerScope.globalTestImplementation(dep: Any) {
   androidTestImplementation(dep)
