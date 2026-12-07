@@ -1,7 +1,10 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.speech.tts.TextToSpeech
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -14,23 +17,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +71,7 @@ import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.guideHeading
 import com.github.roamswent.roam.ui.theme.guidePanel
 import com.github.roamswent.roam.ui.theme.onAccentContainer
+import com.github.roamswent.roam.ui.theme.secondaryText
 import java.util.Locale
 
 private val factBulletPattern = Regex("""(?m)^[ \t]*[-*•][ \t]+""")
@@ -71,12 +83,18 @@ private val factBulletPattern = Regex("""(?m)^[ \t]*[-*•][ \t]+""")
  * @property onPlayPauseClick toggles between idle/play, playing/pause, and paused/resume.
  * @property onStopClick stops playback and resets the reading position.
  * @property onErrorShown clears the current playback error after it is shown.
+ * @property requiresLanguageChoice whether the guide has no saved language and needs user choice.
+ * @property onSelectLanguageAndPlay starts playback using the chosen BCP-47 language tag.
+ * @property onOpenTtsSettings opens Android's text-to-speech voice installer or settings screen.
  */
 data class GuideTtsBinding(
     val state: TtsEngineState,
     val onPlayPauseClick: () -> Unit,
     val onStopClick: () -> Unit,
     val onErrorShown: () -> Unit,
+    val requiresLanguageChoice: Boolean = false,
+    val onSelectLanguageAndPlay: (String) -> Unit = {},
+    val onOpenTtsSettings: () -> Unit = {},
 )
 
 /**
@@ -96,7 +114,14 @@ fun rememberGuideTtsBinding(
   val appContext = context.applicationContext ?: context
   val viewModel = remember { GuideTtsViewModel(engineFactory(appContext)) }
   val state by viewModel.uiState.collectAsState()
-  val labels = localizedGuideSpeechLabels(guide)
+  val uiLocale = LocalLocale.current.platformLocale
+  val localizedLabels = buildLocalizedSpeechLabels(guide)
+  val labels =
+      if (shouldUseLocalizedSpeechLabels(guide.language, uiLocale)) {
+        localizedLabels
+      } else {
+        GuideSpeechLabels()
+      }
 
   DisposableEffect(guide) { onDispose { viewModel.onStopClick() } }
   DisposableEffect(Unit) { onDispose { viewModel.release() } }
@@ -106,7 +131,45 @@ fun rememberGuideTtsBinding(
       onPlayPauseClick = { viewModel.onPlayPauseClick(guide, labels) },
       onStopClick = viewModel::onStopClick,
       onErrorShown = viewModel::onErrorShown,
+      requiresLanguageChoice = guide.language.isBlank(),
+      onSelectLanguageAndPlay = { tag ->
+        val selectedLabels =
+            if (shouldUseLocalizedSpeechLabels(tag, uiLocale)) {
+              localizedLabels
+            } else {
+              GuideSpeechLabels()
+            }
+        viewModel.onPlayPauseClick(
+            guide = guide.copy(language = tag),
+            labels = selectedLabels,
+            languageTagOverride = tag,
+        )
+      },
+      onOpenTtsSettings = { openAndroidTtsSettings(appContext) },
   )
+}
+
+/**
+ * Opens Android's text-to-speech voice data installer, falling back to general TTS settings if the
+ * installer activity is unavailable. Silently ignores [ActivityNotFoundException] when no TTS
+ * settings screen exists on the device.
+ *
+ * @param context context used to start the settings activity.
+ */
+internal fun openAndroidTtsSettings(context: Context) {
+  val installIntent =
+      Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  try {
+    context.startActivity(installIntent)
+  } catch (_: ActivityNotFoundException) {
+    val settingsIntent =
+        Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+      context.startActivity(settingsIntent)
+    } catch (_: ActivityNotFoundException) {
+      // No TTS settings activity installed on this device.
+    }
+  }
 }
 
 /**
@@ -140,6 +203,11 @@ internal fun localizedGuideSpeechLabels(guide: MonumentGuide): GuideSpeechLabels
   if (!shouldUseLocalizedSpeechLabels(guide.language, uiLocale)) {
     return GuideSpeechLabels()
   }
+  return buildLocalizedSpeechLabels(guide)
+}
+
+@Composable
+private fun buildLocalizedSpeechLabels(guide: MonumentGuide): GuideSpeechLabels {
   val factsCount = guide.facts.count { it.replace(factBulletPattern, "").isNotBlank() }
   val resources = LocalResources.current
   return GuideSpeechLabels(
@@ -156,14 +224,17 @@ internal fun localizedGuideSpeechLabels(guide: MonumentGuide): GuideSpeechLabels
 }
 
 /**
- * Floating audio-guide controls displayed at the top-end corner of the guide sheet. Shows a single
- * play button when idle, a spinner while loading, and an expanded pause/resume + stop capsule while
- * playing or paused.
+ * Audio-guide controls displayed at the top-end corner of the guide header. Shows a single play
+ * button when idle, a spinner while loading, and an expanded pause/resume + stop capsule while
+ * playing or paused. When [requiresLanguageChoice] is true, tapping play opens an anchored menu so
+ * the user can choose the speech language for older guides without saved language metadata.
  *
  * @param state current [TtsEngineState] driving which controls are shown.
  * @param onPlayPauseClick invoked when the user taps play, pause, or resume.
  * @param onStopClick invoked when the user taps stop.
- * @param modifier optional modifier applied to the animated control container.
+ * @param modifier optional modifier applied to the outer control container.
+ * @param requiresLanguageChoice whether tapping play from idle opens the language picker menu.
+ * @param onSelectLanguage invoked with the selected BCP-47 language tag (`"en"` or `"fr"`).
  */
 @Composable
 fun GuideTtsControls(
@@ -171,108 +242,167 @@ fun GuideTtsControls(
     onPlayPauseClick: () -> Unit,
     onStopClick: () -> Unit,
     modifier: Modifier = Modifier,
+    requiresLanguageChoice: Boolean = false,
+    onSelectLanguage: (String) -> Unit = {},
 ) {
-  AnimatedContent(
-      targetState =
-          state.playbackState == TtsPlaybackState.PLAYING ||
-              state.playbackState == TtsPlaybackState.PAUSED,
-      transitionSpec = {
-        (fadeIn(tween(200)) + expandHorizontally(tween(200), expandFrom = Alignment.End))
-            .togetherWith(
-                fadeOut(tween(150)) + shrinkHorizontally(tween(150), shrinkTowards = Alignment.End)
+  var showLanguageMenu by remember { mutableStateOf(false) }
+  LaunchedEffect(state.playbackState) {
+    if (state.playbackState != TtsPlaybackState.IDLE) {
+      showLanguageMenu = false
+    }
+  }
+
+  Box(modifier = modifier) {
+    AnimatedContent(
+        targetState =
+            state.playbackState == TtsPlaybackState.PLAYING ||
+                state.playbackState == TtsPlaybackState.PAUSED,
+        transitionSpec = {
+          (fadeIn(tween(200)) + expandHorizontally(tween(200), expandFrom = Alignment.End))
+              .togetherWith(
+                  fadeOut(tween(150)) +
+                      shrinkHorizontally(tween(150), shrinkTowards = Alignment.End)
+              )
+        },
+        contentAlignment = Alignment.CenterEnd,
+        label = "GuideTtsControls",
+    ) { isExpanded ->
+      if (!isExpanded) {
+        if (state.playbackState == TtsPlaybackState.LOADING) {
+          val loadingDesc = stringResource(R.string.monument_detail_tts_loading_description)
+          Box(
+              modifier =
+                  Modifier.size(48.dp)
+                      .clip(CircleShape)
+                      .background(MaterialTheme.accentContainer)
+                      .semantics {
+                        contentDescription = loadingDesc
+                        testTag = C.Tag.monument_detail_tts_loading
+                      },
+              contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.onAccentContainer,
             )
-      },
-      contentAlignment = Alignment.CenterEnd,
-      label = "GuideTtsControls",
-      modifier = modifier,
-  ) { isExpanded ->
-    if (!isExpanded) {
-      if (state.playbackState == TtsPlaybackState.LOADING) {
-        val loadingDesc = stringResource(R.string.monument_detail_tts_loading_description)
-        Box(
-            modifier =
-                Modifier.size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.accentContainer)
-                    .semantics {
-                      contentDescription = loadingDesc
-                      testTag = C.Tag.monument_detail_tts_loading
-                    },
-            contentAlignment = Alignment.Center,
-        ) {
-          CircularProgressIndicator(
-              modifier = Modifier.size(20.dp),
-              strokeWidth = 2.dp,
-              color = MaterialTheme.onAccentContainer,
-          )
+          }
+        } else {
+          IconButton(
+              onClick = {
+                if (requiresLanguageChoice) {
+                  showLanguageMenu = true
+                } else {
+                  onPlayPauseClick()
+                }
+              },
+              modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_play_button),
+              colors =
+                  IconButtonDefaults.iconButtonColors(
+                      containerColor = MaterialTheme.accentContainer,
+                      contentColor = MaterialTheme.onAccentContainer,
+                  ),
+          ) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = stringResource(R.string.monument_detail_tts_play_description),
+                modifier = Modifier.size(24.dp),
+            )
+          }
         }
       } else {
-        IconButton(
-            onClick = onPlayPauseClick,
-            modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_play_button),
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.accentContainer,
-                    contentColor = MaterialTheme.onAccentContainer,
-                ),
-        ) {
-          Icon(
-              imageVector = Icons.Filled.PlayArrow,
-              contentDescription = stringResource(R.string.monument_detail_tts_play_description),
-              modifier = Modifier.size(24.dp),
-          )
-        }
-      }
-    } else {
-      val isPaused = state.playbackState == TtsPlaybackState.PAUSED
-      Row(
-          modifier =
-              Modifier.clip(CircleShape)
-                  .background(MaterialTheme.guideCalloutContainer)
-                  .padding(4.dp),
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-      ) {
-        IconButton(
-            onClick = onPlayPauseClick,
+        val isPaused = state.playbackState == TtsPlaybackState.PAUSED
+        Row(
             modifier =
-                Modifier.size(48.dp)
-                    .testTag(
-                        if (isPaused) C.Tag.monument_detail_tts_play_button
-                        else C.Tag.monument_detail_tts_pause_button
-                    ),
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.guidePanel,
-                    contentColor = MaterialTheme.guideHeading,
-                ),
+                Modifier.clip(CircleShape)
+                    .background(MaterialTheme.guideCalloutContainer)
+                    .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(
-              imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-              contentDescription =
-                  stringResource(
-                      if (isPaused) R.string.monument_detail_tts_resume_description
-                      else R.string.monument_detail_tts_pause_description
+          IconButton(
+              onClick = onPlayPauseClick,
+              modifier =
+                  Modifier.size(48.dp)
+                      .testTag(
+                          if (isPaused) C.Tag.monument_detail_tts_play_button
+                          else C.Tag.monument_detail_tts_pause_button
+                      ),
+              colors =
+                  IconButtonDefaults.iconButtonColors(
+                      containerColor = MaterialTheme.guidePanel,
+                      contentColor = MaterialTheme.guideHeading,
                   ),
-              modifier = Modifier.size(24.dp),
-          )
-        }
-        IconButton(
-            onClick = onStopClick,
-            modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_stop_button),
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.destructiveContainer,
-                    contentColor = MaterialTheme.destructiveContent,
-                ),
-        ) {
-          Icon(
-              imageVector = Icons.Filled.Stop,
-              contentDescription = stringResource(R.string.monument_detail_tts_stop_description),
-              modifier = Modifier.size(24.dp),
-          )
+          ) {
+            Icon(
+                imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                contentDescription =
+                    stringResource(
+                        if (isPaused) R.string.monument_detail_tts_resume_description
+                        else R.string.monument_detail_tts_pause_description
+                    ),
+                modifier = Modifier.size(24.dp),
+            )
+          }
+          IconButton(
+              onClick = onStopClick,
+              modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_stop_button),
+              colors =
+                  IconButtonDefaults.iconButtonColors(
+                      containerColor = MaterialTheme.destructiveContainer,
+                      contentColor = MaterialTheme.destructiveContent,
+                  ),
+          ) {
+            Icon(
+                imageVector = Icons.Filled.Stop,
+                contentDescription = stringResource(R.string.monument_detail_tts_stop_description),
+                modifier = Modifier.size(24.dp),
+            )
+          }
         }
       }
+    }
+
+    DropdownMenu(
+        expanded = showLanguageMenu,
+        onDismissRequest = { showLanguageMenu = false },
+        modifier =
+            Modifier.widthIn(max = 260.dp).testTag(C.Tag.monument_detail_tts_language_picker),
+    ) {
+      Text(
+          text = stringResource(R.string.monument_detail_tts_legacy_language_prompt),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.secondaryText,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+      )
+      DropdownMenuItem(
+          text = {
+            Text(
+                text = stringResource(R.string.settings_language_english),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+          },
+          onClick = {
+            showLanguageMenu = false
+            onSelectLanguage("en")
+          },
+          modifier =
+              Modifier.heightIn(min = 48.dp).testTag(C.Tag.monument_detail_tts_language_option_en),
+      )
+      DropdownMenuItem(
+          text = {
+            Text(
+                text = stringResource(R.string.settings_language_french),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+          },
+          onClick = {
+            showLanguageMenu = false
+            onSelectLanguage("fr")
+          },
+          modifier =
+              Modifier.heightIn(min = 48.dp).testTag(C.Tag.monument_detail_tts_language_option_fr),
+      )
     }
   }
 }

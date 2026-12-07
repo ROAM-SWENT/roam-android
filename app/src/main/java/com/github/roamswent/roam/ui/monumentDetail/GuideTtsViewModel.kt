@@ -28,16 +28,22 @@ class GuideTtsViewModel(private val engine: GuideSpeechEngine) : ViewModel() {
    *
    * @param guide the monument guide to read aloud when starting from idle.
    * @param labels localized section headings and year formatter passed to [GuideSpeechFormatter].
+   * @param languageTagOverride optional BCP-47 language tag overriding [MonumentGuide.language],
+   *   used for legacy guides without a saved language.
    */
   fun onPlayPauseClick(
       guide: MonumentGuide,
       labels: GuideSpeechLabels = GuideSpeechLabels(),
+      languageTagOverride: String? = null,
   ) {
     when (uiState.value.playbackState) {
       TtsPlaybackState.IDLE -> {
         val chunks = GuideSpeechFormatter.format(guide, labels)
         if (chunks.isNotEmpty()) {
-          engine.play(chunks, guide.language.trim().takeIf { it.isNotEmpty() })
+          val effectiveLanguage =
+              languageTagOverride?.trim()?.takeIf { it.isNotEmpty() }
+                  ?: guide.language.trim().takeIf { it.isNotEmpty() }
+          engine.play(chunks, effectiveLanguage)
         }
       }
       TtsPlaybackState.PLAYING -> engine.pause()

@@ -562,4 +562,9 @@
     <string name="monument_detail_tts_init_error">La lecture audio n\'est pas disponible sur cet appareil.</string>
     <string name="monument_detail_tts_language_fallback">La voix pour la langue de ce guide n\'est pas installée ; utilisation de la voix par défaut.</string>
     <string name="monument_detail_tts_playback_error">La lecture audio a échoué. Veuillez réessayer.</string>
+    <string name="monument_detail_tts_legacy_language_prompt">La détection automatique de la langue n\'est pas disponible pour les anciens guides. Choisissez une langue :</string>
+    <string name="monument_detail_tts_missing_voice_title">Données vocales manquantes</string>
+    <string name="monument_detail_tts_missing_voice_message">La voix pour la langue de ce guide n\'est pas installée sur votre appareil. Vous pouvez l\'installer dans les paramètres de synthèse vocale.</string>
+    <string name="monument_detail_tts_open_settings">Ouvrir les paramètres</string>
+    <string name="monument_detail_tts_dismiss">Fermer</string>
 </resources>

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -34,12 +35,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -130,6 +133,9 @@ fun MonumentDetailScreen(
     onTtsPlayPauseClick: () -> Unit = {},
     onTtsStopClick: () -> Unit = {},
     onTtsErrorShown: () -> Unit = {},
+    ttsRequiresLanguageChoice: Boolean = false,
+    onTtsSelectLanguage: (String) -> Unit = {},
+    onOpenTtsSettings: () -> Unit = {},
 ) {
   val cornerRadius = 24.dp
 
@@ -168,50 +174,55 @@ fun MonumentDetailScreen(
                 .semantics { testTag = C.Tag.monument_detail_panel },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Box(
-          modifier = Modifier.weight(1f).fillMaxWidth(),
-          contentAlignment = Alignment.TopCenter,
+      Column(
+          modifier =
+              Modifier.widthIn(max = 640.dp)
+                  .weight(1f)
+                  .fillMaxWidth()
+                  .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                  .padding(horizontal = 24.dp, vertical = 24.dp)
+                  .semantics { testTag = C.Tag.monument_detail_text },
+          verticalArrangement = Arrangement.spacedBy(18.dp),
       ) {
-        Column(
-            modifier =
-                Modifier.widthIn(max = 640.dp)
-                    .fillMaxSize()
-                    .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
-                    .semantics { testTag = C.Tag.monument_detail_text },
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-          GuideHeader(guide)
-          if (exploreOptIn != null) {
-            ShowInExploreRow(
-                optIn = exploreOptIn,
-                onCheckedChange = onShowInExploreChange,
-                isGalleryImage = isGalleryImage,
-            )
-          } else if (
-              exploreUnavailableReason != null &&
-                  !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
-                      sharingState.unavailableBecauseTooFar)
+        Box(modifier = Modifier.fillMaxWidth()) {
+          Box(
+              modifier =
+                  Modifier.fillMaxWidth().padding(end = if (ttsState != null) 56.dp else 0.dp)
           ) {
-            ExploreUnavailableMessage(
-                reason = exploreUnavailableReason,
-                isGalleryImage = isGalleryImage,
-            )
+            GuideHeader(guide)
           }
-          GuideContent(guide)
-          if (showSharingControls) {
-            MonumentDetailSharingStatus(
-                state = sharingState,
-                monumentName = guide.monumentName,
+          if (ttsState != null) {
+            GuideTtsControls(
+                state = ttsState,
+                onPlayPauseClick = onTtsPlayPauseClick,
+                onStopClick = onTtsStopClick,
+                requiresLanguageChoice = ttsRequiresLanguageChoice,
+                onSelectLanguage = onTtsSelectLanguage,
+                modifier = Modifier.align(Alignment.TopEnd),
             )
           }
         }
-        if (ttsState != null) {
-          GuideTtsControls(
-              state = ttsState,
-              onPlayPauseClick = onTtsPlayPauseClick,
-              onStopClick = onTtsStopClick,
-              modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
+        if (exploreOptIn != null) {
+          ShowInExploreRow(
+              optIn = exploreOptIn,
+              onCheckedChange = onShowInExploreChange,
+              isGalleryImage = isGalleryImage,
+          )
+        } else if (
+            exploreUnavailableReason != null &&
+                !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
+                    sharingState.unavailableBecauseTooFar)
+        ) {
+          ExploreUnavailableMessage(
+              reason = exploreUnavailableReason,
+              isGalleryImage = isGalleryImage,
+          )
+        }
+        GuideContent(guide)
+        if (showSharingControls) {
+          MonumentDetailSharingStatus(
+              state = sharingState,
+              monumentName = guide.monumentName,
           )
         }
       }
@@ -309,18 +320,44 @@ fun MonumentDetailScreen(
       }
     }
     val ttsInitErrorMessage = stringResource(R.string.monument_detail_tts_init_error)
-    val ttsLanguageFallbackMessage = stringResource(R.string.monument_detail_tts_language_fallback)
     val ttsPlaybackErrorMessage = stringResource(R.string.monument_detail_tts_playback_error)
     LaunchedEffect(ttsState?.error) {
-      val error = ttsState?.error ?: return@LaunchedEffect
       val message =
-          when (error) {
+          when (ttsState?.error) {
             TtsError.INIT_FAILED -> ttsInitErrorMessage
-            TtsError.LANGUAGE_UNSUPPORTED -> ttsLanguageFallbackMessage
             TtsError.SYNTHESIS_ERROR -> ttsPlaybackErrorMessage
+            TtsError.LANGUAGE_UNSUPPORTED,
+            null -> return@LaunchedEffect
           }
       snackbarHostState.showSnackbar(message)
       onTtsErrorShown()
+    }
+    if (ttsState?.error == TtsError.LANGUAGE_UNSUPPORTED) {
+      AlertDialog(
+          onDismissRequest = onTtsErrorShown,
+          title = { Text(stringResource(R.string.monument_detail_tts_missing_voice_title)) },
+          text = { Text(stringResource(R.string.monument_detail_tts_missing_voice_message)) },
+          confirmButton = {
+            Button(
+                onClick = {
+                  onTtsErrorShown()
+                  onOpenTtsSettings()
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+              Text(stringResource(R.string.monument_detail_tts_open_settings))
+            }
+          },
+          dismissButton = {
+            TextButton(
+                onClick = onTtsErrorShown,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+              Text(stringResource(R.string.monument_detail_tts_dismiss))
+            }
+          },
+          modifier = Modifier.testTag(C.Tag.monument_detail_tts_missing_voice_dialog),
+      )
     }
     SnackbarHost(
         hostState = snackbarHostState,

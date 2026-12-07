@@ -134,6 +134,9 @@ fun SavedMonumentDetailRoute(
           onTtsPlayPauseClick = ttsBinding.onPlayPauseClick,
           onTtsStopClick = ttsBinding.onStopClick,
           onTtsErrorShown = ttsBinding.onErrorShown,
+          ttsRequiresLanguageChoice = ttsBinding.requiresLanguageChoice,
+          onTtsSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
+          onOpenTtsSettings = ttsBinding.onOpenTtsSettings,
       )
       if (isShareDialogOpen) {
         GuideSharingDialog(
