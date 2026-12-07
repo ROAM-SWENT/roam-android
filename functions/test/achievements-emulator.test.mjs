@@ -13,6 +13,16 @@ const projectId = process.env.GCLOUD_PROJECT || "demo-roam-functions";
 const app = getApps()[0] ?? initializeApp({ projectId });
 const firestore = getFirestore(app);
 
+function makeValidGuide(overrides = {}) {
+  return {
+    monumentName: "Eiffel Tower",
+    confidence: 0.95,
+    discoveryDate: Timestamp.now(),
+    shareAudience: "NONE",
+    ...overrides,
+  };
+}
+
 async function seedSavedGuides(uid, guides) {
   const collection = firestore.collection("users").doc(uid).collection("savedGuides");
   await Promise.all(guides.map((guide, index) => collection.doc(`guide-${index}`).set(guide)));
@@ -60,16 +70,16 @@ test("rejects unearned guide and friend achievements with failed-precondition", 
   );
 
   await seedSavedGuides(uid, [
-    {
+    makeValidGuide({
       monumentName: "Eiffel Tower",
       location: { latitude: 48.8584, longitude: 2.2945 },
       shareAudience: "NONE",
-    },
-    {
+    }),
+    makeValidGuide({
       monumentName: "eiffel tower",
       location: { latitude: 48.8566, longitude: 2.3522 },
       shareAudience: "NONE",
-    },
+    }),
   ]);
 
   await expectHttpsError(
@@ -95,24 +105,30 @@ test("rejects unearned guide and friend achievements with failed-precondition", 
   assert.equal(unlockedSnap.empty, true);
 });
 
-test("unlocks earned guide achievements with server timestamp", async () => {
+test("unlocks earned guide achievements with server timestamp through field projections", async () => {
   const uid = `ach-${randomUUID()}`;
+  const dummyPhoto = Buffer.from("fake-jpeg");
   await seedSavedGuides(uid, [
-    {
+    makeValidGuide({
       monumentName: "Lausanne Cathedral",
       location: { latitude: 46.5226, longitude: 6.6356 },
-      shareAudience: "ALL_FRIENDS",
-    },
-    {
+      shareAudience: "SELECTED_FRIENDS",
+      sharedWithUids: ["friend-1"],
+      photo: dummyPhoto,
+      guideText: "Long guide body that should not be required by projections.",
+    }),
+    makeValidGuide({
       monumentName: "Eiffel Tower",
       location: { latitude: 48.8584, longitude: 2.2945 },
       shareAudience: "NONE",
-    },
-    {
+      photo: dummyPhoto,
+    }),
+    makeValidGuide({
       monumentName: "Colosseum",
       location: { latitude: 41.8902, longitude: 12.4922 },
       shareAudience: "NONE",
-    },
+      photo: dummyPhoto,
+    }),
   ]);
 
   for (const achievementId of ["first_discovery", "cities_3", "first_share"]) {
@@ -152,7 +168,7 @@ test("unlocks earned friend achievement once friendship is ACCEPTED", async () =
 
 test("is idempotent on repeat unlock and preserves original unlockedAt timestamp", async () => {
   const uid = `ach-${randomUUID()}`;
-  await seedSavedGuides(uid, [{ monumentName: "Eiffel Tower" }]);
+  await seedSavedGuides(uid, [makeValidGuide({ monumentName: "Eiffel Tower" })]);
 
   const first = await unlockAchievementForUser(uid, "first_discovery", firestore);
   assert.deepEqual(first, { status: "UNLOCKED" });
@@ -175,7 +191,7 @@ test("is idempotent on repeat unlock and preserves original unlockedAt timestamp
 
 test("rejects unlock with failed-precondition when account deletion lock exists", async () => {
   const uid = `ach-${randomUUID()}`;
-  await seedSavedGuides(uid, [{ monumentName: "Eiffel Tower" }]);
+  await seedSavedGuides(uid, [makeValidGuide({ monumentName: "Eiffel Tower" })]);
   await firestore.collection("accountDeletionLocks").doc(uid).set({ createdAt: new Date() });
 
   await expectHttpsError(
@@ -190,4 +206,52 @@ test("rejects unlock with failed-precondition when account deletion lock exists"
     .doc("first_discovery")
     .get();
   assert.equal(doc.exists, false);
+});
+
+test("rejects empty and incomplete savedGuides documents for first_discovery", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [
+    {},
+    { monumentName: "Eiffel Tower", discoveryDate: Timestamp.now() },
+    { monumentName: "Eiffel Tower", confidence: 0.95 },
+    { confidence: 0.95, discoveryDate: Timestamp.now() },
+    { monumentName: "   ", confidence: 0.95, discoveryDate: Timestamp.now() },
+  ]);
+
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "first_discovery", firestore),
+    "failed-precondition",
+  );
+
+  const unlockedSnap = await firestore.collection("users").doc(uid).collection("achievements").get();
+  assert.equal(unlockedSnap.empty, true);
+});
+
+test("rejects invalid share settings for first_share", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [
+    makeValidGuide({
+      monumentName: "Eiffel Tower",
+      shareAudience: "SELECTED_FRIENDS",
+      sharedWithUids: [],
+    }),
+    makeValidGuide({
+      monumentName: "Lausanne Cathedral",
+      shareAudience: "SELECTED_FRIENDS",
+      sharedWithUids: [uid],
+    }),
+    makeValidGuide({
+      monumentName: "Colosseum",
+      shareAudience: "PUBLIC",
+      sharedWithUids: ["friend-1"],
+    }),
+  ]);
+
+  await expectHttpsError(
+    unlockAchievementForUser(uid, "first_share", firestore),
+    "failed-precondition",
+  );
+
+  const unlockedSnap = await firestore.collection("users").doc(uid).collection("achievements").get();
+  assert.equal(unlockedSnap.empty, true);
 });
