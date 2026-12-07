@@ -61,7 +61,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -432,6 +431,11 @@ internal fun syncScrollToBottomAnchor(scrollState: ScrollState, distanceFromBott
   }
 }
 
+private data class PendingLanguageScrollAnchor(
+    val targetLanguageTag: String,
+    val distanceFromBottom: Int,
+)
+
 @Composable
 private fun SettingsContent(
     cameraPermissionGranted: Boolean,
@@ -464,15 +468,17 @@ private fun SettingsContent(
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
   val scrollState = rememberScrollState()
-  val currentLocaleTag = LocalConfiguration.current.locales.toLanguageTags()
-  var pendingBottomDistance by remember { mutableStateOf<Int?>(null) }
-  var preChangeMaxValue by remember { mutableIntStateOf(0) }
+  val currentLanguage =
+      LocalConfiguration.current.locales
+          .toLanguageTags()
+          .substringBefore(',')
+          .substringBefore('-')
+          .lowercase(Locale.ROOT)
+  var pendingAnchor by remember { mutableStateOf<PendingLanguageScrollAnchor?>(null) }
 
-  LaunchedEffect(selectedTab) { pendingBottomDistance = null }
   LaunchedEffect(scrollState.isScrollInProgress) {
-    if (scrollState.isScrollInProgress) pendingBottomDistance = null
+    if (scrollState.isScrollInProgress) pendingAnchor = null
   }
-  LaunchedEffect(currentLocaleTag) { pendingBottomDistance = null }
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -502,10 +508,12 @@ private fun SettingsContent(
                 )
                 .layout { measurable, constraints ->
                   val placeable = measurable.measure(constraints)
-                  val anchor = pendingBottomDistance
-                  if (anchor != null && scrollState.maxValue != preChangeMaxValue) {
-                    syncScrollToBottomAnchor(scrollState, anchor)
-                    pendingBottomDistance = null
+                  val anchor = pendingAnchor
+                  if (anchor != null && currentLanguage == anchor.targetLanguageTag) {
+                    if (!scrollState.isScrollInProgress) {
+                      syncScrollToBottomAnchor(scrollState, anchor.distanceFromBottom)
+                    }
+                    pendingAnchor = null
                   }
                   layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
                 }
@@ -521,7 +529,13 @@ private fun SettingsContent(
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.testTag(C.Tag.profile_title),
       )
-      ProfileTabSelector(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+      ProfileTabSelector(
+          selectedTab = selectedTab,
+          onTabSelected = {
+            pendingAnchor = null
+            selectedTab = it
+          },
+      )
       when (selectedTab) {
         ProfileTab.Overview ->
             ProfileOverviewContent(
@@ -592,10 +606,13 @@ private fun SettingsContent(
                   onThemeSelected = onThemeModeSelected,
               )
               LanguageCard(
-                  onBeforeLocaleChange = {
-                    preChangeMaxValue = scrollState.maxValue
-                    pendingBottomDistance =
-                        (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
+                  onBeforeLocaleChange = { targetLanguageTag ->
+                    pendingAnchor =
+                        PendingLanguageScrollAnchor(
+                            targetLanguageTag = targetLanguageTag,
+                            distanceFromBottom =
+                                (scrollState.maxValue - scrollState.value).coerceAtLeast(0),
+                        )
                   }
               )
             }
@@ -725,7 +742,7 @@ private val languageOptions =
 @SuppressLint("NonObservableLocale")
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun LanguageCard(onBeforeLocaleChange: () -> Unit = {}) {
+private fun LanguageCard(onBeforeLocaleChange: (String) -> Unit) {
   Card(
       modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_language_card),
       shape = RoundedCornerShape(20.dp),
@@ -755,7 +772,7 @@ private fun LanguageCard(onBeforeLocaleChange: () -> Unit = {}) {
                 val explicitlySelected =
                     !currentLocales.isEmpty && currentLocales[0]?.language == option.languageTag
                 if (!explicitlySelected) {
-                  onBeforeLocaleChange()
+                  onBeforeLocaleChange(option.languageTag)
                   AppCompatDelegate.setApplicationLocales(
                       LocaleListCompat.forLanguageTags(option.languageTag)
                   )
