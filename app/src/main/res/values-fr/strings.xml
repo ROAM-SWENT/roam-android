@@ -554,4 +554,12 @@
     <string name="loading_leaderboard">Chargement du classement…</string>
     <string name="loading_profile">Chargement du profil…</string>
     <string name="loading_guide">Ouverture du guide…</string>
+    <string name="monument_detail_tts_play_description">Écouter le guide</string>
+    <string name="monument_detail_tts_pause_description">Mettre en pause le guide audio</string>
+    <string name="monument_detail_tts_resume_description">Reprendre le guide audio</string>
+    <string name="monument_detail_tts_stop_description">Arrêter le guide audio</string>
+    <string name="monument_detail_tts_loading_description">Chargement du guide audio</string>
+    <string name="monument_detail_tts_init_error">La lecture audio n\'est pas disponible sur cet appareil.</string>
+    <string name="monument_detail_tts_language_fallback">La voix pour la langue de ce guide n\'est pas installée ; utilisation de la voix par défaut.</string>
+    <string name="monument_detail_tts_playback_error">La lecture audio a échoué. Veuillez réessayer.</string>
 </resources>

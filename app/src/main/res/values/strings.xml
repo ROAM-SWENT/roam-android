@@ -549,4 +549,12 @@
     <string name="loading_leaderboard">Loading the leaderboard…</string>
     <string name="loading_profile">Loading profile…</string>
     <string name="loading_guide">Opening the guide…</string>
+    <string name="monument_detail_tts_play_description">Listen to guide</string>
+    <string name="monument_detail_tts_pause_description">Pause audio guide</string>
+    <string name="monument_detail_tts_resume_description">Resume audio guide</string>
+    <string name="monument_detail_tts_stop_description">Stop audio guide</string>
+    <string name="monument_detail_tts_loading_description">Loading audio guide</string>
+    <string name="monument_detail_tts_init_error">Audio playback isn\'t available on this device.</string>
+    <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
+    <string name="monument_detail_tts_playback_error">Audio playback failed. Please try again.</string>
 </resources>

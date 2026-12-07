@@ -1,6 +1,7 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
 import androidx.compose.foundation.Image
@@ -51,6 +52,8 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
+import com.github.roamswent.roam.model.tts.TtsEngineState
+import com.github.roamswent.roam.model.tts.TtsError
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
 import com.github.roamswent.roam.ui.collection.WishlistMutationSuccess
@@ -123,6 +126,10 @@ fun MonumentDetailScreen(
     onWishlistSuccessShown: (Long) -> Unit = {},
     showWishlistLoadError: Boolean = false,
     onWishlistRetry: () -> Unit = {},
+    ttsState: TtsEngineState? = null,
+    onTtsPlayPauseClick: () -> Unit = {},
+    onTtsStopClick: () -> Unit = {},
+    onTtsErrorShown: () -> Unit = {},
 ) {
   val cornerRadius = 24.dp
 
@@ -161,38 +168,50 @@ fun MonumentDetailScreen(
                 .semantics { testTag = C.Tag.monument_detail_panel },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Column(
-          modifier =
-              Modifier.widthIn(max = 640.dp)
-                  .weight(1f)
-                  .fillMaxWidth()
-                  .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                  .padding(horizontal = 24.dp, vertical = 24.dp)
-                  .semantics { testTag = C.Tag.monument_detail_text },
-          verticalArrangement = Arrangement.spacedBy(18.dp),
+      Box(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          contentAlignment = Alignment.TopCenter,
       ) {
-        GuideHeader(guide)
-        if (exploreOptIn != null) {
-          ShowInExploreRow(
-              optIn = exploreOptIn,
-              onCheckedChange = onShowInExploreChange,
-              isGalleryImage = isGalleryImage,
-          )
-        } else if (
-            exploreUnavailableReason != null &&
-                !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
-                    sharingState.unavailableBecauseTooFar)
+        Column(
+            modifier =
+                Modifier.widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .semantics { testTag = C.Tag.monument_detail_text },
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-          ExploreUnavailableMessage(
-              reason = exploreUnavailableReason,
-              isGalleryImage = isGalleryImage,
-          )
+          GuideHeader(guide)
+          if (exploreOptIn != null) {
+            ShowInExploreRow(
+                optIn = exploreOptIn,
+                onCheckedChange = onShowInExploreChange,
+                isGalleryImage = isGalleryImage,
+            )
+          } else if (
+              exploreUnavailableReason != null &&
+                  !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
+                      sharingState.unavailableBecauseTooFar)
+          ) {
+            ExploreUnavailableMessage(
+                reason = exploreUnavailableReason,
+                isGalleryImage = isGalleryImage,
+            )
+          }
+          GuideContent(guide)
+          if (showSharingControls) {
+            MonumentDetailSharingStatus(
+                state = sharingState,
+                monumentName = guide.monumentName,
+            )
+          }
         }
-        GuideContent(guide)
-        if (showSharingControls) {
-          MonumentDetailSharingStatus(
-              state = sharingState,
-              monumentName = guide.monumentName,
+        if (ttsState != null) {
+          GuideTtsControls(
+              state = ttsState,
+              onPlayPauseClick = onTtsPlayPauseClick,
+              onStopClick = onTtsStopClick,
+              modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
           )
         }
       }
@@ -288,6 +307,20 @@ fun MonumentDetailScreen(
         snackbarHostState.showSnackbar(sharingErrorMessage)
         onSharingErrorShown()
       }
+    }
+    val ttsInitErrorMessage = stringResource(R.string.monument_detail_tts_init_error)
+    val ttsLanguageFallbackMessage = stringResource(R.string.monument_detail_tts_language_fallback)
+    val ttsPlaybackErrorMessage = stringResource(R.string.monument_detail_tts_playback_error)
+    LaunchedEffect(ttsState?.error) {
+      val error = ttsState?.error ?: return@LaunchedEffect
+      val message =
+          when (error) {
+            TtsError.INIT_FAILED -> ttsInitErrorMessage
+            TtsError.LANGUAGE_UNSUPPORTED -> ttsLanguageFallbackMessage
+            TtsError.SYNTHESIS_ERROR -> ttsPlaybackErrorMessage
+          }
+      snackbarHostState.showSnackbar(message)
+      onTtsErrorShown()
     }
     SnackbarHost(
         hostState = snackbarHostState,
