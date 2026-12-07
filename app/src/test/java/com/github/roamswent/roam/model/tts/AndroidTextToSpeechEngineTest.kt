@@ -676,6 +676,56 @@ class AndroidTextToSpeechEngineTest {
   }
 
   @Test
+  fun utteranceErrorNotInstalledYetReportsLanguageUnsupported() {
+    val engine = newEngine()
+    engine.play(listOf("Bonjour."), "fr")
+    fireOnInit()
+
+    utterance().onError("1_0", TextToSpeech.ERROR_NOT_INSTALLED_YET)
+
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+    verify(exactly = 1) { tts.stop() }
+  }
+
+  @Test
+  fun utteranceNetworkErrorsOnNetworkVoiceReportLanguageUnsupported() {
+    val networkVoice = mockk<Voice> { every { isNetworkConnectionRequired } returns true }
+    every { tts.voice } returns networkVoice
+    val engine = newEngine()
+
+    engine.play(listOf("Bonjour."), "fr")
+    fireOnInit()
+    utterance().onError("1_0", TextToSpeech.ERROR_NETWORK)
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+
+    engine.play(listOf("Bonjour."), "fr") // session 3
+    utterance().onError("3_0", TextToSpeech.ERROR_NETWORK_TIMEOUT)
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+  }
+
+  @Test
+  fun utteranceNetworkErrorOnOfflineOrNullVoiceReportsSynthesisError() {
+    val offlineVoice = mockk<Voice> { every { isNetworkConnectionRequired } returns false }
+    every { tts.voice } returns offlineVoice
+    val engine = newEngine()
+
+    engine.play(listOf("Hello."), "en")
+    fireOnInit()
+    utterance().onError("1_0", TextToSpeech.ERROR_NETWORK)
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+
+    every { tts.voice } returns null
+    engine.play(listOf("Hello."), "en") // session 3
+    utterance().onError("3_0", TextToSpeech.ERROR_NETWORK)
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+  }
+
+  @Test
   fun releaseStopsAndShutsDownAndALaterPlayReinitializes() {
     val engine = newEngine()
     engine.play(listOf("One"), "en")
