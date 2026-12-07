@@ -55,7 +55,6 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
-import com.github.roamswent.roam.model.tts.TtsEngineState
 import com.github.roamswent.roam.model.tts.TtsError
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
@@ -132,13 +131,7 @@ fun MonumentDetailScreen(
     onWishlistSuccessShown: (Long) -> Unit = {},
     showWishlistLoadError: Boolean = false,
     onWishlistRetry: () -> Unit = {},
-    ttsState: TtsEngineState? = null,
-    onTtsPlayPauseClick: () -> Unit = {},
-    onTtsStopClick: () -> Unit = {},
-    onTtsErrorShown: () -> Unit = {},
-    ttsRequiresLanguageChoice: Boolean = false,
-    onTtsSelectLanguage: (String) -> Unit = {},
-    onOpenTtsSettings: () -> Unit = {},
+    ttsBinding: GuideTtsBinding? = null,
 ) {
   val cornerRadius = 24.dp
 
@@ -192,7 +185,7 @@ fun MonumentDetailScreen(
         ) {
           Box(
               modifier =
-                  Modifier.fillMaxWidth().padding(end = if (ttsState != null) 56.dp else 0.dp)
+                  Modifier.fillMaxWidth().padding(end = if (ttsBinding != null) 56.dp else 0.dp)
           ) {
             GuideHeader(guide)
           }
@@ -220,13 +213,13 @@ fun MonumentDetailScreen(
             )
           }
         }
-        if (ttsState != null) {
+        if (ttsBinding != null) {
           GuideTtsControls(
-              state = ttsState,
-              onPlayPauseClick = onTtsPlayPauseClick,
-              onStopClick = onTtsStopClick,
-              requiresLanguageChoice = ttsRequiresLanguageChoice,
-              onSelectLanguage = onTtsSelectLanguage,
+              state = ttsBinding.state,
+              onPlayPauseClick = ttsBinding.onPlayPauseClick,
+              onStopClick = ttsBinding.onStopClick,
+              requiresLanguageChoice = ttsBinding.requiresLanguageChoice,
+              onSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
               modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
           )
         }
@@ -324,7 +317,7 @@ fun MonumentDetailScreen(
         onSharingErrorShown()
       }
     }
-    ttsState?.error?.let { ttsError ->
+    ttsBinding?.state?.error?.let { ttsError ->
       val errorMessageRes =
           when (ttsError) {
             TtsError.LANGUAGE_UNSUPPORTED -> R.string.monument_detail_tts_missing_voice_message
@@ -332,7 +325,7 @@ fun MonumentDetailScreen(
             TtsError.INIT_FAILED -> R.string.monument_detail_tts_init_error
           }
       AlertDialog(
-          onDismissRequest = onTtsErrorShown,
+          onDismissRequest = ttsBinding.onErrorShown,
           shape = RoundedCornerShape(20.dp),
           containerColor = MaterialTheme.guidePanel,
           titleContentColor = MaterialTheme.guideHeading,
@@ -352,8 +345,8 @@ fun MonumentDetailScreen(
           confirmButton = {
             Button(
                 onClick = {
-                  onTtsErrorShown()
-                  onOpenTtsSettings()
+                  ttsBinding.onErrorShown()
+                  ttsBinding.onOpenTtsSettings()
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors =
@@ -367,7 +360,7 @@ fun MonumentDetailScreen(
           },
           dismissButton = {
             TextButton(
-                onClick = onTtsErrorShown,
+                onClick = ttsBinding.onErrorShown,
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors =
                     ButtonDefaults.textButtonColors(

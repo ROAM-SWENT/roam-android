@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.speech.tts.TextToSpeech
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -104,9 +106,9 @@ private val factBulletPattern = Regex("""(?m)^[ \t]*[-*•][ \t]+""")
  */
 data class GuideTtsBinding(
     val state: TtsEngineState,
-    val onPlayPauseClick: () -> Unit,
-    val onStopClick: () -> Unit,
-    val onErrorShown: () -> Unit,
+    val onPlayPauseClick: () -> Unit = {},
+    val onStopClick: () -> Unit = {},
+    val onErrorShown: () -> Unit = {},
     val requiresLanguageChoice: Boolean = false,
     val onSelectLanguageAndPlay: (String) -> Unit = {},
     val onOpenTtsSettings: () -> Unit = {},
@@ -131,12 +133,7 @@ fun rememberGuideTtsBinding(
   val state by viewModel.uiState.collectAsState()
   val uiLocale = LocalLocale.current.platformLocale
   val localizedLabels = buildLocalizedSpeechLabels(guide)
-  val labels =
-      if (shouldUseLocalizedSpeechLabels(guide.language, uiLocale)) {
-        localizedLabels
-      } else {
-        GuideSpeechLabels()
-      }
+  val labels = localizedGuideSpeechLabels(guide)
 
   DisposableEffect(guide) { onDispose { viewModel.onStopClick() } }
   DisposableEffect(Unit) { onDispose { viewModel.release() } }
@@ -457,46 +454,16 @@ private fun LegacyLanguagePickerBubble(
                   Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
               horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            FilledTonalButton(
+            LanguagePillButton(
+                labelRes = R.string.settings_language_english,
+                tag = C.Tag.monument_detail_tts_language_option_en,
                 onClick = { onSelectLanguage("en") },
-                modifier =
-                    Modifier.weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(C.Tag.monument_detail_tts_language_option_en),
-                shape = CircleShape,
-                colors =
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.guideCalloutContainer,
-                        contentColor = MaterialTheme.guideHeading,
-                    ),
-            ) {
-              Text(
-                  text = stringResource(R.string.settings_language_english),
-                  style = MaterialTheme.typography.labelLarge,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-              )
-            }
-            FilledTonalButton(
+            )
+            LanguagePillButton(
+                labelRes = R.string.settings_language_french,
+                tag = C.Tag.monument_detail_tts_language_option_fr,
                 onClick = { onSelectLanguage("fr") },
-                modifier =
-                    Modifier.weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(C.Tag.monument_detail_tts_language_option_fr),
-                shape = CircleShape,
-                colors =
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.guideCalloutContainer,
-                        contentColor = MaterialTheme.guideHeading,
-                    ),
-            ) {
-              Text(
-                  text = stringResource(R.string.settings_language_french),
-                  style = MaterialTheme.typography.labelLarge,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-              )
-            }
+            )
           }
         }
       }
@@ -504,10 +471,34 @@ private fun LegacyLanguagePickerBubble(
   }
 }
 
-@Preview(showBackground = true, name = "GuideTtsControls Light")
 @Composable
-private fun PreviewGuideTtsControlsLight() {
-  SampleAppTheme(darkTheme = false, dynamicColor = false) {
+private fun RowScope.LanguagePillButton(
+    @StringRes labelRes: Int,
+    tag: String,
+    onClick: () -> Unit,
+) {
+  FilledTonalButton(
+      onClick = onClick,
+      modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(tag),
+      shape = CircleShape,
+      colors =
+          ButtonDefaults.filledTonalButtonColors(
+              containerColor = MaterialTheme.guideCalloutContainer,
+              contentColor = MaterialTheme.guideHeading,
+          ),
+  ) {
+    Text(
+        text = stringResource(labelRes),
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+internal fun GuideTtsControlsPreview(darkTheme: Boolean) {
+  SampleAppTheme(darkTheme = darkTheme, dynamicColor = false) {
     Column(
         modifier = Modifier.background(MaterialTheme.guidePanel).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -532,30 +523,14 @@ private fun PreviewGuideTtsControlsLight() {
   }
 }
 
+@Preview(showBackground = true, name = "GuideTtsControls Light")
+@Composable
+internal fun PreviewGuideTtsControlsLight() {
+  GuideTtsControlsPreview(darkTheme = false)
+}
+
 @Preview(showBackground = true, name = "GuideTtsControls Dark")
 @Composable
-private fun PreviewGuideTtsControlsDark() {
-  SampleAppTheme(darkTheme = true, dynamicColor = false) {
-    Column(
-        modifier = Modifier.background(MaterialTheme.guidePanel).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.End,
-    ) {
-      GuideTtsControls(
-          state = TtsEngineState(TtsPlaybackState.IDLE),
-          onPlayPauseClick = {},
-          onStopClick = {},
-      )
-      GuideTtsControls(
-          state = TtsEngineState(TtsPlaybackState.PLAYING),
-          onPlayPauseClick = {},
-          onStopClick = {},
-      )
-      GuideTtsControls(
-          state = TtsEngineState(TtsPlaybackState.PAUSED),
-          onPlayPauseClick = {},
-          onStopClick = {},
-      )
-    }
-  }
+internal fun PreviewGuideTtsControlsDark() {
+  GuideTtsControlsPreview(darkTheme = true)
 }

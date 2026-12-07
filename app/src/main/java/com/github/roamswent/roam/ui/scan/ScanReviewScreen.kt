@@ -145,13 +145,7 @@ fun ScanReviewScreen(
         showSharingError = showSharingError,
         onSharingErrorShown = onSharingErrorShown,
         showSharingControls = savedGuideId != null,
-        ttsState = ttsBinding.state,
-        onTtsPlayPauseClick = ttsBinding.onPlayPauseClick,
-        onTtsStopClick = ttsBinding.onStopClick,
-        onTtsErrorShown = ttsBinding.onErrorShown,
-        ttsRequiresLanguageChoice = ttsBinding.requiresLanguageChoice,
-        onTtsSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
-        onOpenTtsSettings = ttsBinding.onOpenTtsSettings,
+        ttsBinding = ttsBinding,
     )
     if (isShareDialogOpen && savedGuideId != null) {
       GuideSharingDialog(

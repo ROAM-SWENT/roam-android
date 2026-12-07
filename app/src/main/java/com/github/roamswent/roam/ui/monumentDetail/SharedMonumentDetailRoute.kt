@@ -102,13 +102,7 @@ fun SharedMonumentDetailRoute(
           onWishlistSuccessShown = wishlistViewModel::clearMutationSuccess,
           showWishlistLoadError = wishlistState.error != null,
           onWishlistRetry = wishlistViewModel::retryLoadingWishlist,
-          ttsState = ttsBinding.state,
-          onTtsPlayPauseClick = ttsBinding.onPlayPauseClick,
-          onTtsStopClick = ttsBinding.onStopClick,
-          onTtsErrorShown = ttsBinding.onErrorShown,
-          ttsRequiresLanguageChoice = ttsBinding.requiresLanguageChoice,
-          onTtsSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
-          onOpenTtsSettings = ttsBinding.onOpenTtsSettings,
+          ttsBinding = ttsBinding,
       )
     }
     SharedGuideState.Loading ->

@@ -130,13 +130,7 @@ fun SavedMonumentDetailRoute(
           },
           showSharingError = state.sharingError != null,
           onSharingErrorShown = viewModel::clearSharingError,
-          ttsState = ttsBinding.state,
-          onTtsPlayPauseClick = ttsBinding.onPlayPauseClick,
-          onTtsStopClick = ttsBinding.onStopClick,
-          onTtsErrorShown = ttsBinding.onErrorShown,
-          ttsRequiresLanguageChoice = ttsBinding.requiresLanguageChoice,
-          onTtsSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
-          onOpenTtsSettings = ttsBinding.onOpenTtsSettings,
+          ttsBinding = ttsBinding,
       )
       if (isShareDialogOpen) {
         GuideSharingDialog(
