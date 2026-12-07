@@ -44,6 +44,7 @@ import com.github.roamswent.roam.data.ScanLocationSource
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.AchievementProgress
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.ai.GeminiClient
 import com.github.roamswent.roam.model.ai.GuideRepositoryImpl
 import com.github.roamswent.roam.model.ai.ImagePayload
@@ -53,10 +54,10 @@ import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.ai.NetworkUnavailableException
 import com.github.roamswent.roam.model.ai.ScreenVerdict
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
-import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
@@ -209,6 +210,8 @@ class UserJourneyEndToEndTest {
             authRepository = FakeAuthRepository(),
             profileRepository = FakeProfileRepository(),
             userInterestsRepository = interestsRepository,
+            notificationInstallationRepository = NoOpNotificationInstallationRepository(),
+            pendingAchievementEvaluationStore = NoOpPendingAchievementEvaluationStore(),
         )
 
     composeTestRule.runOnUiThread {
@@ -656,6 +659,7 @@ class UserJourneyEndToEndTest {
             userInterestsRepository = interestsRepository,
             publicProfileRepository = profiles,
             notificationInstallationRepository = notifications,
+            pendingAchievementEvaluationStore = NoOpPendingAchievementEvaluationStore(),
         )
     val profileOverviewViewModel =
         ProfileOverviewViewModel(
@@ -1700,6 +1704,15 @@ private class NoOpNotificationInstallationRepository : NotificationInstallationR
   override suspend fun saveInstallationId(installationId: String) = Unit
 
   override suspend fun removeCurrentInstallation() = Unit
+}
+
+/** Achievement retry store that never has a pending evaluation, so no preferences are written. */
+private class NoOpPendingAchievementEvaluationStore : PendingAchievementEvaluationStore {
+  override fun isPending(): Boolean = false
+
+  override fun markPending() = Unit
+
+  override fun clearPending() = Unit
 }
 
 /** Empty in-memory collection for the journey that only smoke-tests collection navigation. */
