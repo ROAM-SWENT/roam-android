@@ -17,6 +17,10 @@ lifecycleRuntimeKtx = "2.11.0"
 navigationCompose = "2.10.2"
 kaspresso = "1.6.1"
 robolectric = "4.16.1"
+# android-all jars Robolectric loads at test time. They must match the
+# Robolectric version above: update them together.
+robolectricAndroidAllSdk34 = "14-robolectric-10818077-i7"
+robolectricAndroidAllSdk32 = "12.1-robolectric-8229987-i7"
 kotlinxSerialization = "1.11.0"
 firebaseBom = "34.19.0"
 sonar = "7.5.0.8588"
@@ -72,6 +76,8 @@ kaspresso = { group = "com.kaspersky.android-components", name = "kaspresso", ve
 kaspresso-compose = { group = "com.kaspersky.android-components", name = "kaspresso-compose-support", version.ref = "kaspresso" }
 
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android-all-sdk34 = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAllSdk34" }
+robolectric-android-all-sdk32 = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAllSdk32" }
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }

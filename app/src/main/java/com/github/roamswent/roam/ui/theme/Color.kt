@@ -45,6 +45,11 @@ val MonumentShareUnavailableText = Color(0xFF6B625F)
 val SignOutContainer = Color(0xFFFFF1F0)
 val SignOutContent = Color(0xFFDB4038)
 val ShowcaseCountContainerLight = Color(0xFFCADFCC)
+val ActivityLevelNoneLight = Color(0xFFE3E9E6)
+val ActivityLevelOneLight = Color(0xFFBFDFCC)
+val ActivityLevelTwoLight = Color(0xFF86C5A6)
+val ActivityLevelThreeLight = LoadingProgressAccent
+val ActivityLevelFourOrMoreLight = HomeAccentGreen
 /** Light-only colors of the offline Explore base map; use the theme-aware ones below. */
 val OfflineMapWaterLight = Color(0xFFCFE3E6)
 val OfflineMapLandLight = Color(0xFFF7F8F6)
@@ -239,6 +244,35 @@ val MaterialTheme.achievementLockedBadgeContainer: Color
 /** Icon tint drawn inside a locked (in-progress) achievement circular badge. */
 val MaterialTheme.achievementLockedBadgeIcon: Color
   @Composable get() = secondaryText
+
+/**
+ * Fill of a Profile activity graph cell for [intensity], from 0 (no scan) to 4 (four or more
+ * scans); values outside that range are clamped. In dark mode the cells blend from the card color
+ * towards the accent green, so a busier day is always brighter.
+ */
+@Composable
+fun MaterialTheme.activityLevelColor(intensity: Int): Color {
+  val level = intensity.coerceIn(0, ACTIVITY_LEVEL_COUNT - 1)
+  if (!isDark) {
+    return when (level) {
+      0 -> ActivityLevelNoneLight
+      1 -> ActivityLevelOneLight
+      2 -> ActivityLevelTwoLight
+      3 -> ActivityLevelThreeLight
+      else -> ActivityLevelFourOrMoreLight
+    }
+  }
+  val card = colorScheme.surfaceVariant
+  return when (level) {
+    0 -> lerp(card, colorScheme.onSurface, 0.12f)
+    1 -> lerp(card, LoadingProgressAccent, 0.3f)
+    2 -> lerp(card, LoadingProgressAccent, 0.55f)
+    3 -> lerp(card, LoadingProgressAccent, 0.8f)
+    else -> LoadingProgressAccent
+  }
+}
+
+private const val ACTIVITY_LEVEL_COUNT = 5
 
 /** Subtle divider color between achievement header and rows. */
 val MaterialTheme.achievementDivider: Color

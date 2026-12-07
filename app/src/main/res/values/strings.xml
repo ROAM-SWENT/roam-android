@@ -510,6 +510,25 @@
     <string name="profile_showcase_subtitle">Your best discoveries</string>
     <string name="profile_showcase_edit">Edit showcase</string>
     <string name="profile_showcase_empty">No discoveries to show yet.</string>
+    <string name="profile_activity_title">Activity</string>
+    <plurals name="profile_activity_summary">
+        <item quantity="one">%1$d scan in the last year</item>
+        <item quantity="other">%1$d scans in the last year</item>
+    </plurals>
+    <string name="profile_activity_empty">No scans in the last year yet. Scan a monument to start your activity graph.</string>
+    <string name="profile_activity_legend_less">Less</string>
+    <string name="profile_activity_legend_more">More</string>
+    <string name="profile_activity_day_no_scans">%1$s, no scans</string>
+    <plurals name="profile_activity_day_scans">
+        <item quantity="one">%2$s, %1$d scan</item>
+        <item quantity="other">%2$s, %1$d scans</item>
+    </plurals>
+    <string name="profile_activity_open_day">Show monuments</string>
+    <plurals name="profile_activity_sheet_count">
+        <item quantity="one">%1$d monument scanned</item>
+        <item quantity="other">%1$d monuments scanned</item>
+    </plurals>
+    <string name="profile_activity_open_monument">Open guide</string>
     <string name="profile_achievements_expanded_title_format">Achievements · %1$d / %2$d</string>
     <string name="profile_achievements_close">Close achievements</string>
     <string name="profile_achievements_obtained_header">Obtained (%1$d)</string>

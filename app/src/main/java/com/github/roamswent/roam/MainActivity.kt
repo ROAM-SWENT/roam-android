@@ -110,6 +110,7 @@ import com.github.roamswent.roam.ui.home.RecentScansViewModel
 import com.github.roamswent.roam.ui.home.rememberInternetConnectivity
 import com.github.roamswent.roam.ui.monumentDetail.SavedMonumentDetailRoute
 import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
+import com.github.roamswent.roam.ui.navigation.NavigationTransitions
 import com.github.roamswent.roam.ui.navigation.OfflineAction
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.navigation.rememberOfflineActionGate
@@ -132,6 +133,7 @@ import com.github.roamswent.roam.ui.profile.FriendProfileScreen
 import com.github.roamswent.roam.ui.profile.FriendProfileStats
 import com.github.roamswent.roam.ui.profile.FriendProfileViewModel
 import com.github.roamswent.roam.ui.profile.FriendShowcaseItem
+import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.profile.ProfileRegistrationStatus
 import com.github.roamswent.roam.ui.profile.RegisterProfileScreen
 import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
@@ -228,6 +230,7 @@ internal data class RoamAppTestOverrides(
     val onSignInClick: ((() -> Unit) -> Unit)? = null,
     val onSignedIn: ((LocationPermissionController) -> Unit)? = null,
     val settingsViewModel: SettingsViewModel? = null,
+    val profileOverviewViewModel: ProfileOverviewViewModel? = null,
     val isOnline: Boolean? = null,
     val savedGuideRepository: SavedGuideRepository? = null,
     val publicProfileRepository: PublicProfileRepository? = null,
@@ -563,7 +566,16 @@ internal fun RoamApp(
       modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container },
       color = MaterialTheme.colorScheme.background,
   ) {
-    NavHost(navController = navController, startDestination = Routes.SignIn) {
+    NavHost(
+        navController = navController,
+        startDestination = Routes.SignIn,
+        enterTransition = NavigationTransitions.enter,
+        exitTransition = NavigationTransitions.exit,
+        popEnterTransition = NavigationTransitions.enter,
+        popExitTransition = NavigationTransitions.exit,
+        predictivePopEnterTransition = NavigationTransitions.predictivePopEnter,
+        predictivePopExitTransition = NavigationTransitions.predictivePopExit,
+    ) {
       composable(Routes.SignIn) {
         SignInScreen(
             authViewModel = authViewModel,
@@ -721,6 +733,7 @@ internal fun RoamApp(
                       bottom = dockClearance,
                   ),
               settingsViewModel = testOverrides?.settingsViewModel,
+              profileOverviewViewModel = testOverrides?.profileOverviewViewModel,
               publicProfileRepository = publicProfileRepository,
               cameraPermissionController = permissionController,
               locationPermissionController = locationPermissionController,
@@ -731,6 +744,9 @@ internal fun RoamApp(
               isOnline = isOnline,
               onManagePermissionsClick = { permissionController.openAppSettings() },
               onEditShowcaseClick = { navController.navigate(Routes.EditShowcase) },
+              onMonumentClick = { guideId ->
+                navController.navigate(Routes.monumentDetail(guideId))
+              },
               onSignedOut = {
                 NotificationCleanup.cancelAccountNotifications(context)
                 authViewModel.clearSignedInUser()
