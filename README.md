@@ -147,7 +147,9 @@ AI access is performed through Firebase rather than by embedding a Gemini API ke
 
 ### Nearby Landmarks
 
-Explore offers All, Mine, Friends, and Nearby filters. The chosen category and friend are saved per account on the device. Friends groups and counts shared monuments by Wikidata ID. When both guides lack an ID, they can share a group if their normalized names match and the scan is within 50 m of the group's anchor.
+Explore offers All, Mine, Friends, and Nearby filters. The chosen category and friend are saved per account on the device. Explore groups visible personal and shared scans by Wikidata ID. For guides without an ID, the normalized names must match and the scan must be within 50 m of the group's anchor. A mixed stack is anchored at the user's scan and opens their saved guide from **View guide**. Friends counts only the groups shared by the selected friends.
+
+Nearby recommendations appear as pins at Google Maps zoom level 12 and above. Zooming changes map visibility while the Nearby sheet uses the existing search results. Nearby pins sit below scans until selected. Every selected monument uses the default map pin above the other markers.
 
 With location permission, Explore recommends landmarks from [Wikidata](https://www.wikidata.org/). The Nearby sheet shows the search radius and distances and marks recommendations in the user's collection when a saved guide has the same Wikidata ID.
 

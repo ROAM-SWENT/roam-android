@@ -43,7 +43,6 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Scale
 import com.github.roamswent.roam.R
-import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.ui.components.profilePictureInitial
 import com.github.roamswent.roam.ui.theme.OnBrand
 import com.github.roamswent.roam.ui.theme.WishlistAvatarBrand
@@ -71,6 +70,7 @@ internal fun ExploreMonumentMarker(
   val density = LocalDensity.current
   val placeholderPainter = rememberVectorPainter(Icons.Filled.AccountBalance)
   val pinColor = MaterialTheme.monumentMarkerBody.toArgb()
+  val pointerColor = MaterialTheme.accentContainer.toArgb()
   val borderColor = MaterialTheme.monumentMarkerBorder.toArgb()
   val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
   val thumbnailSize = (48 * density.density).toInt()
@@ -116,19 +116,23 @@ internal fun ExploreMonumentMarker(
       remember(
           photoBitmap,
           pinColor,
+          pointerColor,
           borderColor,
           placeholderColor,
           density.density,
       ) {
         try {
-          createMonumentMarkerBitmapDescriptor(
-              thumbnail = photoBitmap,
-              placeholderPainter = placeholderPainter,
-              density = density,
-              pinColor = pinColor,
-              borderColor = borderColor,
-              placeholderColor = placeholderColor,
-          )
+          val bitmap =
+              createMonumentMarkerBitmap(
+                  thumbnail = photoBitmap,
+                  placeholderPainter = placeholderPainter,
+                  density = density,
+                  pinColor = pinColor,
+                  borderColor = borderColor,
+                  placeholderColor = placeholderColor,
+                  pointerColor = pointerColor,
+              )
+          BitmapDescriptorFactory.fromBitmap(bitmap)
         } catch (exception: RuntimeException) {
           Log.e(TAG, "Failed to create monument marker for ${monument.guideId}", exception)
           null
@@ -138,12 +142,14 @@ internal fun ExploreMonumentMarker(
       state = state,
       title = monument.name,
       icon = if (isSelected) null else markerIcon,
-      anchor = Offset(0.5f, 1f),
+      anchor = EXPLORE_PIN_ANCHOR,
+      zIndex = exploreMarkerZIndex(isSelected),
       onClick = { _ -> onClick() },
   )
 }
 
-internal class FriendMarkerArtwork(
+/** Holds one avatar's bitmap, fallback initial, and lazily rendered map icon. */
+internal class MarkerAvatarArtwork(
     val avatar: Bitmap?,
     val initial: String,
     createIcon: () -> BitmapDescriptor?,
@@ -152,14 +158,16 @@ internal class FriendMarkerArtwork(
 }
 
 @Composable
-internal fun rememberFriendMarkerArtwork(profile: PublicProfile?): FriendMarkerArtwork {
+internal fun rememberMarkerAvatarArtwork(
+    username: String?,
+    avatarBytes: ByteArray?,
+): MarkerAvatarArtwork {
   val context = LocalContext.current
   val density = LocalDensity.current
   val pinColor = MaterialTheme.accentContainer.toArgb()
   val borderColor = MaterialTheme.monumentMarkerBorder.toArgb()
   val initialColor = MaterialTheme.onAccentContainer.toArgb()
   val initialSize = with(density) { MaterialTheme.typography.titleMedium.fontSize.toPx() }
-  val avatarBytes = profile?.avatarBytes
   val thumbnailSize = (AVATAR_DIAMETER_DP * density.density).toInt().coerceAtLeast(1)
   var avatar by remember(avatarBytes, thumbnailSize) { mutableStateOf<Bitmap?>(null) }
   LaunchedEffect(context, avatarBytes, thumbnailSize) {
@@ -183,7 +191,7 @@ internal fun rememberFriendMarkerArtwork(profile: PublicProfile?): FriendMarkerA
           }
         }
   }
-  val initial = remember(profile?.username) { profilePictureInitial(profile?.username.orEmpty()) }
+  val initial = remember(username) { profilePictureInitial(username.orEmpty()) }
   val loadedAvatar = avatar
   return remember(
       loadedAvatar,
@@ -194,8 +202,8 @@ internal fun rememberFriendMarkerArtwork(profile: PublicProfile?): FriendMarkerA
       borderColor,
       initialColor,
   ) {
-    FriendMarkerArtwork(loadedAvatar, initial) {
-      friendBitmapDescriptor {
+    MarkerAvatarArtwork(loadedAvatar, initial) {
+      avatarBitmapDescriptor {
         createMonumentMarkerBitmap(
             thumbnail = loadedAvatar,
             placeholderPainter = null,
@@ -212,22 +220,22 @@ internal fun rememberFriendMarkerArtwork(profile: PublicProfile?): FriendMarkerA
 }
 
 @Composable
-internal fun rememberFriendGroupIcon(
-    avatars: List<FriendMarkerArtwork>,
+internal fun rememberMonumentGroupIcon(
+    avatars: List<MarkerAvatarArtwork>,
     extra: Int,
 ): BitmapDescriptor? {
-  val bitmap = rememberFriendAvatarStack(avatars, extra)
-  return remember(bitmap) { bitmap?.let { friendBitmapDescriptor { it } } }
+  val bitmap = rememberMarkerAvatarStack(avatars, extra)
+  return remember(bitmap) { bitmap?.let { avatarBitmapDescriptor { it } } }
 }
 
 @Composable
-internal fun rememberFriendAvatarStack(
-    avatars: List<FriendMarkerArtwork>,
+internal fun rememberMarkerAvatarStack(
+    avatars: List<MarkerAvatarArtwork>,
     extra: Int,
     size: Dp? = null,
     useWishlistColors: Boolean = false,
 ): Bitmap? {
-  val badge = if (extra > 0) stringResource(R.string.explore_friend_pin_overflow, extra) else ""
+  val badge = if (extra > 0) stringResource(R.string.explore_pin_overflow, extra) else ""
   val density = LocalDensity.current
   val badgeColor = (if (useWishlistColors) OnBrand else MaterialTheme.onAccentContainer).toArgb()
   val pinColor =
@@ -247,7 +255,7 @@ internal fun rememberFriendAvatarStack(
       initialSize,
       size,
   ) {
-    tryFriendArtwork {
+    tryAvatarArtwork {
       val scale =
           if (size == null) density.density else density.density * size.value / AVATAR_DIAMETER_DP
       val diameter = AVATAR_DIAMETER_DP * scale
@@ -332,38 +340,18 @@ internal fun rememberFriendAvatarStack(
   }
 }
 
-private inline fun friendBitmapDescriptor(render: () -> Bitmap): BitmapDescriptor? =
-    tryFriendArtwork {
+private inline fun avatarBitmapDescriptor(render: () -> Bitmap): BitmapDescriptor? =
+    tryAvatarArtwork {
       BitmapDescriptorFactory.fromBitmap(render())
     }
 
-private inline fun <T> tryFriendArtwork(render: () -> T): T? =
+private inline fun <T> tryAvatarArtwork(render: () -> T): T? =
     try {
       render()
     } catch (exception: RuntimeException) {
       Log.e(TAG, "Failed to create Explore avatar marker", exception)
       null
     }
-
-internal fun createMonumentMarkerBitmapDescriptor(
-    thumbnail: Bitmap?,
-    placeholderPainter: Painter,
-    density: Density,
-    pinColor: Int,
-    borderColor: Int,
-    placeholderColor: Int,
-): BitmapDescriptor {
-  val bitmap =
-      createMonumentMarkerBitmap(
-          thumbnail,
-          placeholderPainter,
-          density,
-          pinColor,
-          borderColor,
-          placeholderColor,
-      )
-  return BitmapDescriptorFactory.fromBitmap(bitmap)
-}
 
 internal fun createMonumentMarkerBitmap(
     thumbnail: Bitmap?,
@@ -374,6 +362,7 @@ internal fun createMonumentMarkerBitmap(
     placeholderColor: Int,
     initial: String = "",
     initialSize: Float = 0f,
+    pointerColor: Int = pinColor,
 ): Bitmap {
   val scale = density.density
   val width = (64 * scale).toInt()
@@ -383,7 +372,7 @@ internal fun createMonumentMarkerBitmap(
   val centerX = width / 2f
   val circleRadius = AVATAR_DIAMETER_DP * scale / 2
   val circleCenterY = circleRadius + AVATAR_TOP_DP * scale
-  val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pinColor }
+  val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pointerColor }
   canvas.drawPath(monumentPinPath(centerX, height.toFloat(), scale), pinPaint)
 
   val borderWidth = MARKER_BORDER_DP * scale
@@ -405,6 +394,7 @@ internal fun createMonumentMarkerBitmap(
       )
     }
   } else {
+    pinPaint.color = pinColor
     canvas.drawCircle(centerX, circleCenterY, thumbnailRadius, pinPaint)
     if (placeholderPainter != null) {
       drawPainter(
@@ -444,25 +434,14 @@ private fun Canvas.drawSquareThumbnail(thumbnail: Bitmap, destination: RectF, pa
   drawBitmap(thumbnail, Rect(left, top, left + size, top + size), destination, paint)
 }
 
+/** Draws the pointer behind the artwork with its tip at the bottom-center map anchor. */
 private fun monumentPinPath(centerX: Float, height: Float, scale: Float): Path =
     Path().apply {
-      moveTo(centerX, height)
-      cubicTo(
-          centerX - 20 * scale,
-          height - 18 * scale,
-          centerX - 23 * scale,
-          26 * scale,
-          centerX,
-          AVATAR_TOP_DP * scale,
-      )
-      cubicTo(
-          centerX + 23 * scale,
-          26 * scale,
-          centerX + 20 * scale,
-          height - 18 * scale,
-          centerX,
-          height,
-      )
+      val base = (AVATAR_TOP_DP + AVATAR_DIAMETER_DP - POINTER_OVERLAP_DP) * scale
+      val halfWidth = POINTER_WIDTH_DP * scale / 2
+      moveTo(centerX - halfWidth, base)
+      lineTo(centerX, height)
+      lineTo(centerX + halfWidth, base)
       close()
     }
 
@@ -495,7 +474,10 @@ internal fun drawPainter(
 private const val TAG = "ExploreMonumentMarker"
 private const val AVATAR_DIAMETER_DP = 48
 private const val AVATAR_TOP_DP = 4
-private const val MARKER_HEIGHT_DP = 70
+private const val POINTER_WIDTH_DP = 18
+private const val POINTER_HEIGHT_DP = 11
+private const val POINTER_OVERLAP_DP = 5
+private const val MARKER_HEIGHT_DP = AVATAR_TOP_DP + AVATAR_DIAMETER_DP + POINTER_HEIGHT_DP
 private const val MARKER_BORDER_DP = 3
 private const val STACK_STEP_DP = 26
 private const val BADGE_OVERLAP_DP = 8

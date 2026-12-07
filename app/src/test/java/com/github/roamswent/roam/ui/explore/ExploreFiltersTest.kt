@@ -34,7 +34,9 @@ class ExploreFiltersTest {
         filterExploreMap(ExploreFilterSelection(category), guides, friends, nearby)
 
     val all = using(ExploreFilter.ALL)
-    assertEquals(listOf("own", "legacy"), all.personal.map { it.guideId })
+    assertTrue(all.personal.isEmpty())
+    assertEquals(listOf("legacy", "own"), all.monumentGroups.map { it.first.monument.guideId })
+    assertTrue(all.monumentGroups.all { it.hasPersonal && it.sharedPins.size == 2 })
     assertEquals(friends, all.friends)
     assertEquals(
         listOf(ExploreNearbyEntry(tower, true), ExploreNearbyEntry(museum, false)),
@@ -43,8 +45,8 @@ class ExploreFiltersTest {
     assertTrue(all.summaryOwners.isEmpty())
 
     val mine = using(ExploreFilter.MINE)
-    assertEquals(all.personal, mine.personal)
-    assertTrue(mine.friendGroups.isEmpty())
+    assertEquals(listOf("own", "legacy"), mine.personal.map { it.guideId })
+    assertTrue(mine.monumentGroups.isEmpty())
     assertTrue(mine.nearby.isEmpty())
 
     val shared = using(ExploreFilter.FRIENDS)
@@ -52,11 +54,12 @@ class ExploreFiltersTest {
     assertTrue(shared.nearby.isEmpty())
     assertEquals(listOf("alice", "bob"), shared.summaryOwners)
     assertEquals(2, shared.summaryMonumentCount)
-    assertEquals(2, shared.friendGroups.size)
+    assertEquals(2, shared.monumentGroups.size)
+    assertTrue(shared.monumentGroups.none { it.hasPersonal })
 
     val recommendations = using(ExploreFilter.NEARBY)
     assertTrue(recommendations.personal.isEmpty())
-    assertTrue(recommendations.friendGroups.isEmpty())
+    assertTrue(recommendations.monumentGroups.isEmpty())
     assertEquals(all.nearby, recommendations.nearby)
   }
 
@@ -77,7 +80,7 @@ class ExploreFiltersTest {
 
     val empty = filterExploreMap(selected, emptyList(), emptyList(), NearbyLandmarksState.Idle)
     assertNull(empty.selection.friendUid)
-    assertTrue(empty.friendGroups.isEmpty())
+    assertTrue(empty.monumentGroups.isEmpty())
     assertTrue(empty.summaryOwners.isEmpty())
     assertEquals(0, empty.summaryMonumentCount)
   }

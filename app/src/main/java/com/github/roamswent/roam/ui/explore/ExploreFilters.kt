@@ -64,7 +64,7 @@ internal data class ExploreFilteredMap(
     val selection: ExploreFilterSelection,
     val personal: List<ExploreMonument>,
     val friends: List<ExploreFriendMonuments>,
-    val friendGroups: List<ExploreFriendPinGroup>,
+    val monumentGroups: List<ExploreMonumentPinGroup>,
     val friendOptions: List<ExploreFriendMonuments>,
     val summaryOwners: List<String>,
     val summaryMonumentCount: Int,
@@ -92,7 +92,17 @@ internal fun filterExploreMap(
             friends.filter { effectiveFriend == null || it.ownerUid == effectiveFriend }
         else -> emptyList()
       }
-  val groups = visibleFriends.groupFriendPins()
+  val personal =
+      if (category == ExploreFilter.ALL || category == ExploreFilter.MINE)
+          guides.toExploreMonuments()
+      else emptyList()
+  val groups =
+      if (visibleFriends.none { it.monuments.isNotEmpty() }) emptyList()
+      else visibleFriends.groupMonumentPins(personal).filter { it.sharedPins.isNotEmpty() }
+  val stackedPersonalIds =
+      groups
+          .flatMap { it.pins.filterIsInstance<ExplorePersonalPin>() }
+          .mapTo(hashSetOf()) { it.monument.guideId }
   val showSummary = category == ExploreFilter.FRIENDS
   val recommendations =
       if (category == ExploreFilter.ALL || category == ExploreFilter.NEARBY) {
@@ -101,14 +111,13 @@ internal fun filterExploreMap(
       } else emptyList()
   return ExploreFilteredMap(
       selection = selection.copy(friendUid = effectiveFriend),
-      personal =
-          if (category == ExploreFilter.ALL || category == ExploreFilter.MINE)
-              guides.toExploreMonuments()
-          else emptyList(),
+      personal = personal.filterNot { it.guideId in stackedPersonalIds },
       friends = visibleFriends,
-      friendGroups = groups,
+      monumentGroups = groups,
       friendOptions = friends,
-      summaryOwners = if (showSummary) groups.flatMap { it.ownerUids }.distinct() else emptyList(),
+      summaryOwners =
+          if (showSummary) groups.flatMap { it.ownerUids }.filterNotNull().distinct()
+          else emptyList(),
       summaryMonumentCount = if (showSummary) groups.size else 0,
       nearby = recommendations,
       friendsStatus = friendsStatus,

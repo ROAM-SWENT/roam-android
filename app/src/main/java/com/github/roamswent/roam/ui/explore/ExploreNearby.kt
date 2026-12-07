@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +33,7 @@ import com.github.roamswent.roam.model.nearby.NearbyLandmark
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.nearbyMarkerAccent
+import com.github.roamswent.roam.ui.theme.nearbyMarkerContainer
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import kotlin.math.roundToInt
@@ -45,7 +43,7 @@ import kotlin.math.roundToInt
 internal fun rememberNearbyMarkerIcon(): BitmapDescriptor {
   val density = LocalDensity.current
   val pin = rememberVectorPainter(Icons.Outlined.LocationOn)
-  val fill = MaterialTheme.colorScheme.surface.toArgb()
+  val fill = MaterialTheme.nearbyMarkerContainer.toArgb()
   val accent = MaterialTheme.nearbyMarkerAccent.toArgb()
   val shadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f).toArgb()
   return remember(density, pin, fill, accent, shadow) {
@@ -105,9 +103,11 @@ internal fun ExploreNearbyPreview(
           )
         }
       }
-      IconButton(onClick = onDismiss, modifier = Modifier.testTag(C.Tag.explore_nearby_close)) {
-        Icon(Icons.Default.Close, stringResource(R.string.explore_close_monument_description))
-      }
+      ExplorePreviewDismissButton(
+          isExpanded = false,
+          onClick = onDismiss,
+          modifier = Modifier.testTag(C.Tag.explore_nearby_close),
+      )
     }
   }
 }

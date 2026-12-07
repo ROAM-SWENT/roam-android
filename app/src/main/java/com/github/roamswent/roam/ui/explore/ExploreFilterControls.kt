@@ -41,7 +41,7 @@ import com.github.roamswent.roam.ui.theme.onAccentContainer
 @Composable
 internal fun ExploreFilterControls(
     map: ExploreFilteredMap,
-    artwork: Map<String, FriendMarkerArtwork>,
+    artwork: Map<String?, MarkerAvatarArtwork>,
     onCategory: (ExploreFilter) -> Unit,
     onFriend: (String?) -> Unit,
 ) {
@@ -155,7 +155,7 @@ private fun ExploreMapChip(
 internal fun ExploreFriendSummary(
     monumentCount: Int,
     owners: List<String>,
-    artwork: Map<String, FriendMarkerArtwork>,
+    artwork: Map<String?, MarkerAvatarArtwork>,
     modifier: Modifier = Modifier,
 ) {
   ExplorePreviewSurface(modifier.testTag("explore_friend_summary"), isExpanded = false) {
