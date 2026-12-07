@@ -1323,7 +1323,7 @@ class CollectionScreenTest {
 
     composeTestRule.onNodeWithTag(C.Tag.collection_empty_state).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.collection_search_no_matches).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(C.Tag.collection_search_bar).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.collection_search_bar).assertIsDisplayed()
 
     state =
         SavedGuidesUiState(
@@ -1406,6 +1406,50 @@ class CollectionScreenTest {
           .onAllNodesWithTag(tag, useUnmergedTree = true)
           .fetchSemanticsNodes()
           .isNotEmpty()
+
+  @Test
+  fun favoritesInfoBannerShowsOnlyOnFavoritesFilter() {
+    var state by mutableStateOf(SavedGuidesUiState(guides = listOf(olderGuide)))
+    composeTestRule.setContent { SampleAppTheme { CollectionScreen(state = state) } }
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_favorites_info).assertDoesNotExist()
+
+    state = state.copy(showFavoritesOnly = true)
+    composeTestRule.onNodeWithTag(C.Tag.collection_favorites_info).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("Monuments you hearted. Tap the heart on any guide to add or remove it.")
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun favoritesInfoBannerShowsWhenFavoritesAreEmpty() {
+    setScreen(SavedGuidesUiState(guides = emptyList(), showFavoritesOnly = true))
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_favorites_info).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.collection_favorites_empty).assertIsDisplayed()
+  }
+
+  @Test
+  fun searchHintNamesTheSelectedFilter() {
+    var state by mutableStateOf(SavedGuidesUiState(guides = listOf(olderGuide)))
+    composeTestRule.setContent { SampleAppTheme { CollectionScreen(state = state) } }
+
+    composeTestRule.onNodeWithText("Search your collection").assertIsDisplayed()
+
+    state = state.copy(showFavoritesOnly = true)
+    composeTestRule.onNodeWithText("Search your favourites").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_filter_wishlist).performClick()
+    composeTestRule.onNodeWithText("Search your wishlist").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.collection_favorites_info).assertDoesNotExist()
+  }
+
+  @Test
+  fun searchBarStaysVisibleOnEmptyOwnCollection() {
+    setScreen(SavedGuidesUiState(guides = emptyList()))
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_search_bar).assertIsDisplayed()
+  }
 
   private fun pngBytes(): ByteArray {
     val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)

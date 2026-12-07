@@ -7,7 +7,6 @@
 package com.github.roamswent.roam.ui.settings
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.Credential
@@ -19,9 +18,11 @@ import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.authentication.AccountDeletionException
 import com.github.roamswent.roam.model.authentication.AccountDeletionFailureReason
 import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.authentication.PasswordChangeException
 import com.github.roamswent.roam.model.authentication.PasswordChangeFailureReason
 import com.github.roamswent.roam.model.authentication.PasswordSetupException
@@ -35,7 +36,6 @@ import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +73,7 @@ class SettingsViewModelTest {
   private lateinit var credentialManager: CredentialManager
   private lateinit var userInterestsRepository: FakeUserInterestsRepository
   private lateinit var notificationInstallationRepository: NotificationInstallationRepository
+  private lateinit var pendingAchievementEvaluationStore: FakePendingAchievementEvaluationStore
 
   @Before
   fun setUp() {
@@ -82,6 +83,7 @@ class SettingsViewModelTest {
     publicProfileRepository = mock()
     userInterestsRepository = FakeUserInterestsRepository()
     notificationInstallationRepository = mock()
+    pendingAchievementEvaluationStore = FakePendingAchievementEvaluationStore()
     credentialManager = mock()
     runBlocking {
       whenever(notificationInstallationRepository.removeCurrentInstallation()).thenReturn(Unit)
@@ -141,13 +143,13 @@ class SettingsViewModelTest {
         whenever(repository.hasPasswordProvider()).thenReturn(true)
         whenever(repository.deleteAccount("current-password")).thenReturn(Result.success(Unit))
         userInterestsRepository.saveInterests(listOf("architecture"))
-        val (context, editor) = deletionContext()
+        pendingAchievementEvaluationStore.markPending()
         doAnswer { throw mock<ClearCredentialException>() }
             .whenever(credentialManager)
             .clearCredentialState(any<ClearCredentialStateRequest>())
         val viewModel = newViewModel()
 
-        viewModel.deleteAccount(context, credentialManager, "current-password")
+        viewModel.deleteAccount(mock(), credentialManager, "current-password")
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.signedOut)
@@ -157,9 +159,39 @@ class SettingsViewModelTest {
             UserInterestsState(false, emptyList()),
             userInterestsRepository.getUserInterests(),
         )
+        assertFalse(pendingAchievementEvaluationStore.isPending())
+        assertEquals(1, pendingAchievementEvaluationStore.clearCalls)
         verify(repository).deleteAccount("current-password")
-        verify(editor).putBoolean("pending_evaluation", false)
         verify(credentialManager).clearCredentialState(any<ClearCredentialStateRequest>())
+      }
+
+  @Test
+  fun deleteAccount_failureDoesNotClearLocalInterestsOrPendingAchievements() =
+      runTest(dispatcher) {
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        whenever(repository.deleteAccount("wrong-password"))
+            .thenReturn(
+                Result.failure(
+                    AccountDeletionException(
+                        AccountDeletionFailureReason.INCORRECT_CREDENTIAL,
+                        IllegalStateException("wrong password"),
+                    )
+                )
+            )
+        userInterestsRepository.saveInterests(listOf("architecture"))
+        pendingAchievementEvaluationStore.markPending()
+        val viewModel = newViewModel()
+
+        viewModel.deleteAccount(mock(), credentialManager, "wrong-password")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.signedOut)
+        assertTrue(pendingAchievementEvaluationStore.isPending())
+        assertEquals(0, pendingAchievementEvaluationStore.clearCalls)
+        assertEquals(
+            UserInterestsState(true, listOf("architecture")),
+            userInterestsRepository.getUserInterests(),
+        )
       }
 
   @Test
@@ -210,7 +242,8 @@ class SettingsViewModelTest {
             .thenReturn(GetCredentialResponse(credential))
         whenever(repository.deleteAccount(credential)).thenReturn(Result.success(Unit))
         userInterestsRepository.saveInterests(listOf("history"))
-        val (deletionContext, editor) = deletionContext()
+        pendingAchievementEvaluationStore.markPending()
+        val deletionContext = mock<Context>()
         whenever(deletionContext.getString(R.string.default_web_client_id)).thenReturn("client-id")
         val viewModel = newViewModel()
 
@@ -222,8 +255,9 @@ class SettingsViewModelTest {
             UserInterestsState(false, emptyList()),
             userInterestsRepository.getUserInterests(),
         )
+        assertFalse(pendingAchievementEvaluationStore.isPending())
+        assertEquals(1, pendingAchievementEvaluationStore.clearCalls)
         verify(repository).deleteAccount(credential)
-        verify(editor).putBoolean("pending_evaluation", false)
       }
 
   @Test
@@ -271,14 +305,7 @@ class SettingsViewModelTest {
                 return result.await()
               }
             }
-        val viewModel =
-            SettingsViewModel(
-                blockingRepository,
-                profileRepository,
-                userInterestsRepository,
-                publicProfileRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(authRepository = blockingRepository)
         val context = mock<Context>()
 
         viewModel.deleteAccount(context, credentialManager, "password")
@@ -403,7 +430,7 @@ class SettingsViewModelTest {
             object : AuthRepository {
               override suspend fun signInWithGoogle(
                   credential: androidx.credentials.Credential
-              ): Result<FirebaseUser> = Result.failure(UnsupportedOperationException())
+              ): Result<AuthenticatedUser> = Result.failure(UnsupportedOperationException())
 
               override suspend fun changePassword(
                   currentPassword: String,
@@ -413,20 +440,13 @@ class SettingsViewModelTest {
                 return result.await()
               }
 
-              override fun currentUser(): FirebaseUser? = null
+              override fun currentUser(): AuthenticatedUser? = null
 
-              override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+              override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
 
               override fun signOut(): Result<Unit> = Result.success(Unit)
             }
-        val viewModel =
-            SettingsViewModel(
-                blockingAuthRepository,
-                profileRepository,
-                userInterestsRepository,
-                publicProfileRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(authRepository = blockingAuthRepository)
 
         viewModel.changePassword("current-pass", "new-pass", "new-pass")
         runCurrent()
@@ -576,14 +596,7 @@ class SettingsViewModelTest {
                 )
             )
             .thenReturn(GetCredentialResponse(credential))
-        val viewModel =
-            SettingsViewModel(
-                blockingRepository,
-                profileRepository,
-                userInterestsRepository,
-                publicProfileRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(authRepository = blockingRepository)
 
         viewModel.setPassword(context, credentialManager, "new-pass", "new-pass")
         runCurrent()
@@ -860,14 +873,7 @@ class SettingsViewModelTest {
 
   @Test
   fun renameUsername_withoutPublicProfileRepositorySetsUpdateError() {
-    val viewModel =
-        SettingsViewModel(
-            repository,
-            profileRepository,
-            userInterestsRepository,
-            null,
-            notificationInstallationRepository,
-        )
+    val viewModel = newViewModel(publicProfileRepository = null)
 
     viewModel.renameUsername("new_name")
 
@@ -883,14 +889,7 @@ class SettingsViewModelTest {
       runTest(dispatcher) {
         val result = CompletableDeferred<PublicProfile>()
         val blockingRepository = BlockingRenamePublicProfileRepository(result)
-        val viewModel =
-            SettingsViewModel(
-                repository,
-                profileRepository,
-                userInterestsRepository,
-                blockingRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
 
         viewModel.renameUsername("first_name")
         runCurrent()
@@ -991,14 +990,7 @@ class SettingsViewModelTest {
               override suspend fun uploadAvatar(imageBytes: ByteArray): PublicProfile =
                   result.await()
             }
-        val viewModel =
-            SettingsViewModel(
-                repository,
-                profileRepository,
-                userInterestsRepository,
-                blockingRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
 
         viewModel.uploadAvatar(byteArrayOf(1))
         runCurrent()
@@ -1073,14 +1065,7 @@ class SettingsViewModelTest {
               }
             }
 
-        val viewModel =
-            SettingsViewModel(
-                repository,
-                profileRepository,
-                userInterestsRepository,
-                blockingRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
 
         viewModel.loadProfile()
         runCurrent()
@@ -1118,14 +1103,7 @@ class SettingsViewModelTest {
                 return result.await()
               }
             }
-        val viewModel =
-            SettingsViewModel(
-                repository,
-                blockingProfileRepository,
-                userInterestsRepository,
-                publicProfileRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(profileRepository = blockingProfileRepository)
 
         viewModel.loadProfile()
         runCurrent()
@@ -1151,14 +1129,7 @@ class SettingsViewModelTest {
 
   @Test
   fun uploadAvatar_withoutRepositorySetsError() {
-    val viewModel =
-        SettingsViewModel(
-            repository,
-            profileRepository,
-            userInterestsRepository,
-            null,
-            notificationInstallationRepository,
-        )
+    val viewModel = newViewModel(publicProfileRepository = null)
 
     viewModel.uploadAvatar(byteArrayOf(1, 2, 3))
 
@@ -1171,14 +1142,7 @@ class SettingsViewModelTest {
 
   @Test
   fun removeAvatar_withoutRepositorySetsError() {
-    val viewModel =
-        SettingsViewModel(
-            repository,
-            profileRepository,
-            userInterestsRepository,
-            null,
-            notificationInstallationRepository,
-        )
+    val viewModel = newViewModel(publicProfileRepository = null)
 
     viewModel.removeAvatar()
 
@@ -1203,14 +1167,7 @@ class SettingsViewModelTest {
               }
             }
 
-        val viewModel =
-            SettingsViewModel(
-                repository,
-                profileRepository,
-                userInterestsRepository,
-                blockingRepository,
-                notificationInstallationRepository,
-            )
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
 
         viewModel.removeAvatar()
         runCurrent()
@@ -1261,10 +1218,8 @@ class SettingsViewModelTest {
   @Test
   fun setAvatarErrorWithoutExceptionSetsFallbackError() {
     val viewModel =
-        SettingsViewModel(
-            authRepository = repository,
-            profileRepository = profileRepository,
-            userInterestsRepository = userInterestsRepository,
+        newViewModel(
+            publicProfileRepository = null,
             notificationInstallationRepository = mock(),
         )
 
@@ -1346,30 +1301,39 @@ class SettingsViewModelTest {
         }
       }
 
-  private fun newViewModel() =
+  private fun newViewModel(
+      authRepository: AuthRepository = repository,
+      profileRepository: ProfileRepository = this.profileRepository,
+      publicProfileRepository: PublicProfileRepository? = this.publicProfileRepository,
+      notificationInstallationRepository: NotificationInstallationRepository =
+          this.notificationInstallationRepository,
+      pendingAchievementEvaluationStore: PendingAchievementEvaluationStore =
+          this.pendingAchievementEvaluationStore,
+  ) =
       SettingsViewModel(
-          repository,
-          profileRepository,
-          userInterestsRepository,
-          publicProfileRepository,
-          notificationInstallationRepository,
+          authRepository = authRepository,
+          profileRepository = profileRepository,
+          userInterestsRepository = userInterestsRepository,
+          publicProfileRepository = publicProfileRepository,
+          notificationInstallationRepository = notificationInstallationRepository,
+          pendingAchievementEvaluationStore = pendingAchievementEvaluationStore,
       )
 
-  private fun deletionContext(): Pair<Context, SharedPreferences.Editor> {
-    val context = mock<Context>()
-    val preferences = mock<SharedPreferences>()
-    val editor = mock<SharedPreferences.Editor>()
-    whenever(context.applicationContext).thenReturn(context)
-    whenever(
-            context.getSharedPreferences(
-                "roam_pending_achievement_evaluation",
-                Context.MODE_PRIVATE,
-            )
-        )
-        .thenReturn(preferences)
-    whenever(preferences.edit()).thenReturn(editor)
-    whenever(editor.putBoolean("pending_evaluation", false)).thenReturn(editor)
-    return context to editor
+  private class FakePendingAchievementEvaluationStore : PendingAchievementEvaluationStore {
+    private var pending = false
+    var clearCalls = 0
+      private set
+
+    override fun isPending(): Boolean = pending
+
+    override fun markPending() {
+      pending = true
+    }
+
+    override fun clearPending() {
+      pending = false
+      clearCalls++
+    }
   }
 
   private class BlockingRenamePublicProfileRepository(

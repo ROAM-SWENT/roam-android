@@ -36,7 +36,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,9 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,8 +68,11 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.PillTab
+import com.github.roamswent.roam.ui.components.PillTabSelector
 import com.github.roamswent.roam.ui.components.ProfileBubble
 import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.theme.HomeAccentGreen
 import com.github.roamswent.roam.ui.theme.LoadingTextPrimary
 import com.github.roamswent.roam.ui.theme.OnBrand
@@ -202,8 +201,9 @@ internal fun FriendsContent(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-              CircularProgressIndicator(
-                  modifier = Modifier.semantics { testTag = C.Tag.friends_initial_loading }
+              RoamLoadingIndicator(
+                  message = stringResource(R.string.loading_friends),
+                  testTag = C.Tag.friends_initial_loading,
               )
             }
           } else {
@@ -239,28 +239,28 @@ internal enum class FriendsTab {
 
 @Composable
 private fun FriendsTabSelector(selectedTab: FriendsTab, onTabSelected: (FriendsTab) -> Unit) {
-  val tabs =
-      listOf(
-          Triple(FriendsTab.Friends, R.string.friends_tab_friends, C.Tag.friends_tab_friends),
-          Triple(FriendsTab.Shared, R.string.friends_tab_shared, C.Tag.friends_tab_shared),
-          Triple(
-              FriendsTab.Leaderboard,
-              R.string.friends_tab_leaderboard,
-              C.Tag.friends_tab_leaderboard,
+  PillTabSelector(
+      tabs =
+          listOf(
+              PillTab(
+                  FriendsTab.Friends,
+                  stringResource(R.string.friends_tab_friends),
+                  C.Tag.friends_tab_friends,
+              ),
+              PillTab(
+                  FriendsTab.Shared,
+                  stringResource(R.string.friends_tab_shared),
+                  C.Tag.friends_tab_shared,
+              ),
+              PillTab(
+                  FriendsTab.Leaderboard,
+                  stringResource(R.string.friends_tab_leaderboard),
+                  C.Tag.friends_tab_leaderboard,
+              ),
           ),
-      )
-  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-    tabs.forEachIndexed { index, (tab, labelRes, tag) ->
-      SegmentedButton(
-          selected = selectedTab == tab,
-          onClick = { onTabSelected(tab) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-          modifier = Modifier.semantics { testTag = tag },
-      ) {
-        Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    }
-  }
+      selected = selectedTab,
+      onSelected = onTabSelected,
+  )
 }
 
 /**
@@ -279,8 +279,9 @@ private fun LeaderboardList(
 ) {
   if (isInitialLoading) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-      CircularProgressIndicator(
-          modifier = Modifier.semantics { testTag = C.Tag.friends_initial_loading }
+      RoamLoadingIndicator(
+          message = stringResource(R.string.loading_leaderboard),
+          testTag = C.Tag.friends_initial_loading,
       )
     }
     return

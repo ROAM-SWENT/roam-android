@@ -184,6 +184,7 @@ fun FriendsScreen(
           onRejectRequest = onRejectRequest,
           onCancelRequest = onCancelRequest,
           onSendRequest = onSendRequest,
+          onClose = { isAddFriendsOpen = false },
           modifier =
               Modifier.align(Alignment.Center).fillMaxWidth(0.9f).fillMaxHeight(0.78f).pointerInput(
                   Unit

@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
@@ -46,8 +47,11 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -94,6 +98,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -178,6 +183,14 @@ class SettingsScreenTest {
     composeTestRule.onAllNodesWithTag(C.Tag.settings_theme_auto).assertCountEquals(1)
     composeTestRule.onNodeWithTag(C.Tag.settings_manage_permissions_button).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_button).assertIsDisplayed()
+    val signOutTop =
+        composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_button).getUnclippedBoundsInRoot().top
+    val deleteTop =
+        composeTestRule
+            .onNodeWithTag(C.Tag.settings_delete_account_button)
+            .getUnclippedBoundsInRoot()
+            .top
+    assertEquals(signOutTop, deleteTop)
     composeTestRule.onNodeWithText("victor@epfl.ch").assertIsDisplayed()
     composeTestRule.onNodeWithText("Google").assertIsDisplayed()
     composeTestRule
@@ -185,9 +198,9 @@ class SettingsScreenTest {
         .performScrollTo()
         .assertIsDisplayed()
     composeTestRule.onNodeWithText("Architecture").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Camera permission").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Location permission").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Notification permission").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Camera").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Location").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
     composeTestRule
         .onNodeWithText(context.getString(R.string.settings_camera_permission))
         .assertIsDisplayed()
@@ -196,10 +209,71 @@ class SettingsScreenTest {
         .assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(C.Tag.settings_camera_permission_tag, useUnmergedTree = true)
-        .assert(hasAnyChild(hasText(context.getString(R.string.settings_permission_granted))))
+        .assert(
+            hasAnyChild(
+                hasContentDescription(context.getString(R.string.settings_permission_granted))
+            )
+        )
     composeTestRule
         .onNodeWithTag(C.Tag.settings_location_permission_tag, useUnmergedTree = true)
-        .assert(hasAnyChild(hasText(context.getString(R.string.settings_permission_denied))))
+        .assert(
+            hasAnyChild(
+                hasContentDescription(context.getString(R.string.settings_permission_denied))
+            )
+        )
+  }
+
+  @Test
+  @Config(qualifiers = "fr-w320dp")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun accountActions_stackInsteadOfCuttingOffLongFrenchLabels() {
+    renderSettingsScreen()
+
+    // "Se déconnecter" cannot fit half of a 320dp row, so the buttons stack at full width.
+    val signOut =
+        composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_button).getUnclippedBoundsInRoot()
+    val delete =
+        composeTestRule
+            .onNodeWithTag(C.Tag.settings_delete_account_button)
+            .getUnclippedBoundsInRoot()
+    assertTrue(delete.top >= signOut.bottom)
+    assertEquals(signOut.right - signOut.left, delete.right - delete.left)
+
+    listOf(
+            C.Tag.settings_sign_out_button to R.string.settings_sign_out,
+            C.Tag.settings_delete_account_button to R.string.settings_delete_account,
+        )
+        .forEach { (tag, label) ->
+          val results = mutableListOf<TextLayoutResult>()
+          composeTestRule
+              .onNode(
+                  hasText(context.getString(label)) and hasAnyAncestor(hasTestTag(tag)),
+                  useUnmergedTree = true,
+              )
+              .performScrollTo()
+              .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+          val layout = results.single()
+          assertTrue(layout.lineCount <= 2)
+          (0 until layout.lineCount).forEach { line ->
+            assertFalse("$tag label is cut off", layout.isLineEllipsized(line))
+          }
+        }
+  }
+
+  @Test
+  fun permissionRow_isOneAccessibilityNodeWithNameAndStatus() {
+    renderSettingsScreen(
+        mock<SettingsViewModel>().also {
+          whenever(it.uiState)
+              .thenReturn(MutableStateFlow(SettingsUIState(cameraPermissionGranted = true)))
+        }
+    )
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_camera_permission_tag)
+        .performScrollTo()
+        .assert(hasText(context.getString(R.string.settings_camera_permission)))
+        .assert(hasContentDescription(context.getString(R.string.settings_permission_granted)))
   }
 
   @Test
@@ -1766,16 +1840,16 @@ class SettingsScreenTest {
     val locationStatus = if (locationGranted) "Granted" else "Denied"
     composeTestRule
         .onNodeWithTag(C.Tag.settings_camera_permission_tag, useUnmergedTree = true)
-        .assert(hasAnyChild(hasText(cameraStatus)))
+        .assert(hasAnyChild(hasContentDescription(cameraStatus)))
     composeTestRule
         .onNodeWithTag(C.Tag.settings_location_permission_tag, useUnmergedTree = true)
-        .assert(hasAnyChild(hasText(locationStatus)))
+        .assert(hasAnyChild(hasContentDescription(locationStatus)))
   }
 
   private fun assertNotificationPermissionStatus(status: String) {
     composeTestRule
         .onNodeWithTag(C.Tag.settings_notification_permission, useUnmergedTree = true)
-        .assert(hasAnyChild(hasText(status)))
+        .assert(hasAnyChild(hasContentDescription(status)))
   }
 
   private class TestLifecycleOwner : LifecycleOwner {
