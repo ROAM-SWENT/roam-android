@@ -1538,9 +1538,10 @@ class SettingsScreenTest {
   }
 
   @Test
-  fun languageSwitch_keepsLanguageCardAnchoredWhenContentGrowsAndHandlesTabSwitch() {
+  fun languageSwitch_keepsLanguageCardAnchoredWhenContentGrows() {
     val uiState = MutableStateFlow(SettingsUIState(interests = listOf("Architecture")))
-    renderConstrainedSettingsScreen(uiState)
+    var configuration by mutableStateOf(englishConfiguration())
+    renderConstrainedSettingsScreen(uiState, configuration = { configuration })
 
     composeTestRule
         .onNodeWithTag(C.Tag.settings_language_card)
@@ -1553,7 +1554,8 @@ class SettingsScreenTest {
     val topBefore =
         composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
 
-    // Grow settings content height to trigger the pre-placement layout scroll sync.
+    // Switch LocalConfiguration to French and grow content height to trigger the layout sync.
+    configuration = Configuration(configuration).apply { setLocale(Locale.FRENCH) }
     uiState.value = uiState.value.copy(interests = UserInterestCategories.ids)
     composeTestRule.waitForIdle()
 
@@ -1564,24 +1566,56 @@ class SettingsScreenTest {
         abs(topAfter.value - topBefore.value) <= 1f,
     )
 
-    // Clicking the already-selected language is a safe no-op; tab switch clears state cleanly.
+    // Clicking the already-selected language is a safe no-op.
     composeTestRule.onNodeWithTag(C.Tag.settings_language_option_fr).performClick()
     composeTestRule.waitForIdle()
     assertEquals("fr", AppCompatDelegate.getApplicationLocales().toLanguageTags())
-    composeTestRule.onNodeWithTag(C.Tag.profile_tab_overview).performClick()
+  }
+
+  @Test
+  fun languageSwitch_tabSwitchClearsPendingAnchor() {
+    val uiState = MutableStateFlow(SettingsUIState(interests = listOf("Architecture")))
+    var configuration by mutableStateOf(englishConfiguration())
+    renderConstrainedSettingsScreen(uiState, configuration = { configuration })
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_language_card)
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.settings_language_option_fr).performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag(C.Tag.profile_tab_settings).performClick()
+
+    // Switch away to Overview and back to Settings via semantics click without scrolling, so
+    // onTabSelected (not scrollState.isScrollInProgress) is what clears the armed pending anchor.
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_tab_overview)
+        .performSemanticsAction(SemanticsActions.OnClick)
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag(C.Tag.profile_settings_container).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.settings_language_card).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_tab_settings)
+        .performSemanticsAction(SemanticsActions.OnClick)
+    composeTestRule.waitForIdle()
+
+    val topBefore =
+        composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
+
+    configuration = Configuration(configuration).apply { setLocale(Locale.FRENCH) }
+    uiState.value = uiState.value.copy(interests = UserInterestCategories.ids)
+    composeTestRule.waitForIdle()
+
+    val topAfter =
+        composeTestRule.onNodeWithTag(C.Tag.settings_language_card).getUnclippedBoundsInRoot().top
+    assertTrue(
+        "Expected LanguageCard to move down after tab switch cleared anchor (before=$topBefore, after=$topAfter)",
+        topAfter > topBefore,
+    )
   }
 
   @Test
   fun languageSwitch_clearsPendingAnchorWhenLocaleChangesWithoutHeightChange() {
     val uiState = MutableStateFlow(SettingsUIState(interests = listOf("Architecture")))
-    var configuration by
-        mutableStateOf(
-            Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) }
-        )
+    var configuration by mutableStateOf(englishConfiguration())
     renderConstrainedSettingsScreen(uiState, configuration = { configuration })
 
     composeTestRule
@@ -1606,6 +1640,9 @@ class SettingsScreenTest {
         topAfter > topBefore,
     )
   }
+
+  private fun englishConfiguration(): Configuration =
+      Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) }
 
   private fun renderConstrainedSettingsScreen(
       uiState: MutableStateFlow<SettingsUIState>,
