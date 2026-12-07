@@ -1,11 +1,11 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.authentication
 
 import androidx.credentials.Credential
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
@@ -17,20 +17,29 @@ import org.mockito.kotlin.mock
 
 class AuthRepositoryDefaultTest {
 
-  private class UnsupportedAuthRepository : AuthRepository {
-    override suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser> =
-        Result.success(mock())
+  private val testUser =
+      AuthenticatedUser(
+          uid = "user-1",
+          displayName = "Test User",
+          email = "user@example.com",
+          isEmailVerified = true,
+          hasEmailPasswordProvider = true,
+      )
 
-    override fun currentUser(): FirebaseUser? = null
+  private class UnsupportedAuthRepository(private val user: AuthenticatedUser) : AuthRepository {
+    override suspend fun signInWithGoogle(credential: Credential): Result<AuthenticatedUser> =
+        Result.success(user)
 
-    override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+    override fun currentUser(): AuthenticatedUser? = null
+
+    override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
 
     override fun signOut(): Result<Unit> = Result.success(Unit)
   }
 
   @Test
   fun emailAuth_defaultsReportUnsupportedOperations() = runTest {
-    val repository = UnsupportedAuthRepository()
+    val repository = UnsupportedAuthRepository(testUser)
 
     assertTrue(repository.signUpWithEmail("user@example.com", "password").isFailure)
     assertTrue(repository.signInWithEmail("user@example.com", "password").isFailure)
@@ -45,7 +54,7 @@ class AuthRepositoryDefaultTest {
 
   @Test
   fun accountDeletion_defaultsReportUnsupportedOperations() = runTest {
-    val repository: AuthRepository = UnsupportedAuthRepository()
+    val repository: AuthRepository = UnsupportedAuthRepository(testUser)
 
     assertEquals(
         "Account deletion is not supported",
@@ -63,29 +72,29 @@ class AuthRepositoryDefaultTest {
     var signedIn = false
     val repository =
         object : AuthRepository {
-          override suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser> =
-              Result.success(mock())
+          override suspend fun signInWithGoogle(credential: Credential): Result<AuthenticatedUser> =
+              Result.success(testUser)
 
-          override fun currentUser(): FirebaseUser? = null
+          override fun currentUser(): AuthenticatedUser? = null
 
-          override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+          override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
 
           override fun signOut(): Result<Unit> = Result.success(Unit)
 
           override suspend fun signUpWithEmail(
               email: String,
               password: String,
-          ): Result<FirebaseUser> {
+          ): Result<AuthenticatedUser> {
             signedUp = true
-            return Result.success(mock())
+            return Result.success(testUser)
           }
 
           override suspend fun signInWithEmail(
               email: String,
               password: String,
-          ): Result<FirebaseUser> {
+          ): Result<AuthenticatedUser> {
             signedIn = true
-            return Result.success(mock())
+            return Result.success(testUser)
           }
         }
 
@@ -97,7 +106,7 @@ class AuthRepositoryDefaultTest {
 
   @Test
   fun emailAuth_aliasesReportUnsupportedByDefault() = runTest {
-    val repository: AuthRepository = UnsupportedAuthRepository()
+    val repository: AuthRepository = UnsupportedAuthRepository(testUser)
 
     val signUp = repository.signUpWithEmailAndPassword("user@example.com", "password")
     val signIn = repository.signInWithEmailAndPassword("user@example.com", "password")
@@ -117,7 +126,7 @@ class AuthRepositoryDefaultTest {
 
   @Test
   fun emailAuth_defaultFailuresContainExpectedMessages() = runTest {
-    val repository: AuthRepository = UnsupportedAuthRepository()
+    val repository: AuthRepository = UnsupportedAuthRepository(testUser)
 
     assertEquals(
         "Email/password sign-up is not supported",
@@ -153,11 +162,11 @@ class AuthRepositoryDefaultTest {
         object : AuthRepository {
           override suspend fun signInWithGoogle(
               credential: Credential,
-          ): Result<FirebaseUser> = Result.success(mock())
+          ): Result<AuthenticatedUser> = Result.success(testUser)
 
-          override fun currentUser(): FirebaseUser? = null
+          override fun currentUser(): AuthenticatedUser? = null
 
-          override fun currentUserFlow(): Flow<FirebaseUser?> = emptyFlow()
+          override fun currentUserFlow(): Flow<AuthenticatedUser?> = emptyFlow()
 
           override fun signOut(): Result<Unit> = Result.success(Unit)
 

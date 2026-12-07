@@ -56,6 +56,7 @@ import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
@@ -1447,13 +1448,12 @@ private class FakeFirebaseSignIn {
 private class FakeAuthRepository : AuthRepository {
   override suspend fun signInWithGoogle(
       credential: androidx.credentials.Credential
-  ): Result<com.google.firebase.auth.FirebaseUser> =
+  ): Result<AuthenticatedUser> =
       Result.failure(AssertionError("The fake sign-in override should handle this interaction"))
 
-  override fun currentUser(): com.google.firebase.auth.FirebaseUser? = null
+  override fun currentUser(): AuthenticatedUser? = null
 
-  override fun currentUserFlow():
-      kotlinx.coroutines.flow.Flow<com.google.firebase.auth.FirebaseUser?> =
+  override fun currentUserFlow(): kotlinx.coroutines.flow.Flow<AuthenticatedUser?> =
       kotlinx.coroutines.flow.flowOf(null)
 
   override fun signOut(): Result<Unit> = Result.success(Unit)

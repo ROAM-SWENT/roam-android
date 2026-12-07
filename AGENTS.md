@@ -63,9 +63,104 @@ on an **MVVM** architecture and based on the SwEnt bootcamp B3 solution.
   production UI code outside `ui/theme/`. It has no allowlist.
 - Check every UI change in both themes before submitting.
 
+## Design rules
+
+These rules are strict. A UI change that breaks one is not done, even if
+`./gradlew check` is green.
+
+### Figma first, code second
+
+- The source of truth for every screen and component is the **Roam M3**
+  Figma file:
+  <https://www.figma.com/design/hfE493MAlBTSFL3CnFf2ya/Roam-M3>.
+  Match its layout, spacing, colors, shapes and text styles.
+- **If a page, section, dialog or element has no Figma design, you must
+  draft one in Roam M3 first**, built from the existing Roam M3
+  components and styles, in both light and dark mode.
+- **Do not write any UI code for it until the author of the task has
+  approved the draft.** Link the approved frame in the PR description.
+  No approval, no implementation.
+- If the code and Figma disagree, Figma wins. If Figma looks wrong, raise
+  it with the author; do not silently diverge.
+
+### Color palette
+
+- Use only the Roam palette: `MaterialTheme.colorScheme.<role>` or the
+  theme-aware colors in `ui/theme/Color.kt` (see *Color rules* above).
+  No new color appears in the app unless it is in Figma and in
+  `Color.kt`.
+- Green (`accentIcon`, `HomeAccentGreen` via its theme-aware wrappers) is
+  the brand accent; teal (`linkText`) is for links and "granted" status; red (`destructiveContainer`, error roles) is only
+  for destructive actions and errors.
+
+### Text size
+
+- Text sizes come only from `MaterialTheme.typography` (`ui/theme/Type.kt`,
+  see *Text and typography rules* above). Use the slot Figma names; never
+  approximate with a nearby slot or a `fontSize`.
+- Same role, same style everywhere: screen titles, section headers, card
+  titles, body text and captions use the same slot on every screen.
+
+### Buttons: shape and size
+
+- Every tappable element has a touch target of **at least 48 x 48 dp**:
+  `heightIn(min = 48.dp)` on buttons, never a fixed `height(...)`, so
+  text can scale.
+- Text buttons (`Button`, `FilledTonalButton`, `OutlinedButton`,
+  `TextButton`) keep the Material 3 default fully rounded shape unless
+  Figma specifies another shape. Do not invent per-screen corner radii.
+- Icon buttons are circles (`CircleShape`). Over a photo they use
+  `photoButtonContainer` with `accentIcon` (home, favourite, wishlist,
+  delete), so they all look the same.
+- One primary (filled) action per screen or dialog; secondary actions are
+  tonal, outlined or text buttons. Destructive actions use the
+  destructive colors and always ask for confirmation.
+- Cards use one corner radius (16 dp) unless Figma says otherwise.
+
+### Dark mode
+
+- Every screen, dialog, sheet, empty state and preview works in **light
+  and dark mode**. Add a `@Preview` for both themes for any new screen
+  or component, and check both before submitting.
+
+### French support
+
+- Roam ships in **English and French**. Every new string in
+  `values/strings.xml` gets its French translation in
+  `values-fr/strings.xml` in the same PR. No English fallback in French.
+- Layouts must fit the longer French text: no clipped or overlapping
+  labels. Check every new UI in French as well as English.
+
+### No blank pages or sections
+
+- No screen, tab or section is ever blank. Each one has a designed
+  **loading** state, **empty** state and **error** state (with a retry
+  where it makes sense), as well as its content state.
+- Never ship a placeholder, a "coming soon" text or an empty container.
+  If a section has nothing to show, show its empty state or hide the
+  section.
+
+### Uniform screens
+
+- Screens of the same kind look and behave the same. Reuse the existing
+  pattern instead of making a new one.
+- Reference pattern: the **Favourites and Wishlist** tabs of the
+  collection (`ui/collection/CollectionScreen.kt`) must look the same.
+  Their empty states follow `FavoritesEmpty`: a 56 dp outlined icon, a
+  bold `titleSmall` title, a centered `bodySmall` subtitle, the same
+  spacing and the same colors; only the icon and the text change. Their
+  lists use the same cards. Every new empty state, list and card follows
+  the matching existing pattern the same way.
+- Shared building blocks live in `ui/components/`. Use them; if two
+  screens need the same new block, extract it there rather than copying
+  it.
+
 ## Definition of done
 
 - The feature works and matches its acceptance criteria.
+- UI changes follow the *Design rules*: they match an approved Roam M3
+  Figma frame (linked in the PR), work in light and dark mode, and are
+  translated into French.
 - **All new code comes with unit tests.**
 - `./gradlew check` is green (unit tests + lint) and `./gradlew ktfmtCheck`
   passes (formatting) before you submit.

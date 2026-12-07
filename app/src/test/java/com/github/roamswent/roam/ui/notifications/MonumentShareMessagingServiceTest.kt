@@ -1,18 +1,18 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.notifications
 
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
+import com.github.roamswent.roam.model.authentication.AuthRepository
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.google.firebase.messaging.RemoteMessage
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
-import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
@@ -22,8 +22,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class MonumentShareMessagingServiceTest {
-  private val auth = mockk<FirebaseAuth>()
-  private val user = mockk<FirebaseUser>()
+  private val authRepository = mockk<AuthRepository>()
 
   @After
   fun tearDown() {
@@ -32,14 +31,12 @@ class MonumentShareMessagingServiceTest {
 
   @Test
   fun showsMonumentShareForCurrentAccount() {
-    mockkStatic(FirebaseAuth::class)
-    every { FirebaseAuth.getInstance() } returns auth
-    every { auth.currentUser } returns user
-    every { user.uid } returns "user-b"
+    every { authRepository.currentUser() } returns
+        AuthenticatedUser("user-b", "Bob", "b@example.com", true, false)
     mockkObject(MonumentShareNotifications)
     every { MonumentShareNotifications.show(any(), any()) } just Runs
 
-    NotificationMessagingService()
+    NotificationMessagingService(authRepositoryFactory = { authRepository })
         .onMessageReceived(
             RemoteMessage.Builder("sender")
                 .setData(

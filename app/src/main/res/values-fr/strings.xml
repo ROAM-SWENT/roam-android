@@ -59,6 +59,7 @@
     <string name="friends_refreshing">Actualisation des amis</string>
     <string name="friends_no_users_found">Aucun utilisateur trouvé</string>
     <string name="friends_add_title">Ajouter des amis</string>
+    <string name="friends_add_close_description">Fermer l\'ajout d\'amis</string>
     <string name="friends_search_users_hint">Rechercher des utilisateurs</string>
     <string name="friends_searching">Recherche en cours…</string>
     <string name="friends_add_user_description">Ajouter un utilisateur</string>
@@ -159,7 +160,7 @@
     <string name="home_scan_unavailable_short">Pas d\'appareil photo</string>
     <string name="home_scan_description">Scanner un monument</string>
     <string name="settings_title">Profil</string>
-    <string name="settings_notification_permission">Autorisation des notifications</string>
+    <string name="settings_notification_permission">Notifications</string>
     <string name="notification_friend_requests_channel">Demandes d’amis</string>
     <string name="notification_monument_shares_channel">Monuments partagés</string>
     <string name="notification_friend_request_title">Nouvelle demande d’ami</string>
@@ -221,7 +222,11 @@
     <string name="collection_filter_favorites">Favoris</string>
     <string name="collection_filter_wishlist">Liste d\'envies</string>
     <string name="collection_wishlist_info">De vos amis. Scannez un monument pour l\'ajouter à votre collection.</string>
+    <string name="collection_favorites_info">Les monuments que vous avez aimés. Touchez le cœur d\'un guide pour l\'ajouter ou le retirer.</string>
+    <string name="collection_search_hint_favorites">Rechercher dans vos favoris</string>
+    <string name="collection_search_hint_wishlist">Rechercher dans votre liste d\'envies</string>
     <string name="collection_wishlist_empty">Aucun monument dans votre liste d\'envies pour l\'instant.</string>
+    <string name="collection_wishlist_empty_subtitle">Touchez le signet d\'un monument partagé par un ami pour l\'enregistrer ici.</string>
     <string name="collection_wishlist_add">Ajouter à la liste d\'envies</string>
     <string name="collection_wishlist_remove">Retirer de la liste d\'envies</string>
     <string name="collection_wishlist_load_error">Impossible de charger votre liste d\'envies. Veuillez réessayer.</string>
@@ -369,6 +374,8 @@
     <string name="settings_sign_out">Se déconnecter</string>
     <string name="settings_permission_granted">Accordée</string>
     <string name="settings_permission_denied">Refusée</string>
+    <string name="settings_permissions_column_permission">Autorisation</string>
+    <string name="settings_permissions_column_status">Statut</string>
     <string name="settings_remove_interest">Supprimer %1$s</string>
     <string name="loading_error_description">Erreur</string>
     <string name="monument_detail_picture_description">Photo du monument</string>
@@ -381,8 +388,8 @@
     <string name="settings_theme_auto">Auto</string>
     <string name="settings_theme_light">Clair</string>
     <string name="settings_theme_dark">Sombre</string>
-    <string name="settings_camera_permission">Autorisation de l\'appareil photo</string>
-    <string name="settings_location_permission">Autorisation de localisation</string>
+    <string name="settings_camera_permission">Appareil photo</string>
+    <string name="settings_location_permission">Localisation</string>
     <string name="settings_manage_permissions">Gérer les autorisations</string>
     <string name="settings_interests_title">Mes centres d\'intérêt (Guide IA)</string>
     <string name="settings_interests_subtitle">Utilisés par l\'IA pour personnaliser vos guides touristiques.</string>
@@ -541,4 +548,10 @@
         <item quantity="one">%1$d monument · rayon de recherche de %2$.0f km</item>
         <item quantity="other">%1$d monuments · rayon de recherche de %2$.0f km</item>
     </plurals>
+    <string name="loading_collection">Chargement de votre collection…</string>
+    <string name="loading_shared_monuments">Chargement des partages de vos amis…</string>
+    <string name="loading_friends">Chargement de vos amis…</string>
+    <string name="loading_leaderboard">Chargement du classement…</string>
+    <string name="loading_profile">Chargement du profil…</string>
+    <string name="loading_guide">Ouverture du guide…</string>
 </resources>

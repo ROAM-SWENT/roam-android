@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionSharingViewModel
 import com.github.roamswent.roam.ui.collection.GuideSharingDialog
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.guide.SavedGuidesViewModel
 
 /**
@@ -147,7 +147,10 @@ fun SavedMonumentDetailRoute(
     }
     state.isLoadingGuide ->
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(Modifier.testTag(C.Tag.saved_monument_detail_loading))
+          RoamLoadingIndicator(
+              message = stringResource(R.string.loading_guide),
+              testTag = C.Tag.saved_monument_detail_loading,
+          )
         }
     state.guideError != null ->
         SavedMonumentDetailMessage(

@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -9,11 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -59,13 +64,30 @@ internal fun ExploreFilterControls(
                 ExploreFilter.FRIENDS -> R.string.explore_filter_friends
                 ExploreFilter.NEARBY -> R.string.explore_filter_nearby
               }
+          val icon =
+              when (category) {
+                ExploreFilter.ALL -> Icons.Outlined.Public
+                ExploreFilter.MINE -> Icons.Outlined.Person
+                ExploreFilter.FRIENDS -> Icons.Outlined.Groups
+                ExploreFilter.NEARBY -> Icons.Outlined.NearMe
+              }
           ExploreMapChip(
               stringResource(label),
               map.selection.category == category,
               { onCategory(category) },
               Modifier.widthIn(min = chipWidth)
                   .testTag("explore_filter_${category.name.lowercase(java.util.Locale.ROOT)}"),
-          )
+          ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier =
+                    Modifier.size(FilterChipDefaults.IconSize)
+                        .testTag(
+                            "explore_filter_icon_${category.name.lowercase(java.util.Locale.ROOT)}"
+                        ),
+            )
+          }
         }
       }
     }

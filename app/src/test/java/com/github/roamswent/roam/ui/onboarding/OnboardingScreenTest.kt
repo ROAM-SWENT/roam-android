@@ -48,6 +48,25 @@ class OnboardingScreenTest {
         .assertContentDescriptionEquals(
             context.getString(R.string.onboarding_page_indicator, page.ordinal + 1, 5)
         )
+    composeTestRule
+        .onNodeWithTag(C.Tag.onboarding_illustration_prefix + page.name.lowercase())
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun everyPageHasItsOwnFigmaIllustration() {
+    val illustrations = OnboardingPage.entries.map { it.illustration }
+    assertEquals(OnboardingPage.entries.size, illustrations.toSet().size)
+    assertEquals(
+        listOf(
+            R.drawable.onboarding_scan,
+            R.drawable.onboarding_guide,
+            R.drawable.onboarding_collection,
+            R.drawable.onboarding_explore,
+            R.drawable.onboarding_friends,
+        ),
+        illustrations,
+    )
   }
 
   @Test

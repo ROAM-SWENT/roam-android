@@ -1,16 +1,21 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 /*
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.home
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import org.junit.Assert.assertEquals
@@ -70,6 +75,23 @@ class HomeDashboardTest {
     composeTestRule
         .onNodeWithTag(C.Tag.home_scan_card_body, useUnmergedTree = true)
         .assertTextEquals("Tap the scan button to discover what you're looking at.")
+  }
+
+  @Test
+  fun scanPromptCardBodyUsesReadableBodyLargeSize() {
+    var expected = 0f
+    composeTestRule.setContent {
+      SampleAppTheme {
+        expected = MaterialTheme.typography.bodyLarge.fontSize.value
+        ScanPromptCard()
+      }
+    }
+
+    val results = mutableListOf<TextLayoutResult>()
+    composeTestRule
+        .onNodeWithTag(C.Tag.home_scan_card_body, useUnmergedTree = true)
+        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+    assertEquals(expected, results.single().layoutInput.style.fontSize.value)
   }
 
   @Test

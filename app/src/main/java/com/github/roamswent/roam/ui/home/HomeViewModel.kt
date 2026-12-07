@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.home
@@ -8,9 +9,8 @@ package com.github.roamswent.roam.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.authentication.AuthRepository
-import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  * @property repository The repository used to observe the currently signed-in user.
  */
 class HomeViewModel(
-    private val repository: AuthRepository = AuthRepositoryFirebase(),
+    private val repository: AuthRepository,
     private val publicProfileRepository: PublicProfileRepository? = null,
 ) : ViewModel() {
 
@@ -34,7 +34,7 @@ class HomeViewModel(
   val userName: StateFlow<String> = _userName
   private val _avatarBytes = MutableStateFlow<ByteArray?>(null)
   val avatarBytes: StateFlow<ByteArray?> = _avatarBytes
-  private var currentUser: FirebaseUser? = repository.currentUser()
+  private var currentUser: AuthenticatedUser? = repository.currentUser()
   private var profileJob: Job? = null
 
   private data class CachedPublicProfile(
@@ -71,7 +71,7 @@ class HomeViewModel(
     refreshUserName(currentUser)
   }
 
-  private fun refreshUserName(user: FirebaseUser?) {
+  private fun refreshUserName(user: AuthenticatedUser?) {
     val fallbackName = resolveDisplayName(user)
     profileJob?.cancel()
     if (publicProfileRepository == null || user == null) {
@@ -98,7 +98,7 @@ class HomeViewModel(
   }
 
   /**
-   * Resolves the display name of a [FirebaseUser].
+   * Resolves the display name of an [AuthenticatedUser].
    *
    * Uses the user's display name when available, otherwise the local part of the email, otherwise
    * the default user name.
@@ -106,7 +106,7 @@ class HomeViewModel(
    * @param user The currently signed-in user, or null when signed out.
    * @return The resolved display name.
    */
-  private fun resolveDisplayName(user: FirebaseUser?): String {
+  private fun resolveDisplayName(user: AuthenticatedUser?): String {
     user
         ?.displayName
         ?.takeIf { it.isNotBlank() }
