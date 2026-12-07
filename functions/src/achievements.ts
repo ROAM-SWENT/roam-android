@@ -28,8 +28,11 @@ export interface GuideLocation {
 /** Subset of a `savedGuides` document used for achievement verification. */
 export interface SavedGuideActivity {
   readonly monumentName?: unknown;
+  readonly confidence?: unknown;
+  readonly discoveryDate?: unknown;
   readonly location?: unknown;
   readonly shareAudience?: unknown;
+  readonly sharedWithUids?: unknown;
 }
 
 /** Aggregated activity counts for all achievement metrics. */
@@ -93,36 +96,85 @@ export function countDistinctCityCells(guides: readonly SavedGuideActivity[]): n
   return cells.size;
 }
 
+function hasValidDiscoveryDate(value: unknown): boolean {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) && ms > 0;
+  }
+  if (typeof value === "object" && value !== null) {
+    const candidate = value as { toMillis?: unknown; seconds?: unknown };
+    if (typeof candidate.toMillis === "function") {
+      const ms = (candidate as { toMillis: () => unknown }).toMillis();
+      return typeof ms === "number" && Number.isFinite(ms) && ms > 0;
+    }
+    if (typeof candidate.seconds === "number") {
+      return Number.isFinite(candidate.seconds) && candidate.seconds > 0;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns `true` iff `guide` contains valid scan fields (`monumentName`, `confidence`, and
+ * `discoveryDate`) required to count toward scan-based achievements.
+ */
+export function isValidSavedGuideActivity(guide: SavedGuideActivity): boolean {
+  return (
+    typeof guide.monumentName === "string" &&
+    guide.monumentName.trim().length > 0 &&
+    typeof guide.confidence === "number" &&
+    Number.isFinite(guide.confidence) &&
+    guide.confidence >= 0 &&
+    guide.confidence <= 1 &&
+    hasValidDiscoveryDate(guide.discoveryDate)
+  );
+}
+
+/**
+ * Returns `true` iff `guide` is a valid saved guide shared with all friends or with at least one
+ * non-empty recipient UID distinct from `ownerUid`.
+ */
+export function isValidSharedGuide(guide: SavedGuideActivity, ownerUid?: string): boolean {
+  if (!isValidSavedGuideActivity(guide)) {
+    return false;
+  }
+  if (guide.shareAudience === "ALL_FRIENDS") {
+    return true;
+  }
+  if (guide.shareAudience === "SELECTED_FRIENDS" && Array.isArray(guide.sharedWithUids)) {
+    return guide.sharedWithUids.some(
+      (recipient) =>
+        typeof recipient === "string" &&
+        recipient.trim().length > 0 &&
+        recipient.trim() !== ownerUid,
+    );
+  }
+  return false;
+}
+
 /**
  * Computes all achievement activity counts from a user's saved guides and accepted friendship count.
  */
 export function computeActivityCounts(
   guides: readonly SavedGuideActivity[],
   acceptedFriendCount: number,
+  ownerUid?: string,
 ): ActivityCounts {
+  const validGuides = guides.filter(isValidSavedGuideActivity);
   const uniqueMonuments = new Set<string>();
-  let sharedMonuments = 0;
 
-  for (const guide of guides) {
-    if (typeof guide.monumentName === "string") {
-      const normalized = guide.monumentName.trim().toLowerCase();
-      if (normalized.length > 0) {
-        uniqueMonuments.add(normalized);
-      }
-    }
-    if (typeof guide.shareAudience === "string") {
-      const audience = guide.shareAudience.trim();
-      if (audience.length > 0 && audience !== "NONE") {
-        sharedMonuments += 1;
-      }
-    }
+  for (const guide of validGuides) {
+    uniqueMonuments.add((guide.monumentName as string).trim().toLowerCase());
   }
 
   return {
-    SAVED_SCANS: guides.length,
+    SAVED_SCANS: validGuides.length,
     UNIQUE_MONUMENTS: uniqueMonuments.size,
-    DISTINCT_CITIES: countDistinctCityCells(guides),
-    SHARED_MONUMENTS: sharedMonuments,
+    DISTINCT_CITIES: countDistinctCityCells(validGuides),
+    SHARED_MONUMENTS: validGuides.filter((guide) => isValidSharedGuide(guide, ownerUid)).length,
     ACCEPTED_FRIENDS: Number.isFinite(acceptedFriendCount) ? Math.max(0, acceptedFriendCount) : 0,
   };
 }
@@ -176,24 +228,53 @@ export async function unlockAchievementForUser(
   let guides: SavedGuideActivity[] = [];
   let acceptedFriendCount = 0;
 
-  if (definition.metric === "ACCEPTED_FRIENDS") {
-    const friendships = await db
-      .collection("friendships")
-      .where("participantUids", "array-contains", uid)
-      .get();
-    acceptedFriendCount = friendships.docs.filter(
-      (doc) => doc.get("status") === "ACCEPTED",
-    ).length;
-  } else {
-    const savedGuides = await db
-      .collection("users")
-      .doc(uid)
-      .collection("savedGuides")
-      .get();
-    guides = savedGuides.docs.map((doc) => doc.data() as SavedGuideActivity);
+  switch (definition.metric) {
+    case "ACCEPTED_FRIENDS": {
+      const friendships = await db
+        .collection("friendships")
+        .where("participantUids", "array-contains", uid)
+        .select("status")
+        .get();
+      acceptedFriendCount = friendships.docs.filter(
+        (doc) => doc.get("status") === "ACCEPTED",
+      ).length;
+      break;
+    }
+    case "SHARED_MONUMENTS": {
+      const savedGuides = await db
+        .collection("users")
+        .doc(uid)
+        .collection("savedGuides")
+        .where("shareAudience", "in", ["ALL_FRIENDS", "SELECTED_FRIENDS"])
+        .select("monumentName", "confidence", "discoveryDate", "shareAudience", "sharedWithUids")
+        .get();
+      guides = savedGuides.docs.map((doc) => doc.data() as SavedGuideActivity);
+      break;
+    }
+    case "DISTINCT_CITIES": {
+      const savedGuides = await db
+        .collection("users")
+        .doc(uid)
+        .collection("savedGuides")
+        .select("monumentName", "confidence", "discoveryDate", "location")
+        .get();
+      guides = savedGuides.docs.map((doc) => doc.data() as SavedGuideActivity);
+      break;
+    }
+    case "SAVED_SCANS":
+    case "UNIQUE_MONUMENTS": {
+      const savedGuides = await db
+        .collection("users")
+        .doc(uid)
+        .collection("savedGuides")
+        .select("monumentName", "confidence", "discoveryDate")
+        .get();
+      guides = savedGuides.docs.map((doc) => doc.data() as SavedGuideActivity);
+      break;
+    }
   }
 
-  const counts = computeActivityCounts(guides, acceptedFriendCount);
+  const counts = computeActivityCounts(guides, acceptedFriendCount, uid);
   if (!isAchievementEarned(achievementId, counts)) {
     throw new HttpsError("failed-precondition", "Achievement requirements not met.");
   }
