@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,6 +80,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -428,6 +431,40 @@ fun SettingsScreen(
   }
 }
 
+/**
+ * Computes the scroll offset that keeps the viewport at [distanceFromBottom] pixels above the
+ * bottom edge after the scrollable content's maximum offset changes to [newMaxValue].
+ *
+ * @param newMaxValue The updated maximum scroll offset of the container.
+ * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
+ * @return The clamped target scroll offset in `0..newMaxValue`.
+ */
+internal fun targetScrollForBottomAnchor(newMaxValue: Int, distanceFromBottom: Int): Int {
+  val clampedMax = newMaxValue.coerceAtLeast(0)
+  return (clampedMax - distanceFromBottom.coerceAtLeast(0)).coerceIn(0, clampedMax)
+}
+
+/**
+ * Synchronously shifts [scrollState] so it remains [distanceFromBottom] pixels above
+ * [scrollState.maxValue]. Intended to be called from a `.layout` modifier immediately before
+ * `.verticalScroll` so the adjusted offset is applied before placement and draw.
+ *
+ * @param scrollState The [ScrollState] to adjust.
+ * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
+ */
+internal fun syncScrollToBottomAnchor(scrollState: ScrollState, distanceFromBottom: Int) {
+  val target = targetScrollForBottomAnchor(scrollState.maxValue, distanceFromBottom)
+  val delta = target - scrollState.value
+  if (delta != 0) {
+    scrollState.dispatchRawDelta(delta.toFloat())
+  }
+}
+
+private data class PendingLanguageScrollAnchor(
+    val targetLanguageTag: String,
+    val distanceFromBottom: Int,
+)
+
 @Composable
 private fun SettingsContent(
     cameraPermissionGranted: Boolean,
@@ -459,6 +496,18 @@ private fun SettingsContent(
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
+  val scrollState = rememberScrollState()
+  val currentLanguage =
+      LocalConfiguration.current.locales
+          .toLanguageTags()
+          .substringBefore(',')
+          .substringBefore('-')
+          .lowercase(Locale.ROOT)
+  var pendingAnchor by remember { mutableStateOf<PendingLanguageScrollAnchor?>(null) }
+
+  LaunchedEffect(scrollState.isScrollInProgress) {
+    if (scrollState.isScrollInProgress) pendingAnchor = null
+  }
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -486,7 +535,18 @@ private fun SettingsContent(
                       Modifier
                     }
                 )
-                .verticalScroll(rememberScrollState())
+                .layout { measurable, constraints ->
+                  val placeable = measurable.measure(constraints)
+                  val anchor = pendingAnchor
+                  if (anchor != null && currentLanguage == anchor.targetLanguageTag) {
+                    if (!scrollState.isScrollInProgress) {
+                      syncScrollToBottomAnchor(scrollState, anchor.distanceFromBottom)
+                    }
+                    pendingAnchor = null
+                  }
+                  layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                }
+                .verticalScroll(scrollState)
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -498,7 +558,13 @@ private fun SettingsContent(
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.testTag(C.Tag.profile_title),
       )
-      ProfileTabSelector(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+      ProfileTabSelector(
+          selectedTab = selectedTab,
+          onTabSelected = {
+            pendingAnchor = null
+            selectedTab = it
+          },
+      )
       when (selectedTab) {
         ProfileTab.Overview ->
             ProfileOverviewContent(
@@ -568,7 +634,16 @@ private fun SettingsContent(
                   themeMode = themeMode,
                   onThemeSelected = onThemeModeSelected,
               )
-              LanguageCard()
+              LanguageCard(
+                  onBeforeLocaleChange = { targetLanguageTag ->
+                    pendingAnchor =
+                        PendingLanguageScrollAnchor(
+                            targetLanguageTag = targetLanguageTag,
+                            distanceFromBottom =
+                                (scrollState.maxValue - scrollState.value).coerceAtLeast(0),
+                        )
+                  }
+              )
             }
       }
     }
@@ -696,7 +771,7 @@ private val languageOptions =
 @SuppressLint("NonObservableLocale")
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun LanguageCard() {
+private fun LanguageCard(onBeforeLocaleChange: (String) -> Unit) {
   Card(
       modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_language_card),
       shape = RoundedCornerShape(20.dp),
@@ -726,6 +801,7 @@ private fun LanguageCard() {
                 val explicitlySelected =
                     !currentLocales.isEmpty && currentLocales[0]?.language == option.languageTag
                 if (!explicitlySelected) {
+                  onBeforeLocaleChange(option.languageTag)
                   AppCompatDelegate.setApplicationLocales(
                       LocaleListCompat.forLanguageTags(option.languageTag)
                   )
