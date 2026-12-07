@@ -336,6 +336,8 @@ private fun LeaderboardRow(entry: LeaderboardEntry, isCurrentUser: Boolean) {
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = stringResource(R.string.friends_leaderboard_level, entry.level),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { testTag = C.Tag.friends_leaderboard_level },
                 color = MaterialTheme.accentIcon,
                 style = MaterialTheme.typography.bodyMedium,
@@ -348,6 +350,9 @@ private fun LeaderboardRow(entry: LeaderboardEntry, isCurrentUser: Boolean) {
                         entry.verifiedMonumentCount,
                         entry.verifiedMonumentCount,
                     ),
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.secondaryText,
                 style = MaterialTheme.typography.bodyMedium,
             )

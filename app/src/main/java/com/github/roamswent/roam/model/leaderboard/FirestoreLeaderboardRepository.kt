@@ -111,20 +111,15 @@ class FirestoreLeaderboardRepository(
     val uid = requireCurrentUid()
     return withFirestoreErrors {
       val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct() - uid
-      val (currentProfile, friendProfiles) =
+      val (currentProfile, friendProfiles, levels) =
           coroutineScope {
             val current = async { publicProfileRepository.getProfile(uid) }
             val friends = friendUids.map { async { publicProfileRepository.getProfile(it) } }
-            current.await() to friends.awaitAll()
+            val levels = (friendUids + uid).associateWith { async { levelOf(it) } }
+            Triple(current.await(), friends.awaitAll(), levels.mapValues { it.value.await() })
           }
       if (currentProfile == null) throw LeaderboardException.ProfileNotRegistered()
       val profilesToRank = listOf(currentProfile) + friendProfiles.filterNotNull()
-      val levels = coroutineScope {
-        profilesToRank
-            .map { profile -> async { profile.uid to levelOf(profile.uid) } }
-            .awaitAll()
-            .toMap()
-      }
       rankLeaderboard(profilesToRank, levels)
     }
   }

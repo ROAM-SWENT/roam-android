@@ -371,6 +371,40 @@ class FirestoreLeaderboardRepositoryTest {
   }
 
   @Test
+  fun outOfRangeXpRanksAsLevelOne() = runTest {
+    givenFriends("ann", "bob")
+    givenProfiles(
+        PublicProfile("user-id", "Me", 0),
+        PublicProfile("ann", "Ann", 9),
+        PublicProfile("bob", "Bob", 5),
+    )
+    coEvery { xpRepository.getXpForUser("user-id") } returns UserXp(100L)
+    coEvery { xpRepository.getXpForUser("ann") } returns
+        mockk<UserXp> { every { totalXp } returns -1L }
+    coEvery { xpRepository.getXpForUser("bob") } returns UserXp(Long.MAX_VALUE)
+
+    val leaderboard = repository.getFriendsLeaderboard()
+
+    assertEquals(listOf("user-id", "ann", "bob"), leaderboard.map { it.uid })
+    assertEquals(listOf(2, 1, 1), leaderboard.map { it.level })
+  }
+
+  @Test
+  fun xpCancellationIsRethrown() = runTest {
+    givenFriends("ann")
+    givenProfiles(PublicProfile("user-id", "Me", 0), PublicProfile("ann", "Ann", 9))
+    coEvery { xpRepository.getXpForUser("user-id") } returns UserXp(100L)
+    coEvery { xpRepository.getXpForUser("ann") } throws CancellationException("cancelled")
+
+    try {
+      repository.getFriendsLeaderboard()
+      org.junit.Assert.fail("expected CancellationException")
+    } catch (expected: CancellationException) {
+      assertEquals("cancelled", expected.message)
+    }
+  }
+
+  @Test
   fun friendWithoutStoredCountRanksWithZero() = runTest {
     givenFriends("new")
     givenProfiles(PublicProfile("user-id", "Me", 1), PublicProfile("new", "Newbie"))

@@ -21,7 +21,8 @@ internal fun rankLeaderboard(
     profiles: List<PublicProfile>,
     levels: Map<String, Int> = emptyMap(),
 ): List<LeaderboardEntry> {
-  fun levelOf(profile: PublicProfile) = (levels[profile.uid] ?: DEFAULT_LEVEL).coerceAtLeast(1)
+  fun levelOf(profile: PublicProfile) =
+      (levels[profile.uid] ?: DEFAULT_LEVEL).coerceAtLeast(DEFAULT_LEVEL)
   val ordered =
       profiles.sortedWith(
           compareByDescending<PublicProfile> { levelOf(it) }
