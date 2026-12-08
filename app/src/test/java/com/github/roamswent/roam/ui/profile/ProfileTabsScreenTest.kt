@@ -200,7 +200,7 @@ class ProfileTabsScreenTest {
         onEditShowcaseClick = { editClicks++ },
     )
 
-    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performScrollTo().performClick()
     assertEquals(1, editClicks)
   }
 
