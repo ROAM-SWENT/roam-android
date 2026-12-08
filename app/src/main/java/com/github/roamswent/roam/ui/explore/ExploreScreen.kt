@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -714,19 +715,31 @@ fun ExploreScreen(
         )
       }
       selectedMonument?.let { monument ->
+        val wishlistItem = selectedWishlist?.item
+        val unavailable by
+            key(wishlistItem, exploreViewModel) {
+              produceState<Boolean?>(initialValue = null) {
+                if (wishlistItem != null) {
+                  value = exploreViewModel.isWishlistGuideUnavailable(wishlistItem)
+                }
+              }
+            }
         ExploreMonumentCard(
             monument = monument,
             onDismiss = { selection = null },
             isExpanded = isExpanded,
             onExpand = { isExpanded = true },
             onMinimize = { isExpanded = false },
+            guideUnavailable = unavailable == true,
             onViewGuide =
-                selectedWishlist?.item?.let { item ->
-                  {
-                    selection = null
-                    onSharedMonumentClick(item.sourceOwnerUid, item.sourceGuideId)
-                  }
-                },
+                wishlistItem
+                    ?.takeIf { unavailable == false }
+                    ?.let { item ->
+                      {
+                        selection = null
+                        onSharedMonumentClick(item.sourceOwnerUid, item.sourceGuideId)
+                      }
+                    },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
       }
@@ -817,6 +830,7 @@ internal fun ExploreMonumentCard(
     onExpand: () -> Unit = {},
     onMinimize: () -> Unit = {},
     onViewGuide: (() -> Unit)? = null,
+    guideUnavailable: Boolean = false,
 ) {
   ExplorePreviewSurface(modifier, isExpanded, onExpand) {
     if (isExpanded) {
@@ -845,9 +859,7 @@ internal fun ExploreMonumentCard(
         if (monument.description.isNotBlank()) {
           GuideHistory(monument.description)
         }
-        onViewGuide?.let {
-          TextButton(onClick = it) { Text(stringResource(R.string.explore_view_guide)) }
-        }
+        ExploreWishlistGuideAction(guideUnavailable, onViewGuide)
       }
     } else {
       Row(
@@ -869,12 +881,26 @@ internal fun ExploreMonumentCard(
               maxLines = 4,
               overflow = TextOverflow.Ellipsis,
           )
-          onViewGuide?.let {
-            TextButton(onClick = it) { Text(stringResource(R.string.explore_view_guide)) }
-          }
+          ExploreWishlistGuideAction(guideUnavailable, onViewGuide)
         }
         ExplorePreviewDismissButton(isExpanded = false, onClick = onDismiss)
       }
+    }
+  }
+}
+
+/** Displays the shared guide action or the existing Wishlist unavailability message. */
+@Composable
+private fun ExploreWishlistGuideAction(unavailable: Boolean, onViewGuide: (() -> Unit)?) {
+  if (unavailable) {
+    Text(
+        stringResource(R.string.collection_wishlist_unavailable),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.secondaryText,
+    )
+  } else {
+    onViewGuide?.let {
+      TextButton(onClick = it) { Text(stringResource(R.string.explore_view_guide)) }
     }
   }
 }

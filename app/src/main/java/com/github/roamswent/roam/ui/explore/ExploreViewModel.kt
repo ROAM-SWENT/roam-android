@@ -23,11 +23,14 @@ import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onEmpty
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -354,13 +358,29 @@ class ExploreViewModel(
 
   private val filterSelection = MutableStateFlow(initialFilterSelection)
 
+  /** Checks only the selected guide and reports confirmed deletion or revoked access. */
+  internal suspend fun isWishlistGuideUnavailable(item: WishlistItem): Boolean {
+    return try {
+      val resolved = wishlistRepository?.resolveWishlistItems(listOf(item))?.singleOrNull()
+      resolved is ResolvedWishlistItem.Unavailable &&
+          resolved.reason != WishlistUnavailableReason.UNKNOWN
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (exception: Exception) {
+      Log.w(TAG, "Failed to check Wishlist guide availability", exception)
+      false
+    }
+  }
+
   /** Retains the last Wishlist snapshot while Explore is paused or the listener reconnects. */
   private val wishlistItems: StateFlow<List<WishlistItem>> = flow {
     wishlistRepository?.observeWishlist()?.let { emitAll(it) }
   }
-      .catch { exception ->
-        if (exception is CancellationException) throw exception
+      .retryWhen { exception, attempt ->
+        if (exception !is Exception || exception is CancellationException) throw exception
         Log.w(TAG, "Failed to observe Explore wishlist", exception)
+        delay(WISHLIST_RETRY_BASE_MILLIS shl attempt.coerceAtMost(WISHLIST_RETRY_MAX_SHIFT).toInt())
+        true
       }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
@@ -534,5 +554,7 @@ class ExploreViewModel(
 
     /** Keeps observing across short interruptions such as configuration changes. */
     const val STOP_TIMEOUT_MILLIS = 5_000L
+    const val WISHLIST_RETRY_BASE_MILLIS = 1_000L
+    const val WISHLIST_RETRY_MAX_SHIFT = 3L
   }
 }

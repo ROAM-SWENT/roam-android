@@ -198,6 +198,34 @@ class ExploreFiltersTest {
     )
   }
 
+  @Test
+  fun wishlistGroupsAnUnambiguousLegacyScanWithoutCombiningDistinctIds() {
+    val personal = own.copy(wikidataId = null)
+    val shared = own.copy(id = "shared")
+    val wish = WishlistItem(tower.id, "alice", shared.id, shared.monumentName, 0, coordinates)
+    val selected = ExploreFilterSelection(setOf(ExploreFilter.WISHLIST))
+    val map =
+        filterExploreMap(
+            selected,
+            listOf(personal),
+            listOf(shares("alice", shared)),
+            NearbyLandmarksState.Idle,
+            wishlist = listOf(wish),
+        )
+    assertTrue(map.personal.isEmpty())
+    assertTrue(map.wishlist.isEmpty())
+    val stack = map.monumentGroups.single()
+    assertEquals(personal.id, stack.first.monument.guideId)
+    assertEquals(listOf(shared.id), stack.sharedPins.map { it.monument.guideId })
+
+    val other = shared.copy(id = "other", wikidataId = "Q20")
+    val ambiguous =
+        listOf(shares("alice", shared, other))
+            .groupMonumentPins(listOf(personal).toExploreMonuments())
+    assertEquals(3, ambiguous.size)
+    assertTrue(ambiguous.all { it.pins.size == 1 })
+  }
+
   private fun shares(uid: String, vararg guides: Guide) =
       ExploreFriendMonuments(uid, null, guides.toList().toExploreMonuments())
 

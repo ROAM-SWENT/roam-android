@@ -15,9 +15,11 @@ import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -673,6 +675,49 @@ class ExploreFriendMonumentsTest {
 
         assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
         assertEquals(listOf(first.id), viewModel.filteredMap.value.personal.map { it.guideId })
+      }
+
+  @Test
+  fun wishlistObservationRecoversWithoutLeavingExplore() =
+      runTest(dispatcher) {
+        setFriends()
+        val repository = FakeWishlistRepository()
+        repository.loadError = IllegalStateException("Wishlist temporarily unavailable")
+        viewModel = createViewModel(wishlist = repository)
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        assertTrue(viewModel.filteredMap.value.wishlist.isEmpty())
+
+        repository.loadError = null
+        val wish = WishlistItem("Q123", "alice", "museum", "Museum", 0, Coordinates(45.1, 6.1))
+        repository.addToWishlist(wish)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
+      }
+
+  @Test
+  fun wishlistGuideCheckDistinguishesConfirmedUnavailabilityFromTransientErrors() =
+      runTest(dispatcher) {
+        val item = WishlistItem("Q123", "alice", first.id, first.monumentName, 0)
+        val repository = mock<WishlistRepository>()
+        viewModel = createViewModel(wishlist = repository)
+        val requested = listOf(item)
+        whenever(repository.resolveWishlistItems(requested))
+            .thenReturn(
+                listOf(ResolvedWishlistItem.Available(item, first)),
+                listOf(
+                    ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.GUIDE_DELETED)
+                ),
+                listOf(
+                    ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.ACCESS_REVOKED)
+                ),
+                listOf(ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.UNKNOWN)),
+            )
+        assertEquals(false, viewModel.isWishlistGuideUnavailable(item))
+        assertTrue(viewModel.isWishlistGuideUnavailable(item))
+        assertTrue(viewModel.isWishlistGuideUnavailable(item))
+        assertEquals(false, viewModel.isWishlistGuideUnavailable(item))
       }
 
   private suspend fun setFriends(vararg uids: String) {

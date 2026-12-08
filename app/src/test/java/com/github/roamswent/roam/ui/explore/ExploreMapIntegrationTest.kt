@@ -1884,9 +1884,12 @@ class ExploreMapIntegrationTest {
     val location = Coordinates(48.86, 2.30)
     val item = WishlistItem("Q19675", "alice", "museum", "Saved museum", 0L, location)
     val opened = mutableListOf<Pair<String, String>>()
+    val viewModel = mock<ExploreViewModel>()
+    runBlocking { whenever(viewModel.isWishlistGuideUnavailable(item)).thenReturn(false, true) }
     showExplore(
         monument,
         wishlistItems = listOf(item),
+        viewModel = viewModel,
         onSharedMonumentClick = { owner, guide -> opened += owner to guide },
     )
     composeTestRule.onNodeWithTag("explore_filter_wishlist").performScrollTo().performClick()
@@ -1905,6 +1908,16 @@ class ExploreMapIntegrationTest {
       assertEquals(listOf("alice" to "museum"), opened)
       assertEquals(1f, marker(item.monumentName).zIndex)
     }
+
+    tapMarker(item.monumentName)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val message =
+        composeTestRule.onNodeWithText(context.getString(R.string.collection_wishlist_unavailable))
+    message.assertIsDisplayed()
+    composeTestRule.onNodeWithText("View guide").assertDoesNotExist()
+    expandGroupPreview(item.monumentName)
+    message.assertIsDisplayed()
+    composeTestRule.onNodeWithText("View guide").assertDoesNotExist()
   }
 
   /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
