@@ -257,6 +257,13 @@ jobs:
             done
           fi
 
+      # Compile the app and test APKs before the emulator boots. Compiling while
+      # the cold emulator runs starves it, and its launcher then hits an ANR whose
+      # dialog covers the app under test (#451).
+      - name: Build instrumented test APKs
+        run: |
+          ./gradlew assembleDebug assembleDebugAndroidTest --parallel --build-cache
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -278,10 +285,17 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
-          script: |
-            adb reverse tcp:9099 tcp:9099
-            adb reverse tcp:8080 tcp:8080
-            ./gradlew connectedDebugAndroidTest --build-cache
+          # Hides system ANR dialogs, then runs the tests and saves diagnostics if
+          # they fail. See the script for details.
+          script: bash .github/scripts/run-instrumented-tests.sh
+
+      - name: Upload emulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-diagnostics
+          path: emulator-diagnostics/
+          if-no-files-found: ignore
 
       - name: Upload test reports
         if: always()
