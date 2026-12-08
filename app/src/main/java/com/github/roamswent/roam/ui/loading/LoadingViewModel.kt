@@ -32,20 +32,31 @@ import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
 import com.github.roamswent.roam.model.guide.toSavedGuide
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
+import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
+import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
+import com.github.roamswent.roam.model.leaderboard.projectLeaderboard
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.ProximityPolicy
 import com.github.roamswent.roam.model.location.ProximityResult
 import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
+import com.github.roamswent.roam.model.xp.LeaderboardMove
+import com.github.roamswent.roam.model.xp.LevelCalculator
+import com.github.roamswent.roam.model.xp.ScanReward
+import com.github.roamswent.roam.model.xp.XpRepository
+import com.github.roamswent.roam.model.xp.XpRewards
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +101,18 @@ enum class ExploreUnavailableReason {
   TOO_FAR,
 }
 
+/** Whether a scan reward is shown before the guide, see [LoadingViewModel.scanReward]. */
+sealed interface ScanRewardState {
+  /** The reward is still being worked out; the guide waits for it. */
+  data object Pending : ScanRewardState
+
+  /** Nothing to celebrate, or already seen: the guide is shown. */
+  data object None : ScanRewardState
+
+  /** The scan earned [reward], celebrated before the guide. */
+  data class Ready(val reward: ScanReward) : ScanRewardState
+}
+
 sealed interface LoadingNavigationEvent {
   data class NavigateToMonumentDetail(val guide: MonumentGuide, val imageUri: String) :
       LoadingNavigationEvent
@@ -105,6 +128,11 @@ sealed interface LoadingNavigationEvent {
  *
  * Once the save succeeds, a verified visit, one whose observed position is near the monument's own,
  * is recorded in [leaderboardRepository], which counts each monument only once.
+ *
+ * With an [xpRepository], the XP and the friends leaderboard are read when the discovery starts,
+ * and once the save, the verified visit and the achievements are known, [scanReward] says what the
+ * scan earned, as the Cloud Functions will award it. [currentUserUid] finds the user on the
+ * leaderboard.
  */
 class LoadingViewModel(
     private val repository: MonumentGuideRepository,
@@ -119,6 +147,8 @@ class LoadingViewModel(
     private val newGuideId: () -> String = { UUID.randomUUID().toString() },
     private val achievementEvaluator: AchievementEvaluator? = null,
     private val wishlistScanCleaner: WishlistScanCleaner? = null,
+    private val xpRepository: XpRepository? = null,
+    private val currentUserUid: suspend () -> String? = { null },
 ) : ViewModel() {
   private val _showLoading = MutableStateFlow(false)
   val showLoading: StateFlow<Boolean> = _showLoading.asStateFlow()
@@ -189,6 +219,18 @@ class LoadingViewModel(
   private val _achievementError = MutableStateFlow<Exception?>(null)
   /** Failure from the most recent non-blocking achievement evaluation, or `null`. */
   val achievementError: StateFlow<Exception?> = _achievementError.asStateFlow()
+
+  private val _scanReward = MutableStateFlow<ScanRewardState>(ScanRewardState.None)
+  /**
+   * The reward of the latest discovery: [ScanRewardState.Pending] from the moment it is saved until
+   * its reward is known, for at most [REWARD_TIMEOUT_MILLIS], then [ScanRewardState.Ready] or
+   * [ScanRewardState.None]. Without an [xpRepository] it is always [ScanRewardState.None].
+   */
+  val scanReward: StateFlow<ScanRewardState> = _scanReward.asStateFlow()
+
+  /** XP and leaderboard read when the latest discovery started, before it could earn anything. */
+  private var rewardSnapshot: Deferred<RewardSnapshot>? = null
+  private var rewardTimeoutJob: Job? = null
 
   private var activeGuideId: String? = null
   /** Favourite value the repository last confirmed, restored when the latest write fails. */
@@ -307,6 +349,7 @@ class LoadingViewModel(
   fun startDiscovery() {
     discoveryJob?.cancel()
     resetDiscovery()
+    rewardSnapshot = xpRepository?.let { xp -> viewModelScope.async { readRewardSnapshot(xp) } }
     navigationFinished = false
     discoveryStarted = true
     discoveryJob = viewModelScope.launch {
@@ -375,6 +418,7 @@ class LoadingViewModel(
     // Results of requests made for a previous guide are now stale.
     confirmedLocationRequest = ++lastLocationRequest
     latestLocationRequestFailed = false
+    startRewardWait()
     // One proximity check decides both the Explore offer and whether the visit is verified.
     val proximity = ProximityPolicy.check(guide.location, guide.monumentLocation)
     offerExplore(guide, proximity)
@@ -413,11 +457,94 @@ class LoadingViewModel(
             false
           }
       if (saved) {
-        if (verifiedMonument != null) recordVerifiedMonument(verifiedMonument)
+        val verified = verifiedMonument?.let { recordVerifiedMonument(it) }
         removeFromWishlist(guide)
-        launchAchievementEvaluation()
+        val unlocked = evaluateAchievements()
+        publishReward(verified, unlocked)
+      } else {
+        endRewardWait(ScanRewardState.None)
       }
     }
+  }
+
+  /** Marks the reward as seen, so the guide is shown. */
+  fun onRewardContinue() {
+    endRewardWait(ScanRewardState.None)
+  }
+
+  private fun startRewardWait() {
+    rewardTimeoutJob?.cancel()
+    if (xpRepository == null) {
+      _scanReward.value = ScanRewardState.None
+      return
+    }
+    _scanReward.value = ScanRewardState.Pending
+    val snapshot = rewardSnapshot
+    // Offline, the save is never confirmed: the guide must not wait for it.
+    rewardTimeoutJob = viewModelScope.launch {
+      // Without the XP before the scan there is no level to show, so do not wait for the rest.
+      launch { if (snapshot?.await()?.xp == null) endRewardWait(ScanRewardState.None) }
+      delay(REWARD_TIMEOUT_MILLIS)
+      endRewardWait(ScanRewardState.None)
+    }
+  }
+
+  private fun endRewardWait(state: ScanRewardState) {
+    rewardTimeoutJob?.cancel()
+    rewardTimeoutJob = null
+    _scanReward.value = state
+  }
+
+  /**
+   * Turns what the scan earned into [scanReward], unless the wait already ended. A scan whose XP
+   * before is unknown is not celebrated, as its level cannot be shown.
+   */
+  private suspend fun publishReward(
+      verified: VerifiedMonumentResult?,
+      unlocked: List<AchievementDefinition>,
+  ) {
+    if (_scanReward.value != ScanRewardState.Pending) return
+    val snapshot = rewardSnapshot?.await()
+    if (_scanReward.value != ScanRewardState.Pending) return
+    val xpBefore = snapshot?.xp
+    if (xpBefore == null) {
+      endRewardWait(ScanRewardState.None)
+      return
+    }
+    val gained = XpRewards.predictedGain(verified, unlocked.size)
+    val reward =
+        ScanReward(
+            xpBefore = xpBefore,
+            xpGained = gained,
+            newAchievements = unlocked,
+            leaderboard =
+                leaderboardMove(snapshot.uid, snapshot.leaderboard, xpBefore + gained, verified),
+        )
+    endRewardWait(
+        if (reward.isWorthCelebrating) ScanRewardState.Ready(reward) else ScanRewardState.None
+    )
+  }
+
+  /**
+   * Where the user moves among friends with [xpAfter] and the count in [verified], or `null` when
+   * they have no friends, are not on [before], or do not move up.
+   */
+  private fun leaderboardMove(
+      uid: String?,
+      before: List<LeaderboardEntry>?,
+      xpAfter: Long,
+      verified: VerifiedMonumentResult?,
+  ): LeaderboardMove? {
+    if (uid == null || before == null || before.size < 2) return null
+    val self = before.firstOrNull { it.uid == uid } ?: return null
+    val after =
+        projectLeaderboard(
+            before,
+            uid,
+            level = LevelCalculator.getLevel(xpAfter),
+            verifiedMonumentCount = verified?.verifiedMonumentCount ?: self.verifiedMonumentCount,
+        )
+    return LeaderboardMove(uid, before, after).takeIf { it.placesGained > 0 }
   }
 
   /** A scanned monument leaves the wishlist; a failure here must never affect the saved guide. */
@@ -436,14 +563,15 @@ class LoadingViewModel(
    * Records [monument] on the leaderboard. A failure is kept in [verifiedMonumentError] and logged,
    * but never undoes the save nor changes the Explore or navigation state.
    */
-  private suspend fun recordVerifiedMonument(monument: MonumentKey) {
-    try {
+  private suspend fun recordVerifiedMonument(monument: MonumentKey): VerifiedMonumentResult? {
+    return try {
       leaderboardRepository.recordVerifiedMonument(monument)
     } catch (exception: CancellationException) {
       throw exception
     } catch (exception: Exception) {
       Log.w(TAG, "The verified monument could not be recorded on the leaderboard.", exception)
       _verifiedMonumentError.value = exception
+      null
     }
   }
 
@@ -451,10 +579,13 @@ class LoadingViewModel(
     viewModelScope.launch { evaluateAchievements() }
   }
 
-  private suspend fun evaluateAchievements() {
+  /** Evaluates the achievements and returns the ones this evaluation unlocked. */
+  private suspend fun evaluateAchievements(): List<AchievementDefinition> {
+    var newlyUnlocked = emptyList<AchievementDefinition>()
     achievementEvaluator.evaluateSafely(
         onStart = { _achievementError.value = null },
         onUnlocked = { unlocked ->
+          newlyUnlocked = unlocked
           _newlyUnlockedAchievements.value =
               (_newlyUnlockedAchievements.value + unlocked).distinctBy { it.id }
         },
@@ -463,6 +594,7 @@ class LoadingViewModel(
           _achievementError.value = exception
         },
     )
+    return newlyUnlocked
   }
 
   /**
@@ -588,9 +720,35 @@ class LoadingViewModel(
     discoveryJob?.cancel()
   }
 
-  private companion object {
-    const val DISCOVERY_TIMEOUT_MILLIS = 60_000L
-    const val TAG = "LoadingViewModel"
+  /** The user's XP and friends leaderboard, each `null` when it could not be read. */
+  private data class RewardSnapshot(
+      val xp: Long?,
+      val leaderboard: List<LeaderboardEntry>?,
+      val uid: String?,
+  )
+
+  private suspend fun readRewardSnapshot(xp: XpRepository): RewardSnapshot =
+      RewardSnapshot(
+          xp = readOrNull { xp.getXp().totalXp },
+          leaderboard = readOrNull { leaderboardRepository.getFriendsLeaderboard() },
+          uid = readOrNull { currentUserUid() },
+      )
+
+  private suspend fun <T> readOrNull(read: suspend () -> T): T? =
+      try {
+        read()
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (exception: Exception) {
+        Log.w(TAG, "Could not read the state before the scan for its reward.", exception)
+        null
+      }
+
+  companion object {
+    /** Longest the guide waits for the reward of its scan. */
+    const val REWARD_TIMEOUT_MILLIS = 5_000L
+    private const val DISCOVERY_TIMEOUT_MILLIS = 60_000L
+    private const val TAG = "LoadingViewModel"
   }
 
   private fun userMessageResId(exception: Exception): Int =
