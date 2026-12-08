@@ -18,6 +18,7 @@ import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +95,7 @@ class ExploreFriendMonumentsTest {
       }
 
   @Test
-  fun friendSelectionPersistsAndReturnsToEveryoneWithoutReloadingFriends() =
+  fun multipleFriendSelectionsPersistAndResetWithoutReloadingFriends() =
       runTest(dispatcher) {
         val sharing =
             FakeMonumentSharingRepository(mapOf("alice" to listOf(first), "bob" to listOf(second)))
@@ -104,21 +105,28 @@ class ExploreFriendMonumentsTest {
         backgroundScope.launch { viewModel.filteredMap.collect {} }
         runCurrent()
 
-        viewModel.selectFilter(ExploreFilter.FRIENDS)
-        viewModel.selectFriend("bob")
+        viewModel.toggleFilter(ExploreFilter.FRIENDS)
+        viewModel.toggleFriend("bob")
         runCurrent()
         assertEquals(listOf("bob"), viewModel.filteredMap.value.summaryOwners)
         assertEquals(1, viewModel.filteredMap.value.summaryMonumentCount)
 
-        viewModel.selectFriend(null)
+        viewModel.toggleFriend("alice")
         runCurrent()
+        assertEquals(setOf("alice", "bob"), viewModel.filteredMap.value.selection.friendUids)
+        assertEquals(listOf("alice", "bob"), viewModel.filteredMap.value.summaryOwners)
+
+        viewModel.toggleFriend(null)
+        runCurrent()
+        assertTrue(viewModel.filteredMap.value.selection.friendUids.isEmpty())
         assertEquals(listOf("alice", "bob"), viewModel.filteredMap.value.summaryOwners)
         assertEquals(2, viewModel.filteredMap.value.summaryMonumentCount)
         assertEquals(
             listOf(
-                ExploreFilterSelection(ExploreFilter.FRIENDS),
-                ExploreFilterSelection(ExploreFilter.FRIENDS, "bob"),
-                ExploreFilterSelection(ExploreFilter.FRIENDS),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS)),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("bob")),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("alice", "bob")),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS)),
             ),
             savedSelections,
         )
@@ -253,7 +261,7 @@ class ExploreFriendMonumentsTest {
         whenever(sharing.observeSharedGuidesFrom("alice"))
             .thenReturn(flow { emit(firstLoad.await()) }, flow { emit(reload.await()) })
         whenever(sharing.observeSharedGuidesFrom("bob")).thenReturn(flow { emit(listOf(second)) })
-        val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "alice")
+        val selected = ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("alice"))
         val savedSelections = mutableListOf<ExploreFilterSelection>()
         viewModel =
             createViewModel(
@@ -287,16 +295,16 @@ class ExploreFriendMonumentsTest {
         runCurrent()
         val updated = viewModel.filteredMap.value
         assertEquals(ExploreFriendsStatus.LOADED, updated.friendsStatus)
-        assertNull(updated.selection.friendUid)
+        assertTrue(updated.selection.friendUids.isEmpty())
         assertEquals(listOf("bob"), updated.summaryOwners)
-        assertEquals(listOf(ExploreFilterSelection(ExploreFilter.FRIENDS)), savedSelections)
+        assertEquals(listOf(ExploreFilterSelection(setOf(ExploreFilter.FRIENDS))), savedSelections)
       }
 
   @Test
   fun failedFriendListReloadRetainsTheSelectedFriendAndTheirPins() =
       runTest(dispatcher) {
         setFriends("alice")
-        val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "alice")
+        val selected = ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("alice"))
         viewModel =
             createViewModel(
                 FakeMonumentSharingRepository(mapOf("alice" to listOf(first))),
@@ -357,7 +365,7 @@ class ExploreFriendMonumentsTest {
         assertEquals(pin.ownerUid, item.sourceOwnerUid)
         assertEquals(pin.monument.guideId, item.sourceGuideId)
         assertEquals(pin.monument.name, item.monumentName)
-        assertNull(item.location)
+        assertEquals(pin.monument.coordinates, item.location)
       }
 
   @Test
@@ -641,6 +649,30 @@ class ExploreFriendMonumentsTest {
         viewModel.addToWishlist(pin)
         runCurrent()
         assertNull(viewModel.wishlistWrite.value)
+      }
+
+  @Test
+  fun exploreRetainsWishlistPinsWhenObservationFailsOnReturn() =
+      runTest(dispatcher) {
+        setFriends()
+        val repository = FakeWishlistRepository()
+        val wish = WishlistItem("Q123", "alice", "museum", "Museum", 0, Coordinates(45.1, 6.1))
+        viewModel = createViewModel(wishlist = repository)
+        val firstVisit = backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        repository.addToWishlist(wish)
+        runCurrent()
+        assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
+
+        firstVisit.cancel()
+        advanceTimeBy(10_000)
+        runCurrent()
+        repository.loadError = IllegalStateException("Wishlist temporarily unavailable")
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+
+        assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
+        assertEquals(listOf(first.id), viewModel.filteredMap.value.personal.map { it.guideId })
       }
 
   private suspend fun setFriends(vararg uids: String) {
