@@ -105,6 +105,7 @@
         <item quantity="many">%1$d monuments</item>
         <item quantity="other">%1$d monuments</item>
     </plurals>
+    <string name="friends_leaderboard_level">Niveau %1$d</string>
     <string name="friends_leaderboard_you">Vous</string>
     <string name="friends_leaderboard_empty_title">Explorez ensemble</string>
     <string name="friends_leaderboard_empty_message">Ajoutez des amis pour voir qui a vérifié le plus de monuments.</string>

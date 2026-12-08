@@ -8,14 +8,16 @@ package com.github.roamswent.roam.model.leaderboard
  * @property username Public username of the user.
  * @property verifiedMonumentCount Number of distinct monuments the user has verified by scanning
  *   them in person.
- * @property rank 1-based position; users with the same count share a rank and the next rank is
- *   skipped (1, 1, 3).
+ * @property rank 1-based position; users with the same level and count share a rank and the next
+ *   rank is skipped (1, 1, 3).
+ * @property level Level derived from the user's XP, at least 1; users are ordered by it first.
  */
 data class LeaderboardEntry(
     val uid: String,
     val username: String,
     val verifiedMonumentCount: Int,
     val rank: Int,
+    val level: Int = 1,
 )
 
 /** Outcome of [LeaderboardRepository.recordVerifiedMonument]. */

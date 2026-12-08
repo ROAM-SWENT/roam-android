@@ -112,4 +112,74 @@ class LeaderboardRankingTest {
         ranked,
     )
   }
+
+  @Test
+  fun higherLevelComesBeforeHigherCount() {
+    val ranked =
+        rankLeaderboard(
+            listOf(PublicProfile("a", "Ann", 50), PublicProfile("b", "Bea", 1)),
+            levels = mapOf("a" to 2, "b" to 5),
+        )
+
+    assertEquals(listOf("b", "a"), ranked.map { it.uid })
+    assertEquals(listOf(5, 2), ranked.map { it.level })
+    assertEquals(listOf(1, 2), ranked.map { it.rank })
+  }
+
+  @Test
+  fun equalLevelsAreOrderedByCountAndShareRankOnlyWhenCountsMatch() {
+    val ranked =
+        rankLeaderboard(
+            listOf(
+                PublicProfile("a", "Ann", 3),
+                PublicProfile("b", "Bea", 7),
+                PublicProfile("c", "Cal", 3),
+            ),
+            levels = mapOf("a" to 4, "b" to 4, "c" to 4),
+        )
+
+    assertEquals(listOf("b", "a", "c"), ranked.map { it.uid })
+    assertEquals(listOf(1, 2, 2), ranked.map { it.rank })
+  }
+
+  @Test
+  fun sameLevelAndCountTieBreaksByUsernameThenUid() {
+    val ranked =
+        rankLeaderboard(
+            listOf(PublicProfile("u2", "zed", 2), PublicProfile("u1", "Amy", 2)),
+            levels = mapOf("u1" to 3, "u2" to 3),
+        )
+
+    assertEquals(listOf("u1", "u2"), ranked.map { it.uid })
+    assertEquals(listOf(1, 1), ranked.map { it.rank })
+  }
+
+  @Test
+  fun missingOrInvalidLevelsRankAsLevelOne() {
+    val ranked =
+        rankLeaderboard(
+            listOf(
+                PublicProfile("a", "Ann", 0),
+                PublicProfile("b", "Bea", 0),
+                PublicProfile("c", "Cal", 0),
+            ),
+            levels = mapOf("a" to 0, "b" to -3),
+        )
+
+    assertEquals(listOf(1, 1, 1), ranked.map { it.level })
+    assertEquals(listOf(1, 1, 1), ranked.map { it.rank })
+  }
+
+  @Test
+  fun orderWithLevelsDoesNotDependOnInputOrder() {
+    val profiles =
+        listOf(
+            PublicProfile("a", "Ann", 4),
+            PublicProfile("b", "Bea", 9),
+            PublicProfile("c", "C", 1),
+        )
+    val levels = mapOf("a" to 3, "b" to 2, "c" to 3)
+
+    assertEquals(rankLeaderboard(profiles, levels), rankLeaderboard(profiles.reversed(), levels))
+  }
 }
