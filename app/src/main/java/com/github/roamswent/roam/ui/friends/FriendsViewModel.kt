@@ -59,6 +59,9 @@ data class FriendSearchResult(
  * @property hasLoadedLeaderboard Whether a leaderboard load has finished, successfully or not. It
  *   stays `false` until the Leaderboard segment is first shown, as the leaderboard is only loaded
  *   on demand.
+ * @property blockedUsers Users blocked by the signed-in user, who can be unblocked. A blocked user
+ *   whose profile cannot be loaded is shown with their UID as username.
+ * @property blockedUids Raw UIDs blocked by the signed-in user, used to filter search results.
  * @property currentUserUid UID of the signed-in user, used to highlight their leaderboard entry.
  * @property newlyUnlockedAchievements Achievements newly unlocked after accepting a friend request.
  * @property achievementError Failure from the most recent non-blocking achievement evaluation, or
@@ -66,6 +69,8 @@ data class FriendSearchResult(
  */
 data class FriendsUiState(
     val friends: List<FriendUser> = emptyList(),
+    val blockedUsers: List<FriendUser> = emptyList(),
+    val blockedUids: Set<String> = emptySet(),
     val incomingRequests: List<FriendRequest> = emptyList(),
     val outgoingRequests: List<FriendRequest> = emptyList(),
     val searchResults: List<FriendSearchResult> = emptyList(),
@@ -170,13 +175,14 @@ class FriendsViewModel(
         val profiles = publicProfileRepository.searchProfiles(prefix.trim())
         val state = _uiState.value
         val friendIds = state.friends.mapTo(mutableSetOf(), FriendUser::id)
+        val blockedIds = state.blockedUids
         val outgoingByUid = state.outgoingRequests.associateBy { it.user.id }
         val incomingByUid = state.incomingRequests.associateBy { it.user.id }
         _uiState.update {
           it.copy(
               searchResults =
                   profiles
-                      .filterNot { profile -> profile.uid == selfUid }
+                      .filterNot { profile -> profile.uid == selfUid || profile.uid in blockedIds }
                       .map { profile ->
                         FriendSearchResult(
                             user = FriendUser(profile.uid, profile.username, profile.avatarBytes),
@@ -225,6 +231,16 @@ class FriendsViewModel(
 
   fun removeFriend(friend: FriendUser) {
     mutate("Friend removed.", changesFriends = true) { friendRepository.removeFriend(friend.id) }
+  }
+
+  /** Blocks [user], which removes any friendship and follow and hides them from the lists. */
+  fun blockUser(user: FriendUser) {
+    mutate("User blocked.", changesFriends = true) { friendRepository.blockUser(user.id) }
+  }
+
+  /** Removes [user] from the blocklist. */
+  fun unblockUser(user: FriendUser) {
+    mutate("User unblocked.", changesFriends = false) { friendRepository.unblockUser(user.id) }
   }
 
   fun clearMessage() {
@@ -330,15 +346,23 @@ class FriendsViewModel(
     try {
       val currentProfile = publicProfileRepository.getCurrentProfile()
       selfUid = currentProfile?.uid
-      val (friendships, incoming, outgoing) =
+      val (friendships, allIncoming, outgoing, blockedUids) =
           kotlinx.coroutines.coroutineScope {
             val friendsDeferred = async { friendRepository.getFriends() }
             val incomingDeferred = async { friendRepository.getIncomingRequests() }
             val outgoingDeferred = async { friendRepository.getOutgoingRequests() }
-            Triple(friendsDeferred.await(), incomingDeferred.await(), outgoingDeferred.await())
+            val blockedDeferred = async { friendRepository.getBlockedUids() }
+            Lists(
+                friendsDeferred.await(),
+                incomingDeferred.await(),
+                outgoingDeferred.await(),
+                blockedDeferred.await(),
+            )
           }
+      val incoming = allIncoming.filterNot { it.requesterUid in blockedUids }
       val uids =
           (friendships.map { it.friendUid } +
+                  blockedUids +
                   incoming.map { it.requesterUid } +
                   outgoing.map { it.recipientUid })
               .distinct()
@@ -362,6 +386,7 @@ class FriendsViewModel(
                 .toMap()
           }
 
+      val mappedBlocked = blockedUids.sorted().map { usersByUid[it] ?: FriendUser(it, it) }
       val mappedFriends = friendships.mapNotNull { usersByUid[it.friendUid] }
       val mappedIncoming = incoming.mapNotNull { request ->
         usersByUid[request.requesterUid]?.let { user ->
@@ -379,16 +404,20 @@ class FriendsViewModel(
         val incomingByUid = mappedIncoming.associateBy { it.user.id }
         current.copy(
             friends = mappedFriends,
+            blockedUsers = mappedBlocked,
+            blockedUids = blockedUids,
             incomingRequests = mappedIncoming,
             outgoingRequests = mappedOutgoing,
             searchResults =
-                current.searchResults.map { result ->
-                  result.copy(
-                      outgoingRequestId = outgoingByUid[result.user.id]?.id,
-                      incomingRequestId = incomingByUid[result.user.id]?.id,
-                      isFriend = result.user.id in friendIds,
-                  )
-                },
+                current.searchResults
+                    .filterNot { it.user.id in blockedUids }
+                    .map { result ->
+                      result.copy(
+                          outgoingRequestId = outgoingByUid[result.user.id]?.id,
+                          incomingRequestId = incomingByUid[result.user.id]?.id,
+                          isFriend = result.user.id in friendIds,
+                      )
+                    },
             isLoading = false,
             hasLoaded = true,
             error = null,
@@ -414,6 +443,13 @@ class FriendsViewModel(
       profileCache[uid] = CachedProfile(profile, nowMillis)
     }
   }
+
+  private data class Lists(
+      val friendships: List<com.github.roamswent.roam.model.friend.Friendship>,
+      val incoming: List<com.github.roamswent.roam.model.friend.FriendRequest>,
+      val outgoing: List<com.github.roamswent.roam.model.friend.FriendRequest>,
+      val blockedUids: Set<String>,
+  )
 
   private data class CachedProfile(
       val profile: PublicProfile?,

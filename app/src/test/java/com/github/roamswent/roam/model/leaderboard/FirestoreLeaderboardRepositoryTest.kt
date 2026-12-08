@@ -7,6 +7,8 @@ import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.xp.UserXp
+import com.github.roamswent.roam.model.xp.XpRepository
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -42,8 +44,15 @@ class FirestoreLeaderboardRepositoryTest {
   private val transaction = mockk<Transaction>()
   private val friendRepository = mockk<FriendRepository>()
   private val publicProfileRepository = mockk<PublicProfileRepository>()
+  private val xpRepository = mockk<XpRepository>()
   private val repository =
-      FirestoreLeaderboardRepository(firestore, auth, friendRepository, publicProfileRepository)
+      FirestoreLeaderboardRepository(
+          firestore,
+          auth,
+          friendRepository,
+          publicProfileRepository,
+          xpRepository,
+      )
 
   private val eiffelTower = MonumentKey(48858, 2294)
   private val arcDeTriomphe = MonumentKey(48874, 2295)
@@ -61,6 +70,7 @@ class FirestoreLeaderboardRepositoryTest {
 
   @Before
   fun setUp() {
+    coEvery { xpRepository.getXpForUser(any()) } returns UserXp(0L)
     every { auth.currentUser } returns user
     every { user.uid } returns "user-id"
     every { firestore.collection("publicProfiles") } returns profiles
@@ -326,6 +336,72 @@ class FirestoreLeaderboardRepositoryTest {
 
     assertEquals(listOf("Amy", "me", "Zed", "Low"), leaderboard.map { it.username })
     assertEquals(listOf(1, 1, 1, 4), leaderboard.map { it.rank })
+  }
+
+  @Test
+  fun friendsAreRankedByLevelBeforeCount() = runTest {
+    givenFriends("ann", "bob")
+    givenProfiles(
+        PublicProfile("user-id", "Me", 1),
+        PublicProfile("ann", "Ann", 20),
+        PublicProfile("bob", "Bob", 5),
+    )
+    coEvery { xpRepository.getXpForUser("user-id") } returns UserXp(0L)
+    coEvery { xpRepository.getXpForUser("ann") } returns UserXp(100L)
+    coEvery { xpRepository.getXpForUser("bob") } returns UserXp(300L)
+
+    val leaderboard = repository.getFriendsLeaderboard()
+
+    assertEquals(listOf("bob", "ann", "user-id"), leaderboard.map { it.uid })
+    assertEquals(listOf(3, 2, 1), leaderboard.map { it.level })
+    assertEquals(listOf(1, 2, 3), leaderboard.map { it.rank })
+  }
+
+  @Test
+  fun unreadableXpRanksAsLevelOne() = runTest {
+    givenFriends("ann")
+    givenProfiles(PublicProfile("user-id", "Me", 0), PublicProfile("ann", "Ann", 9))
+    coEvery { xpRepository.getXpForUser("ann") } throws IllegalStateException("denied")
+    coEvery { xpRepository.getXpForUser("user-id") } returns UserXp(100L)
+
+    val leaderboard = repository.getFriendsLeaderboard()
+
+    assertEquals(listOf("user-id", "ann"), leaderboard.map { it.uid })
+    assertEquals(listOf(2, 1), leaderboard.map { it.level })
+  }
+
+  @Test
+  fun outOfRangeXpRanksAsLevelOne() = runTest {
+    givenFriends("ann", "bob")
+    givenProfiles(
+        PublicProfile("user-id", "Me", 0),
+        PublicProfile("ann", "Ann", 9),
+        PublicProfile("bob", "Bob", 5),
+    )
+    coEvery { xpRepository.getXpForUser("user-id") } returns UserXp(100L)
+    coEvery { xpRepository.getXpForUser("ann") } returns
+        mockk<UserXp> { every { totalXp } returns -1L }
+    coEvery { xpRepository.getXpForUser("bob") } returns UserXp(Long.MAX_VALUE)
+
+    val leaderboard = repository.getFriendsLeaderboard()
+
+    assertEquals(listOf("user-id", "ann", "bob"), leaderboard.map { it.uid })
+    assertEquals(listOf(2, 1, 1), leaderboard.map { it.level })
+  }
+
+  @Test
+  fun xpCancellationIsRethrown() = runTest {
+    givenFriends("ann")
+    givenProfiles(PublicProfile("user-id", "Me", 0), PublicProfile("ann", "Ann", 9))
+    coEvery { xpRepository.getXpForUser("user-id") } returns UserXp(100L)
+    coEvery { xpRepository.getXpForUser("ann") } throws CancellationException("cancelled")
+
+    try {
+      repository.getFriendsLeaderboard()
+      org.junit.Assert.fail("expected CancellationException")
+    } catch (expected: CancellationException) {
+      assertEquals("cancelled", expected.message)
+    }
   }
 
   @Test

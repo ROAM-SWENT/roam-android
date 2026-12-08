@@ -60,6 +60,7 @@ class FriendsViewModelAchievementTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("pair-1", "friend-1"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     coEvery { friendRepository.acceptFriendRequest(any()) } returns Unit
     coEvery { friendRepository.rejectFriendRequest(any()) } returns Unit
     coEvery { friendRepository.removeFriend(any()) } returns Unit

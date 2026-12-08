@@ -75,6 +75,12 @@
     <string name="friends_remove_confirmation_title">Supprimer l\'ami ?</string>
     <string name="friends_remove_confirmation_message">Voulez-vous vraiment supprimer %1$s ?</string>
     <string name="friends_cancel_action">Annuler</string>
+    <string name="friends_block_user">Bloquer l\'utilisateur</string>
+    <string name="friends_block_confirmation_title">Bloquer l\'utilisateur ?</string>
+    <string name="friends_block_confirmation_message">%1$s sera retiré de vos amis et ne pourra plus vous envoyer de demandes ni vous suivre.</string>
+    <string name="friends_blocked_users_title">Utilisateurs bloqués</string>
+    <string name="friends_unblock_user">Débloquer</string>
+    <string name="friends_unblock_user_description">Débloquer %1$s</string>
     <string name="friends_dismiss_action">Fermer</string>
     <string name="friends_view_collection_description">Voir les monuments partagés par %1$s</string>
     <string name="friend_profile_title">Profil de %1$s</string>
@@ -105,6 +111,7 @@
         <item quantity="many">%1$d monuments</item>
         <item quantity="other">%1$d monuments</item>
     </plurals>
+    <string name="friends_leaderboard_level">Niveau %1$d</string>
     <string name="friends_leaderboard_you">Vous</string>
     <string name="friends_leaderboard_empty_title">Explorez ensemble</string>
     <string name="friends_leaderboard_empty_message">Ajoutez des amis pour voir qui a vérifié le plus de monuments.</string>
@@ -196,15 +203,22 @@
     <string name="explore_friend_pin_group_marker">%1$s (%2$d guides partagés)</string>
     <string name="explore_friend_pin_unknown_owner">Ami %1$d</string>
     <string name="explore_friend_scanned_by">Scanné par %1$s</string>
-    <string name="explore_friend_view_guide">Voir le guide</string>
+    <string name="explore_view_guide">Voir le guide</string>
+    <string name="explore_monument_group_marker">%1$s (%2$d guides)</string>
+    <string name="explore_monument_scan_you">Vous</string>
+    <string name="explore_monument_read_your_guide">Lire votre guide</string>
+    <plurals name="explore_monument_scanned_by_you_and_friends">
+        <item quantity="one">Scanné par vous et %1$d ami</item>
+        <item quantity="other">Scanné par vous et %1$d amis</item>
+    </plurals>
     <string name="explore_friend_read_guide">Lire son guide</string>
     <string name="explore_friend_wishlist_add">Ajouter aux envies</string>
     <string name="explore_friend_wishlist_saved">Dans vos envies</string>
     <string name="explore_friend_wishlist_error">Impossible d’ajouter ce monument à vos envies. Réessayez.</string>
     <string name="explore_friend_wishlist_check_error">Impossible de vérifier vos envies.</string>
     <string name="explore_friend_collection_info">Le scan d’un ami ne peut pas rejoindre votre collection. Scannez vous-même le monument pour le collectionner.</string>
-    <string name="explore_friend_city_country">%1$s, %2$s</string>
-    <string name="explore_friend_location_unavailable">Lieu indisponible</string>
+    <string name="explore_monument_city_country">%1$s, %2$s</string>
+    <string name="explore_monument_location_unavailable">Lieu indisponible</string>
     <string name="explore_friend_wishlisted_by">Dans les envies de %1$s</string>
     <plurals name="explore_friend_scanned_count">
         <item quantity="one">Scanné par %1$d ami</item>
@@ -529,6 +543,12 @@
     <string name="explore_filter_friends">Amis</string>
     <string name="explore_filter_nearby">À proximité</string>
     <string name="explore_filter_everyone">Tout le monde</string>
+    <string name="explore_show_friends_card">Afficher le récapitulatif des amis</string>
+    <string name="explore_hide_friends_card">Masquer le récapitulatif des amis</string>
+    <string name="explore_show_nearby_card">Afficher les recommandations à proximité</string>
+    <string name="explore_hide_nearby_card">Masquer les recommandations à proximité</string>
+    <string name="explore_expand_nearby_card">Développer les recommandations à proximité</string>
+    <string name="explore_compact_nearby_card">Revenir aux recommandations compactes</string>
     <string name="explore_friends_loading">Chargement des monuments partagés…</string>
     <string name="explore_friends_load_error">Impossible de charger les monuments partagés.</string>
     <string name="explore_filter_empty">Aucun monument ne correspond à ces filtres.</string>

@@ -9,15 +9,20 @@ package com.github.roamswent.roam.ui.explore
 import android.Manifest
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,6 +31,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
 import coil.ImageLoader
@@ -247,8 +255,9 @@ class ExploreScreenTest {
 
   /** Verifies that the expanded card shows its full content, scrolls, and minimizes. */
   @Test
-  fun expandedMonumentCardShowsScrollableContentAndMinimizes() {
+  fun expandedMonumentCardShowsOverviewBeforeHistoryAndScrollsAtLargeFontScale() {
     var minimized = false
+    val overview = "An iron landmark overlooking Paris."
     val description = (1..80).joinToString("\n") { "History detail $it" }
     val monument =
         ExploreMonument(
@@ -256,16 +265,20 @@ class ExploreScreenTest {
             name = "Eiffel Tower",
             coordinates = Coordinates(48.85837, 2.29448),
             description = description,
+            overview = overview,
         )
 
     composeTestRule.setContent {
-      SampleAppTheme {
-        ExploreMonumentCard(
-            monument = monument,
-            onDismiss = {},
-            isExpanded = true,
-            onMinimize = { minimized = true },
-        )
+      SampleAppTheme(darkTheme = true, dynamicColor = false) {
+        val density = LocalDensity.current.density
+        CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.8f)) {
+          ExploreMonumentCard(
+              monument = monument,
+              onDismiss = {},
+              isExpanded = true,
+              onMinimize = { minimized = true },
+          )
+        }
       }
     }
 
@@ -274,11 +287,21 @@ class ExploreScreenTest {
         .onNodeWithTag(C.Tag.explore_monument_photo_placeholder, useUnmergedTree = true)
         .assertIsDisplayed()
     composeTestRule.onNodeWithText(description).assertExists()
-    composeTestRule.onNode(hasScrollAction()).assertExists()
-    composeTestRule
-        .onNodeWithContentDescription("Minimize monument information")
-        .assertIsDisplayed()
-        .performClick()
+    val overviewText = composeTestRule.onNodeWithText(overview)
+    val history = composeTestRule.onNodeWithText("History")
+    assertTrue(
+        overviewText.getUnclippedBoundsInRoot().bottom <= history.getUnclippedBoundsInRoot().top
+    )
+    val minimize = composeTestRule.onNodeWithContentDescription("Minimize monument information")
+    minimize.assertIsDisplayed()
+    overviewText.performScrollTo().assertIsDisplayed()
+    history.performScrollTo().assertIsDisplayed()
+    val scroll = composeTestRule.onNode(hasScrollAction())
+    val range = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    assertTrue(range.maxValue() > 0f)
+    scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, range.maxValue()) }
+    composeTestRule.runOnIdle { assertTrue(range.value() > 0f) }
+    minimize.performScrollTo().assertIsDisplayed().performClick()
 
     assertTrue(minimized)
   }
@@ -562,8 +585,8 @@ class ExploreScreenTest {
     composeTestRule
         .onNodeWithText("Turn on location permission to see where you are on the map.")
         .assertIsDisplayed()
-    // The only actions are the profile bubble and the four map filters.
-    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(5)
+    // The only actions are the profile bubble and the five map filters.
+    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(6)
   }
 
   /** Verifies that the unavailable-location message and retry action are shown. */

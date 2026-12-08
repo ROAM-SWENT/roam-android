@@ -273,7 +273,7 @@ private fun MonumentDetails(
     val location =
         when {
           city.isNotEmpty() && country.isNotEmpty() ->
-              stringResource(R.string.explore_friend_city_country, city, country)
+              stringResource(R.string.explore_monument_city_country, city, country)
           city.isNotEmpty() -> city
           else -> country
         }

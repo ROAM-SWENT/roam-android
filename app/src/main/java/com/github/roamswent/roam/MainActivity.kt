@@ -461,6 +461,7 @@ internal fun RoamApp(
                     Routes.EmailVerification,
                     Routes.RegisterProfile,
                     Routes.Onboarding,
+                    Routes.OnboardingReplay,
                 ) &&
             pendingNotificationNavigation != null
     ) {
@@ -644,6 +645,10 @@ internal fun RoamApp(
         val onboardingViewModel: OnboardingViewModel = viewModel { OnboardingViewModel() }
         OnboardingRoute(onboardingViewModel, onFinished = requestPostSignInPermissions)
       }
+      composable(Routes.OnboardingReplay) {
+        val onboardingViewModel: OnboardingViewModel = viewModel { OnboardingViewModel() }
+        OnboardingRoute(onboardingViewModel, onFinished = { navController.popBackStack() })
+      }
       composable(Routes.Home) {
         val homeViewModel: HomeViewModel = viewModel {
           HomeViewModel(
@@ -678,6 +683,9 @@ internal fun RoamApp(
               recentScans = recentScans,
               onRecentScanClick = { guideId ->
                 navController.navigate(Routes.monumentDetail(guideId))
+              },
+              onPresentationCardClick = {
+                navController.navigate(Routes.OnboardingReplay) { launchSingleTop = true }
               },
           )
         }
@@ -1079,6 +1087,9 @@ internal fun RoamApp(
                 locationPermissionController = explorePermissionController,
                 onSharedMonumentClick = { ownerUid, guideId ->
                   navController.navigate(Routes.sharedMonumentDetail(ownerUid, guideId))
+                },
+                onPersonalMonumentClick = { guideId ->
+                  navController.navigate(Routes.monumentDetail(guideId))
                 },
             )
           }

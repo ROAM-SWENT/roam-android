@@ -571,7 +571,7 @@ class ExploreViewModelNearbyTest {
   @Test
   fun selectingFiltersPersistsChangesWithoutRequeryingNearbyAndCanReturnToAll() =
       runTest(dispatcher) {
-        val initial = ExploreFilterSelection(ExploreFilter.NEARBY)
+        val initial = ExploreFilterSelection(setOf(ExploreFilter.NEARBY))
         val writes = mutableListOf<ExploreFilterSelection>()
         val viewModel =
             createViewModel(
@@ -587,16 +587,22 @@ class ExploreViewModelNearbyTest {
         runCurrent()
         assertEquals(cathedral, viewModel.filteredMap.value.nearby.single().landmark)
 
-        viewModel.selectFilter(ExploreFilter.MINE)
-        viewModel.selectFilter(ExploreFilter.MINE)
+        viewModel.toggleFilter(ExploreFilter.MINE)
+        runCurrent()
+        assertEquals(cathedral, viewModel.filteredMap.value.nearby.single().landmark)
+        viewModel.toggleFilter(ExploreFilter.NEARBY)
         runCurrent()
         assertTrue(viewModel.filteredMap.value.nearby.isEmpty())
-        viewModel.selectFilter(ExploreFilter.ALL)
+        viewModel.toggleFilter(ExploreFilter.ALL)
         runCurrent()
         assertEquals(cathedral, viewModel.filteredMap.value.nearby.single().landmark)
         assertEquals(listOf(lausanne), landmarks.requests)
         assertEquals(
-            listOf(ExploreFilterSelection(ExploreFilter.MINE), ExploreFilterSelection()),
+            listOf(
+                initial.toggle(ExploreFilter.MINE),
+                ExploreFilterSelection(setOf(ExploreFilter.MINE)),
+                ExploreFilterSelection(),
+            ),
             writes,
         )
       }

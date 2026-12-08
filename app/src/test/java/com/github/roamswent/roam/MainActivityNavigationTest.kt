@@ -211,6 +211,45 @@ class MainActivityNavigationTest {
     assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
   }
 
+  /** The Home card replays onboarding for existing users, and finishing returns to Home. */
+  @Test
+  fun homeCardReplaysOnboardingThenReturnsHome() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).performClick()
+
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+  }
+
+  /** Get started on the replay returns to Home without any permission prompt. */
+  @Test
+  fun onboardingReplayGetStartedReturnsHomeWithoutPermissionRequest() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = mock())),
+        onNavControllerReady = { navController[0] = it },
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).performClick()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+
+    repeat(5) { composeTestRule.onNodeWithTag(C.Tag.onboarding_next).performClick() }
+
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertEquals(listOf(Routes.Home), backStackRoutes(checkNotNull(navController[0])))
+    assertNull(shadowOf(composeTestRule.activity).lastRequestedPermission)
+  }
+
   /** Onboarding runs before the location permission prompt, which follows Get started. */
   @Test
   fun onboardingGetStartedRequestsLocationPermission() {
@@ -2456,6 +2495,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
@@ -2552,6 +2592,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     try {
       every { RoamFirestore.instance } returns firestore
       every { FirebaseAuth.getInstance() } returns auth
@@ -2646,6 +2687,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
@@ -2683,6 +2725,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     val guide =
         Guide(
             id = "guide-1",
@@ -2729,6 +2772,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride =
@@ -2881,6 +2925,7 @@ class MainActivityNavigationTest {
               coEvery { repository.getFriends() } returns emptyList()
               coEvery { repository.getIncomingRequests() } returns emptyList()
               coEvery { repository.getOutgoingRequests() } returns emptyList()
+              coEvery { repository.getBlockedUids() } returns emptySet()
             }
     val privateProfileRepository =
         object : ProfileRepository {

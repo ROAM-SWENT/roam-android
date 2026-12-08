@@ -59,6 +59,7 @@ class FriendsViewModelTest {
     coEvery { friendsRepository.getFriends() } returns emptyList()
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     coEvery { leaderboardRepository.getFriendsLeaderboard() } returns listOf(friendEntry, selfEntry)
   }
 
@@ -237,6 +238,7 @@ class FriendsViewModelTest {
             listOf(Friendship("friendship", "friend"))
         coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
         coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+        coEvery { friendsRepository.getBlockedUids() } returns emptySet()
         coEvery { profilesRepository.getProfile("friend") } returns
             PublicProfile("friend", "FriendName", avatarBytes = avatarBytes)
         coEvery { profilesRepository.searchProfiles("Friend") } returns
@@ -974,5 +976,124 @@ class FriendsViewModelTest {
         viewModel.setLeaderboardVisible(true)
         advanceUntilIdle()
         coVerify(exactly = 2) { leaderboardRepository.getFriendsLeaderboard() }
+      }
+
+  @Test
+  fun blockUserBlocksThenReloadsWithoutTheFriend() =
+      runTest(dispatcher) {
+        var blocked = emptySet<String>()
+        coEvery { friendsRepository.getFriends() } answers
+            {
+              if (blocked.isEmpty()) listOf(Friendship("f", "friend")) else emptyList()
+            }
+        coEvery { friendsRepository.getBlockedUids() } answers { blocked }
+        coEvery { friendsRepository.blockUser("friend") } answers { blocked = setOf("friend") }
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        viewModel.blockUser(viewModel.uiState.value.friends.single())
+        advanceUntilIdle()
+
+        coVerify { friendsRepository.blockUser("friend") }
+        assertTrue(viewModel.uiState.value.friends.isEmpty())
+        assertEquals(listOf("friend"), viewModel.uiState.value.blockedUsers.map { it.id })
+        assertEquals("User blocked.", viewModel.uiState.value.message)
+      }
+
+  @Test
+  fun unblockUserRemovesTheUserFromBlockedUsers() =
+      runTest(dispatcher) {
+        var blocked = setOf("target")
+        coEvery { friendsRepository.getBlockedUids() } answers { blocked }
+        coEvery { friendsRepository.unblockUser("target") } answers { blocked = emptySet() }
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.blockedUsers.size)
+
+        viewModel.unblockUser(FriendUser("target", "name-target"))
+        advanceUntilIdle()
+
+        coVerify { friendsRepository.unblockUser("target") }
+        assertTrue(viewModel.uiState.value.blockedUsers.isEmpty())
+        assertEquals("User unblocked.", viewModel.uiState.value.message)
+      }
+
+  @Test
+  fun blockedUsersAreHiddenFromIncomingRequestsAndSearch() =
+      runTest(dispatcher) {
+        coEvery { friendsRepository.getBlockedUids() } returns setOf("bad")
+        coEvery { friendsRepository.getIncomingRequests() } returns
+            listOf(
+                RepositoryFriendRequest("r1", "bad", "self"),
+                RepositoryFriendRequest("r2", "good", "self"),
+            )
+        coEvery { profilesRepository.searchProfiles(any()) } returns
+            listOf(PublicProfile("bad", "Bad"), PublicProfile("good", "Good"))
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        viewModel.searchUsers("g")
+        advanceUntilIdle()
+
+        assertEquals(listOf("good"), viewModel.uiState.value.incomingRequests.map { it.user.id })
+        assertEquals(listOf("good"), viewModel.uiState.value.searchResults.map { it.user.id })
+      }
+
+  @Test
+  fun blockingAUserInSearchResultsRemovesThemFromThem() =
+      runTest(dispatcher) {
+        var blocked = emptySet<String>()
+        coEvery { friendsRepository.getBlockedUids() } answers { blocked }
+        coEvery { friendsRepository.blockUser("target") } answers { blocked = setOf("target") }
+        coEvery { profilesRepository.searchProfiles(any()) } returns
+            listOf(PublicProfile("target", "Target"), PublicProfile("other", "Other"))
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+        viewModel.searchUsers("t")
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.searchResults.size)
+
+        viewModel.blockUser(FriendUser("target", "Target"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("other"), viewModel.uiState.value.searchResults.map { it.user.id })
+        assertEquals(setOf("target"), viewModel.uiState.value.blockedUids)
+      }
+
+  @Test
+  fun blockedUserWithoutProfileIsListedWithTheirUid() =
+      runTest(dispatcher) {
+        coEvery { friendsRepository.getBlockedUids() } returns setOf("ghost")
+        coEvery { profilesRepository.getProfile("ghost") } returns null
+        coEvery { profilesRepository.searchProfiles(any()) } returns
+            listOf(PublicProfile("ghost", "Ghost"))
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+        viewModel.searchUsers("g")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(FriendUser("ghost", "ghost")),
+            viewModel.uiState.value.blockedUsers,
+        )
+        assertTrue(viewModel.uiState.value.searchResults.isEmpty())
+      }
+
+  @Test
+  fun blockFailureIsReportedAndKeepsState() =
+      runTest(dispatcher) {
+        coEvery { friendsRepository.blockUser("x") } throws IllegalStateException("boom")
+        val viewModel = viewModel()
+
+        viewModel.blockUser(FriendUser("x", "X"))
+        advanceUntilIdle()
+
+        assertEquals("boom", viewModel.uiState.value.error?.message)
+        assertFalse(viewModel.uiState.value.isMutating)
       }
 }

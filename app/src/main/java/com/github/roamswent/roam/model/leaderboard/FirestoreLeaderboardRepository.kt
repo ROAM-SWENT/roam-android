@@ -8,6 +8,9 @@ import com.github.roamswent.roam.model.friend.FriendRepositoryException
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.xp.FirestoreXpRepository
+import com.github.roamswent.roam.model.xp.LevelCalculator
+import com.github.roamswent.roam.model.xp.XpRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
@@ -50,6 +53,7 @@ class FirestoreLeaderboardRepository(
     private val friendRepository: FriendRepository = FirestoreFriendRepository(firestore, auth),
     private val publicProfileRepository: PublicProfileRepository =
         FirestorePublicProfileRepository(firestore, auth),
+    private val xpRepository: XpRepository = FirestoreXpRepository(firestore, auth),
 ) : LeaderboardRepository {
 
   /**
@@ -93,8 +97,10 @@ class FirestoreLeaderboardRepository(
   }
 
   /**
-   * Ranks the signed-in user and their accepted friends with [rankLeaderboard]. Profiles are loaded
-   * in parallel. A friend without a public profile is left out, as there is no username to show.
+   * Ranks the signed-in user and their accepted friends with [rankLeaderboard], by level first.
+   * Levels come from [xpRepository]; a user whose XP cannot be read ranks at level 1. Profiles and
+   * XP are loaded in parallel. A friend without a public profile is left out, as there is no
+   * username to show.
    *
    * @throws LeaderboardException.UnauthenticatedUser if no user is signed in.
    * @throws LeaderboardException.ProfileNotRegistered if the signed-in user has no public profile.
@@ -105,16 +111,28 @@ class FirestoreLeaderboardRepository(
     val uid = requireCurrentUid()
     return withFirestoreErrors {
       val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct() - uid
-      val (currentProfile, friendProfiles) =
+      val (currentProfile, friendProfiles, levels) =
           coroutineScope {
             val current = async { publicProfileRepository.getProfile(uid) }
             val friends = friendUids.map { async { publicProfileRepository.getProfile(it) } }
-            current.await() to friends.awaitAll()
+            val levels = (friendUids + uid).associateWith { async { levelOf(it) } }
+            Triple(current.await(), friends.awaitAll(), levels.mapValues { it.value.await() })
           }
       if (currentProfile == null) throw LeaderboardException.ProfileNotRegistered()
-      rankLeaderboard(listOf(currentProfile) + friendProfiles.filterNotNull())
+      val profilesToRank = listOf(currentProfile) + friendProfiles.filterNotNull()
+      rankLeaderboard(profilesToRank, levels)
     }
   }
+
+  /** The level of [uid], or [DEFAULT_LEVEL] when its XP is unreadable or invalid. */
+  private suspend fun levelOf(uid: String): Int =
+      try {
+        LevelCalculator.getLevel(xpRepository.getXpForUser(uid).totalXp)
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (exception: Exception) {
+        DEFAULT_LEVEL
+      }
 
   private fun requireCurrentUid(): String =
       auth.currentUser?.uid?.takeIf(String::isNotBlank)

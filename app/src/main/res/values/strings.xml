@@ -75,6 +75,12 @@
     <string name="friends_remove_confirmation_title">Remove friend?</string>
     <string name="friends_remove_confirmation_message">Are you sure you want to delete %1$s?</string>
     <string name="friends_cancel_action">Cancel</string>
+    <string name="friends_block_user">Block user</string>
+    <string name="friends_block_confirmation_title">Block user?</string>
+    <string name="friends_block_confirmation_message">%1$s will be removed from your friends and will no longer be able to send you requests or follow you.</string>
+    <string name="friends_blocked_users_title">Blocked users</string>
+    <string name="friends_unblock_user">Unblock</string>
+    <string name="friends_unblock_user_description">Unblock %1$s</string>
     <string name="friends_dismiss_action">Dismiss</string>
     <string name="friends_view_collection_description">View monuments shared by %1$s</string>
     <string name="friend_profile_title">%1$s\'s profile</string>
@@ -104,6 +110,7 @@
         <item quantity="one">%1$d monument</item>
         <item quantity="other">%1$d monuments</item>
     </plurals>
+    <string name="friends_leaderboard_level">Level %1$d</string>
     <string name="friends_leaderboard_you">You</string>
     <string name="friends_leaderboard_empty_title">Explore together</string>
     <string name="friends_leaderboard_empty_message">Add friends to see who has verified the most monuments.</string>
@@ -164,6 +171,12 @@
     <string name="explore_filter_friends">Friends</string>
     <string name="explore_filter_nearby">Nearby</string>
     <string name="explore_filter_everyone">Everyone</string>
+    <string name="explore_show_friends_card">Show Friends summary</string>
+    <string name="explore_hide_friends_card">Hide Friends summary</string>
+    <string name="explore_show_nearby_card">Show Nearby recommendations</string>
+    <string name="explore_hide_nearby_card">Hide Nearby recommendations</string>
+    <string name="explore_expand_nearby_card">Expand Nearby recommendations</string>
+    <string name="explore_compact_nearby_card">Return to compact Nearby recommendations</string>
     <string name="explore_friends_loading">Loading shared monuments…</string>
     <string name="explore_friends_load_error">Couldn’t load shared monuments.</string>
     <string name="explore_filter_empty">No monuments match these filters.</string>
@@ -190,19 +203,26 @@
     <string name="explore_nearby_service_error">Couldn’t load nearby monuments</string>
     <string name="explore_nearby_distance_metres">%1$d m away</string>
     <string name="explore_nearby_distance_kilometres">%1$.1f km away</string>
-    <string name="explore_friend_pin_overflow" translatable="false">+%1$d</string>
+    <string name="explore_pin_overflow" translatable="false">+%1$d</string>
     <string name="explore_friend_pin_group_marker">%1$s (%2$d shared guides)</string>
     <string name="explore_friend_pin_unknown_owner">Friend %1$d</string>
     <string name="explore_friend_scanned_by">Scanned by %1$s</string>
-    <string name="explore_friend_view_guide">View guide</string>
+    <string name="explore_view_guide">View guide</string>
+    <string name="explore_monument_group_marker">%1$s (%2$d guides)</string>
+    <string name="explore_monument_scan_you">You</string>
+    <string name="explore_monument_read_your_guide">Read your guide</string>
+    <plurals name="explore_monument_scanned_by_you_and_friends">
+        <item quantity="one">Scanned by you and %1$d friend</item>
+        <item quantity="other">Scanned by you and %1$d friends</item>
+    </plurals>
     <string name="explore_friend_read_guide">Read their guide</string>
     <string name="explore_friend_wishlist_add">Add to wishlist</string>
     <string name="explore_friend_wishlist_saved">On your wishlist</string>
     <string name="explore_friend_wishlist_error">Could not add to your wishlist. Try again.</string>
     <string name="explore_friend_wishlist_check_error">Could not check your wishlist.</string>
     <string name="explore_friend_collection_info">A friend\'s scan can\'t join your collection. Scan the monument yourself to collect it.</string>
-    <string name="explore_friend_city_country">%1$s, %2$s</string>
-    <string name="explore_friend_location_unavailable">Location unavailable</string>
+    <string name="explore_monument_city_country">%1$s, %2$s</string>
+    <string name="explore_monument_location_unavailable">Location unavailable</string>
     <string name="explore_friend_wishlisted_by">Wishlisted by %1$s</string>
     <plurals name="explore_friend_scanned_count">
         <item quantity="one">Scanned by %1$d friend</item>
