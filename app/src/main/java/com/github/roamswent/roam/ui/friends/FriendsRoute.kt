@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
@@ -44,7 +45,8 @@ private val NO_SHARED_GUIDE_CLICK: (ownerUid: String, guideId: String) -> Unit =
  * repositories rather than building its own.
  *
  * The Shared with you segment is only set up, and its monuments only loaded, once it is first
- * shown. [onSharedGuideClicked] receives the owner and the id of the guide to open.
+ * shown. [onSharedGuideClicked] receives the owner and the id of the guide to open. Without an
+ * [achievementEvaluator], achievements are evaluated against Firestore, created on first use.
  */
 @Composable
 fun FriendsRoute(
@@ -60,6 +62,7 @@ fun FriendsRoute(
     monumentSharingRepository: MonumentSharingRepository? = null,
     wishlistRepository: WishlistRepository? = null,
     onSharedGuideClicked: (ownerUid: String, guideId: String) -> Unit = NO_SHARED_GUIDE_CLICK,
+    achievementEvaluator: AchievementEvaluator? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -81,9 +84,10 @@ fun FriendsRoute(
         SharedPreferencesPendingAchievementEvaluationStore(context.applicationContext)
       }
   val resolvedAchievementEvaluator =
-      remember(resolvedFriendRepository) {
-        DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
-            .asLazyEvaluator()
+      remember(achievementEvaluator, resolvedFriendRepository) {
+        achievementEvaluator
+            ?: DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
+                .asLazyEvaluator()
       }
   val viewModel: FriendsViewModel = viewModel {
     FriendsViewModel(

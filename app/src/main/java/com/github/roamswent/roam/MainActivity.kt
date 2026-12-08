@@ -55,6 +55,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.basemap.AssetOfflineBaseMapRepository
@@ -65,6 +66,7 @@ import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.LocationProvider
@@ -84,9 +86,11 @@ import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.theme.DataStoreThemePreferencesRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
+import com.github.roamswent.roam.model.wishlist.FriendWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.resources.C
@@ -247,6 +251,10 @@ internal data class RoamAppTestOverrides(
     val notificationInstallationRepository: NotificationInstallationRepository? = null,
     val privateProfileRepository: ProfileRepository? = null,
     val authRepository: AuthRepository? = null,
+    val leaderboardRepository: LeaderboardRepository? = null,
+    val achievementEvaluator: AchievementEvaluator? = null,
+    val friendWishlistRepository: FriendWishlistRepository? = null,
+    val showcaseRepository: ShowcaseRepository? = null,
 )
 
 @Composable
@@ -693,10 +701,11 @@ internal fun RoamApp(
       composable(Routes.EditShowcase) {
         val showcaseViewModel: EditShowcaseViewModel = viewModel {
           EditShowcaseViewModel(
-              FirestoreShowcaseRepository(
-                  savedGuideRepository = savedGuideRepository.value,
-                  locationNameResolver = AndroidLocationNameResolver(context),
-              )
+              testOverrides?.showcaseRepository
+                  ?: FirestoreShowcaseRepository(
+                      savedGuideRepository = savedGuideRepository.value,
+                      locationNameResolver = AndroidLocationNameResolver(context),
+                  )
           )
         }
         EditShowcaseScreen(
@@ -815,6 +824,8 @@ internal fun RoamApp(
               profileAvatarBytes = avatarBytes,
               onProfileClicked = onProfileClicked,
               onPickFromGallery = pickFromGallery,
+              achievementEvaluator = testOverrides?.achievementEvaluator,
+              friendWishlistRepository = testOverrides?.friendWishlistRepository,
           )
         }
       }
@@ -832,6 +843,7 @@ internal fun RoamApp(
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
               monumentSharingProvider = monumentSharingProvider,
+              achievementEvaluator = testOverrides?.achievementEvaluator,
           )
         }
       }
@@ -876,6 +888,8 @@ internal fun RoamApp(
               publicProfileRepository = publicProfileRepository,
               monumentSharingRepository = monumentSharingRepository,
               wishlistRepository = testOverrides?.wishlistRepository,
+              leaderboardRepository = testOverrides?.leaderboardRepository,
+              achievementEvaluator = testOverrides?.achievementEvaluator,
           )
         }
       }
