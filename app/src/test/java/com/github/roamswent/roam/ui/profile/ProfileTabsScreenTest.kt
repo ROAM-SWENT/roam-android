@@ -425,9 +425,14 @@ class ProfileTabsScreenTest {
   fun settingsScreen_showsXpLevelCardFromTheXpViewModel() {
     val repository = FakeXpRepository(mutableListOf({ UserXp(450) }))
 
-    withEagerMain { renderProfileScreen(xpViewModel = XpViewModel(repository)) }
+    withEagerMain {
+      renderProfileScreen(
+          profileOverviewViewModel = loadedOverviewViewModel(),
+          xpViewModel = XpViewModel(repository),
+      )
+    }
 
-    awaitTag(C.Tag.xp_level_card)
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).performScrollTo()
     composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertExists()
     composeTestRule.onNodeWithText("Level 3").assertExists()
   }
@@ -438,12 +443,14 @@ class ProfileTabsScreenTest {
         FakeXpRepository(mutableListOf({ throw IllegalStateException("offline") }, { UserXp(450) }))
 
     withEagerMain {
-      renderProfileScreen(xpViewModel = XpViewModel(repository))
+      renderProfileScreen(
+          profileOverviewViewModel = loadedOverviewViewModel(),
+          xpViewModel = XpViewModel(repository),
+      )
 
-      awaitTag(C.Tag.xp_level_card_error)
       composeTestRule.onNodeWithTag(C.Tag.xp_level_card_retry).performScrollTo().performClick()
 
-      awaitTag(C.Tag.xp_level_card)
+      composeTestRule.onNodeWithTag(C.Tag.xp_level_card).performScrollTo()
       assertEquals(2, repository.observes)
     }
   }
@@ -462,10 +469,11 @@ class ProfileTabsScreenTest {
     }
   }
 
-  private fun awaitTag(tag: String) {
-    composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-    }
+  private fun loadedOverviewViewModel(): ProfileOverviewViewModel {
+    val overviewViewModel = mock<ProfileOverviewViewModel>()
+    whenever(overviewViewModel.uiState)
+        .thenReturn(MutableStateFlow(ProfileOverviewUiState(hasLoaded = true)))
+    return overviewViewModel
   }
 
   private fun renderProfileScreen(
