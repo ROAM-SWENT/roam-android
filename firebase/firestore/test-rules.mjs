@@ -2741,10 +2741,14 @@ await expectAllowed(
 
 const achFirstDiscoveryPath = `users/${achOwner.uid}/achievements/first_discovery`;
 
-// 1. Owner writes & immutability
-await expectAllowed(
-  "owner can create valid achievement with REQUEST_TIME",
+// 1. Client writes denied & server-seeded immutability
+await expectDenied(
+  "owner cannot create achievement directly even with valid ID and REQUEST_TIME",
   await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "first_discovery")]),
+);
+await expectAllowed(
+  "server (admin) seeds unlocked achievement for read and immutability tests",
+  await commit("owner", [achievementCreateWrite(achOwner.uid, "first_discovery")]),
 );
 await expectDenied(
   "owner cannot create achievement with unknown catalog ID",

@@ -5,10 +5,11 @@ package com.github.roamswent.roam.model.achievement
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
@@ -20,20 +21,28 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 
 /**
- * Firestore-backed implementation of [AchievementRepository] storing immutable unlock documents
- * under `users/{ownerUid}/achievements/{achievementId}` with server-assigned timestamps.
+ * Firestore-backed implementation of [AchievementRepository] reading immutable unlock documents
+ * under `users/{ownerUid}/achievements/{achievementId}` and delegating achievement unlocks to the
+ * server-side `unlockAchievement` callable Cloud Function.
  *
  * @param firestore The [FirebaseFirestore] instance (defaults to [RoamFirestore.instance]).
  * @param auth The [FirebaseAuth] instance providing the currently signed-in user.
+ * @param functions Optional [FirebaseFunctions] instance for invoking `unlockAchievement` (defaults
+ *   to the `europe-west1` instance associated with [auth]'s Firebase app).
  */
 class FirestoreAchievementRepository(
     private val firestore: FirebaseFirestore = RoamFirestore.instance,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    functions: FirebaseFunctions? = null,
 ) : AchievementRepository {
 
+  private val functionsInstance by lazy {
+    functions ?: FirebaseFunctions.getInstance(auth.app, FUNCTIONS_REGION)
+  }
+
   /**
-   * Idempotently unlocks [achievementId] for the signed-in user inside a Firestore transaction.
-   * Writes a server timestamp only when the document does not yet exist.
+   * Idempotently unlocks [achievementId] for the signed-in user via the `unlockAchievement`
+   * callable Cloud Function, which verifies eligibility server-side before writing.
    *
    * @param achievementId The catalog identifier of the achievement to unlock.
    * @return [UnlockAchievementResult.UNLOCKED] if newly written, or
@@ -41,33 +50,28 @@ class FirestoreAchievementRepository(
    * @throws AchievementRepositoryException.UnauthenticatedUser if no valid signed-in user exists.
    * @throws AchievementRepositoryException.UnknownAchievementId if [achievementId] is not in
    *   [AchievementCatalog].
-   * @throws AchievementRepositoryException.FirestoreFailure if the Firestore transaction fails.
+   * @throws AchievementRepositoryException.RequirementsNotMet if the server rejects the unlock
+   *   because eligibility or account preconditions are not met.
+   * @throws AchievementRepositoryException.FirestoreFailure if the Cloud Function call fails or
+   *   returns an unexpected response.
    */
   override suspend fun unlockAchievement(achievementId: String): UnlockAchievementResult {
-    val uid = requireCurrentUid()
+    requireCurrentUid()
     if (!AchievementCatalog.isValidId(achievementId)) {
       throw AchievementRepositoryException.UnknownAchievementId(achievementId)
     }
 
-    return withFirestoreErrors {
-      val docRef = achievementsCollection(uid).document(achievementId)
-      firestore
-          .runTransaction { tx ->
-            val snapshot = tx.get(docRef)
-            if (snapshot.exists()) {
-              UnlockAchievementResult.ALREADY_UNLOCKED
-            } else {
-              tx.set(
-                  docRef,
-                  mapOf(
-                      ID_FIELD to achievementId,
-                      UNLOCKED_AT_FIELD to FieldValue.serverTimestamp(),
-                  ),
-              )
-              UnlockAchievementResult.UNLOCKED
-            }
-          }
-          .await()
+    return withFirestoreErrors(achievementId = achievementId) {
+      val result =
+          functionsInstance
+              .getHttpsCallable(UNLOCK_ACHIEVEMENT_FUNCTION)
+              .call(mapOf(ACHIEVEMENT_ID_FIELD to achievementId))
+              .await()
+      when (val status = (result.data as? Map<*, *>)?.get(STATUS_FIELD) as? String) {
+        STATUS_ALREADY_UNLOCKED -> UnlockAchievementResult.ALREADY_UNLOCKED
+        STATUS_UNLOCKED -> UnlockAchievementResult.UNLOCKED
+        else -> throw IllegalStateException("Unexpected unlockAchievement response status: $status")
+      }
     }
   }
 
@@ -199,6 +203,7 @@ class FirestoreAchievementRepository(
 
   private suspend fun <T> withFirestoreErrors(
       isForeignRead: Boolean = false,
+      achievementId: String? = null,
       operation: suspend () -> T,
   ): T =
       try {
@@ -207,6 +212,24 @@ class FirestoreAchievementRepository(
         throw exception
       } catch (exception: AchievementRepositoryException) {
         throw exception
+      } catch (exception: FirebaseFunctionsException) {
+        when (exception.code) {
+          FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+              throw AchievementRepositoryException.UnauthenticatedUser()
+          FirebaseFunctionsException.Code.INVALID_ARGUMENT ->
+              if (achievementId != null) {
+                throw AchievementRepositoryException.UnknownAchievementId(achievementId)
+              } else {
+                throw AchievementRepositoryException.FirestoreFailure(exception)
+              }
+          FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
+              if (achievementId != null) {
+                throw AchievementRepositoryException.RequirementsNotMet(achievementId, exception)
+              } else {
+                throw AchievementRepositoryException.FirestoreFailure(exception)
+              }
+          else -> throw AchievementRepositoryException.FirestoreFailure(exception)
+        }
       } catch (exception: FirebaseFirestoreException) {
         if (isForeignRead && exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
           throw AchievementRepositoryException.PermissionDenied()
@@ -221,6 +244,12 @@ class FirestoreAchievementRepository(
     const val ACHIEVEMENTS_COLLECTION = "achievements"
     const val ID_FIELD = "id"
     const val UNLOCKED_AT_FIELD = "unlockedAt"
+    const val FUNCTIONS_REGION = "europe-west1"
+    const val UNLOCK_ACHIEVEMENT_FUNCTION = "unlockAchievement"
+    const val ACHIEVEMENT_ID_FIELD = "achievementId"
+    const val STATUS_FIELD = "status"
+    const val STATUS_UNLOCKED = "UNLOCKED"
+    const val STATUS_ALREADY_UNLOCKED = "ALREADY_UNLOCKED"
     val UID_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
   }
 }

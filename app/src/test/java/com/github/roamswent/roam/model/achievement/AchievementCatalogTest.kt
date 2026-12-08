@@ -132,36 +132,47 @@ class AchievementCatalogTest {
   }
 
   @Test
-  fun catalogIds_matchValidAchievementIdInFirestoreRulesExactly() {
-    val rulesFile = locateFirestoreRules()
-    val rulesContent = rulesFile.readText()
-    val functionMatch =
-        Regex("""function\s+validAchievementId\([^)]*\)\s*\{[^}]*\[([^\]]*)\]""").find(rulesContent)
-            ?: error("Could not find validAchievementId list in ${rulesFile.path}")
+  fun catalogEntries_matchServerAchievementCatalogInCloudFunctionsExactly() {
+    val serverFile = locateServerAchievementsFile()
+    val serverContent = serverFile.readText()
+    val catalogBlockMatch =
+        Regex("""export\s+const\s+ACHIEVEMENT_CATALOG[^=]*=\s*\{([\s\S]*?)\};""")
+            .find(serverContent)
+            ?: error("Could not find ACHIEVEMENT_CATALOG in ${serverFile.path}")
 
-    val parsedIds =
-        Regex("""'([^']+)'""")
-            .findAll(functionMatch.groupValues[1])
-            .map { it.groupValues[1] }
+    val entryMatches =
+        Regex("""(\w+)\s*:\s*\{\s*metric\s*:\s*"([A-Z_]+)"\s*,\s*target\s*:\s*(\d+)\s*,?\s*\}""")
+            .findAll(catalogBlockMatch.groupValues[1])
             .toList()
 
+    val parsedIds = entryMatches.map { it.groupValues[1] }
     assertEquals(
-        "Duplicate IDs found in validAchievementId",
+        "Duplicate IDs found in server ACHIEVEMENT_CATALOG",
         parsedIds.size,
         parsedIds.toSet().size,
     )
-    assertEquals(AchievementCatalog.ids, parsedIds.toSet())
+
+    val serverCatalog = entryMatches.associate { match ->
+      val id = match.groupValues[1]
+      val metric = match.groupValues[2]
+      val target = match.groupValues[3].toInt()
+      id to (metric to target)
+    }
+    val clientCatalog =
+        AchievementCatalog.all.associate { definition ->
+          definition.id to (definition.condition.metric.name to definition.condition.targetCount)
+        }
+
+    assertEquals(clientCatalog, serverCatalog)
   }
 
-  private fun locateFirestoreRules(): File {
+  private fun locateServerAchievementsFile(): File {
     val candidates =
         listOf(
-            File("firebase/firestore/firestore.rules"),
-            File("../firebase/firestore/firestore.rules"),
+            File("functions/src/achievements.ts"),
+            File("../functions/src/achievements.ts"),
         )
     return candidates.firstOrNull { it.isFile }
-        ?: error(
-            "Could not locate firebase/firestore/firestore.rules from ${File(".").absolutePath}"
-        )
+        ?: error("Could not locate functions/src/achievements.ts from ${File(".").absolutePath}")
   }
 }
