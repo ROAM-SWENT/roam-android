@@ -36,13 +36,7 @@ class FirestoreFriendProfileRepository(
     val profile = publicProfileRepository.getProfile(friendUid) ?: return null
     val selection =
         try {
-          firestore
-              .collection(PUBLIC_PROFILES_COLLECTION)
-              .document(friendUid)
-              .collection(SHOWCASE_COLLECTION)
-              .document(SHOWCASE_DOCUMENT)
-              .get()
-              .await()
+          selectionDocument(friendUid).get().await()
         } catch (exception: CancellationException) {
           throw exception
         } catch (exception: FirebaseFirestoreException) {
@@ -57,18 +51,21 @@ class FirestoreFriendProfileRepository(
     val sharesGuides = selection.getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
 
     val showcase = selectedIds.mapNotNull { guideId ->
-      val guide = if (sharesGuides) getShowcasedGuide(friendUid, guideId) else null
+      val thumbnail = metadataById[guideId]
+      val guide =
+          if (sharesGuides) readShowcasedGuide(friendUid, guideId, thumbnail?.photoBytes) else null
       if (guide != null) {
         FriendShowcaseEntry(
             id = guide.id,
             title = guide.monumentName,
             // The copy has no coordinates: the owner resolved the city when saving the showcase.
-            location = metadataById[guideId]?.location.orEmpty(),
-            photoBytes = guide.photoBytes,
+            location = thumbnail?.location.orEmpty(),
+            photoReference = thumbnail?.photoReference,
+            photoBytes = thumbnail?.photoBytes,
             wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
         )
       } else {
-        metadataById[guideId]?.let { metadata ->
+        thumbnail?.let { metadata ->
           FriendShowcaseEntry(
               id = guideId,
               title = metadata.title,
@@ -89,26 +86,51 @@ class FirestoreFriendProfileRepository(
 
   override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? {
     requireCurrentUser()
+    // The copy has no photo: the guide shows the thumbnail of its showcase entry.
+    val thumbnail =
+        refusedAsNull { selectionDocument(friendUid).get().await() }
+            ?.get(SHOWCASE_METADATA_FIELD)
+            .asMetadataById()[guideId]
+            ?.photoBytes
+    return readShowcasedGuide(friendUid, guideId, thumbnail)
+  }
+
+  /** Reads the copy of [guideId] that [friendUid] shows, with [thumbnail] as its photo. */
+  private suspend fun readShowcasedGuide(
+      friendUid: String,
+      guideId: String,
+      thumbnail: ByteArray?,
+  ): Guide? {
     val copy =
-        try {
-          firestore
-              .collection(PUBLIC_PROFILES_COLLECTION)
-              .document(friendUid)
-              .collection(SHOWCASE_COLLECTION)
-              .document(SHOWCASE_DOCUMENT)
+        refusedAsNull {
+          selectionDocument(friendUid)
               .collection(ShowcasedGuides.COLLECTION)
               .document(guideId)
               .get()
               .await()
-        } catch (exception: FirebaseFirestoreException) {
-          // The rules refuse the copy once the showcase stops sharing it or the user loses access
-          // to the showcase: the guide is then simply not shown.
-          if (exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return null
-          throw exception
-        }
+        } ?: return null
     val fields = copy.data ?: return null
-    return ShowcasedGuides.fromFields(copy.id, fields)
+    return ShowcasedGuides.fromFields(copy.id, fields, thumbnail)
   }
+
+  /**
+   * Runs [read], or returns null when the rules refuse it: they refuse a copy once the showcase
+   * stops sharing it or the user loses access to the showcase, and the guide is then not shown.
+   */
+  private suspend fun <T> refusedAsNull(read: suspend () -> T): T? =
+      try {
+        read()
+      } catch (exception: FirebaseFirestoreException) {
+        if (exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null
+        else throw exception
+      }
+
+  private fun selectionDocument(friendUid: String) =
+      firestore
+          .collection(PUBLIC_PROFILES_COLLECTION)
+          .document(friendUid)
+          .collection(SHOWCASE_COLLECTION)
+          .document(SHOWCASE_DOCUMENT)
 
   private fun requireCurrentUser() {
     checkNotNull(auth.currentUser) { "A signed-in user is required." }

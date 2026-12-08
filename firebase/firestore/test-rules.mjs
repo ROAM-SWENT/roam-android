@@ -120,7 +120,6 @@ function showcasedGuideWrite(uid, guideId, extraFields = {}) {
     update: {
       name: documentName(showcasedGuidePath(uid, guideId)),
       fields: fields({
-        photo: Buffer.from([1, 2, 3]),
         monumentName: "Guide one",
         confidence: 0.9,
         history: "History",
@@ -619,6 +618,12 @@ await expectDenied(
   "showcased guide copy cannot carry the guide's location",
   await commit(owner.token, [
     showcasedGuideWrite(owner.uid, "guide-one", { location: { latitude: 1, longitude: 2 } }),
+  ]),
+);
+await expectDenied(
+  "showcased guide copy cannot carry the guide's photo",
+  await commit(owner.token, [
+    showcasedGuideWrite(owner.uid, "guide-one", { photo: Buffer.from([1, 2, 3]) }),
   ]),
 );
 await expectDenied(

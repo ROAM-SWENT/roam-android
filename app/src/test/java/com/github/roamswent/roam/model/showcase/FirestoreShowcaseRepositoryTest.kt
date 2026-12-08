@@ -232,6 +232,8 @@ class FirestoreShowcaseRepositoryTest {
     // A copy never carries the guide's location, favourite flag or sharing state.
     assertEquals(ShowcasedGuides.toFields(first), copied.captured)
     assertFalse("location" in copied.captured)
+    // Nor its photo, which would store it twice: friends see the showcase thumbnail.
+    assertFalse("photo" in copied.captured)
     assertFalse("isFavorite" in copied.captured)
     assertFalse("shareAudience" in copied.captured)
     // The guide left out of the selection and the deleted guide lose their copy.

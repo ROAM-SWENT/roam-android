@@ -98,7 +98,13 @@ class FirestoreFriendProfileRepositoryTest {
     every { snapshot.getBoolean("shareGuides") } returns true
     every { snapshot.get("showcaseMetadata") } returns
         listOf(
-            mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva, Switzerland"),
+            mapOf(
+                "id" to "guide-1",
+                "title" to "Tower",
+                "location" to "Geneva, Switzerland",
+                "photoReference" to "photo-reference",
+                "photo" to Blob.fromBytes(THUMBNAIL),
+            ),
         )
 
     val repository =
@@ -112,27 +118,26 @@ class FirestoreFriendProfileRepositoryTest {
     assertEquals(PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7), result.profile)
     assertEquals(
         listOf(
-                FriendShowcaseEntry(
-                    "guide-1",
-                    "Tower",
-                    "Geneva, Switzerland",
-                    wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", guide),
-                ),
-                // The copy has no coordinates, and the city comes only from the metadata.
-                FriendShowcaseEntry(
-                    "guide-3",
-                    "Tower",
-                    "",
-                    wishlistKey =
-                        WishlistMonumentKey.forSharedGuide("friend-1", guide.copy(id = "guide-3")),
-                ),
-            )
-            .map { it.copy(photoBytes = null) },
-        result.showcase.map { it.copy(photoBytes = null) },
+            // The copy has no photo: the entry keeps the showcase thumbnail.
+            FriendShowcaseEntry(
+                "guide-1",
+                "Tower",
+                "Geneva, Switzerland",
+                photoReference = "photo-reference",
+                photoBytes = THUMBNAIL,
+                wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", guide),
+            ),
+            // The copy has no coordinates, and the city comes only from the metadata.
+            FriendShowcaseEntry(
+                "guide-3",
+                "Tower",
+                "",
+                wishlistKey =
+                    WishlistMonumentKey.forSharedGuide("friend-1", guide.copy(id = "guide-3")),
+            ),
+        ),
+        result.showcase,
     )
-    result.showcase.forEach { entry ->
-      assertTrue(entry.photoBytes?.contentEquals(byteArrayOf(1)) == true)
-    }
     verify(exactly = 1) { document.get() }
   }
 
@@ -164,15 +169,30 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
-  fun getShowcasedGuideReadsTheCopyOrReturnsNull() = runTest {
-    val document = mockk<DocumentReference>()
+  fun getShowcasedGuideReadsTheCopyWithTheShowcaseThumbnail() = runTest {
     val guide = guide("guide-1").copy(wikidataId = "Q243", overview = "Overview")
-    val repository = repository(document = document, copies = listOf(guide))
+    val other = guide("guide-2")
+    val repository =
+        repository(
+            document =
+                selectionWithMetadata(
+                    mapOf(
+                        "id" to "guide-1",
+                        "title" to "Tower",
+                        "location" to "",
+                        "photo" to Blob.fromBytes(THUMBNAIL),
+                    )
+                ),
+            copies = listOf(guide, other),
+        )
 
     val copy = checkNotNull(repository.getShowcasedGuide("friend-1", "guide-1"))
+    // A guide whose entry has no thumbnail has no photo.
+    val withoutThumbnail = checkNotNull(repository.getShowcasedGuide("friend-1", "guide-2"))
 
-    assertEquals(guide.copy(location = null, photoBytes = copy.photoBytes), copy)
-    assertTrue(copy.photoBytes.contentEquals(guide.photoBytes))
+    assertEquals(guide.copy(location = null, photoBytes = THUMBNAIL), copy)
+    assertTrue(copy.photoBytes.contentEquals(THUMBNAIL))
+    assertTrue(withoutThumbnail.photoBytes.isEmpty())
     assertNull(repository.getShowcasedGuide("friend-1", "missing"))
   }
 
@@ -201,7 +221,11 @@ class FirestoreFriendProfileRepositoryTest {
 
   @Test
   fun otherCopyReadFailuresAreReported() = runTest {
-    val repository = repository(copyFailure = FirebaseFirestoreException.Code.UNAVAILABLE)
+    val repository =
+        repository(
+            document = selectionWithMetadata(),
+            copyFailure = FirebaseFirestoreException.Code.UNAVAILABLE,
+        )
     var failed = false
     try {
       repository.getShowcasedGuide("friend-1", "guide-1")
@@ -480,6 +504,13 @@ class FirestoreFriendProfileRepositoryTest {
     )
   }
 
+  /** A showcase selection whose entries have the given [metadata]. */
+  private fun selectionWithMetadata(vararg metadata: Map<String, Any>): DocumentReference {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcaseMetadata") } returns metadata.toList()
+    return mockk { every { get() } returns Tasks.forResult(snapshot) }
+  }
+
   private fun guide(id: String): Guide =
       Guide(
           id = id,
@@ -497,5 +528,9 @@ class FirestoreFriendProfileRepositoryTest {
     val user = mockk<FirebaseUser>()
     every { auth.currentUser } returns user
     return auth
+  }
+
+  private companion object {
+    val THUMBNAIL = byteArrayOf(9, 8, 7)
   }
 }

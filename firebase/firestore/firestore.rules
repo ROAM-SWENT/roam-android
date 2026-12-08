@@ -81,15 +81,14 @@ service cloud.firestore {
       return selection.get('shareGuides', false) == true && guideId in selection.showcase;
     }
 
-    // A showcased guide is a copy of what the guide screen shows. It never carries the guide's
-    // location, favourite flag or sharing state.
+    // A showcased guide is a copy of the guide's text. It never carries the guide's location,
+    // favourite flag or sharing state, nor its photo: the showcase thumbnail stands in for it.
     function validShowcasedGuide(data) {
-      return data.keys().hasAll(['photo', 'monumentName', 'confidence', 'history', 'facts', 'culture'])
+      return data.keys().hasAll(['monumentName', 'confidence', 'history', 'facts', 'culture'])
         && data.keys().hasOnly([
-          'photo', 'monumentName', 'confidence', 'history', 'facts', 'culture', 'sections',
+          'monumentName', 'confidence', 'history', 'facts', 'culture', 'sections',
           'interestCount', 'overview', 'timeline', 'discoveryDate', 'wikidataId', 'language'
         ])
-        && data.photo is bytes
         && data.monumentName is string
         && data.history is string
         && data.facts is list
