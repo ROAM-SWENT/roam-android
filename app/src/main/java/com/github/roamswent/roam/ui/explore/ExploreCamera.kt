@@ -1,11 +1,12 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
 import com.github.roamswent.roam.model.location.Coordinates
 import kotlin.math.floor
 import kotlin.math.log2
 
-/** What the Explore camera is framing; the camera only moves when this changes. */
+/** The source used for automatic Explore camera framing. */
 internal enum class ExploreCameraFocus {
   /** The user's current location. */
   USER,

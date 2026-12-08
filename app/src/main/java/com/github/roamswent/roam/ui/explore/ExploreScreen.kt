@@ -9,6 +9,7 @@ package com.github.roamswent.roam.ui.explore
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -55,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,6 +107,7 @@ import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.offlineMapBorder
 import com.github.roamswent.roam.ui.theme.offlineMapLand
 import com.github.roamswent.roam.ui.theme.offlineMapWater
+import com.github.roamswent.roam.ui.theme.photoButtonContainer
 import com.github.roamswent.roam.ui.theme.screenBackground
 import com.github.roamswent.roam.ui.theme.secondaryText
 import com.google.android.gms.maps.model.CameraPosition
@@ -255,7 +259,7 @@ internal fun exploreMapProperties(isOnline: Boolean, isMyLocationEnabled: Boolea
         mapType = if (isOnline) MapType.NORMAL else MapType.NONE,
     )
 
-/** Hosts Explore's map, filter controls, and mutually exclusive marker and filter panels. */
+/** Hosts Explore's map, filter controls, marker previews, and filter cards. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
@@ -325,11 +329,14 @@ fun ExploreScreen(
     ) {
       val monuments by exploreViewModel.monuments.collectAsState()
       val visibleMonuments = filtered.personal
-      val nearbyMode = filtered.selection.category == ExploreFilter.NEARBY
-      val friendsMode = filtered.selection.category == ExploreFilter.FRIENDS
+      val nearbySelected = filtered.selection.isSelected(ExploreFilter.NEARBY)
+      val friendsSelected = filtered.selection.isSelected(ExploreFilter.FRIENDS)
       val friendsLoaded = filtered.friendsStatus == ExploreFriendsStatus.LOADED
-      val overlayHeight = maxHeight * 0.48f
-      var topOverlayHeight by remember { mutableStateOf(0) }
+      val overlayHeight = maxHeight * EXPLORE_OVERLAY_HEIGHT_FRACTION
+      var friendsCardHidden by rememberSaveable { mutableStateOf(false) }
+      var nearbyCardHidden by rememberSaveable { mutableStateOf(false) }
+      var nearbyCardExpanded by rememberSaveable { mutableStateOf(false) }
+      var topOverlayHeight by remember { mutableIntStateOf(0) }
       val mapTopPadding = with(LocalDensity.current) { topOverlayHeight.toDp() }
       val monumentsLoaded by exploreViewModel.monumentsLoaded.collectAsState()
       val userLocation = exploreUserLocation(uiState)
@@ -354,32 +361,52 @@ fun ExploreScreen(
       val selectedGroup = scanKey?.let { key ->
         monumentGroups.firstOrNull { group -> group.pins.any { it.key == key } }
       }
-      val selectedMonument = selectedMonumentForId(visibleMonuments, personalId)
-      val nearbyLandmarks = if (canShowNearby) filtered.nearby.map { it.landmark } else emptyList()
+      val wishlistId = (selection as? ExploreMarkerSelection.Wishlist)?.key
+      val selectedWishlist = filtered.wishlist.firstOrNull { it.item.monumentKey == wishlistId }
+      val selectedPersonal = selectedMonumentForId(visibleMonuments, personalId)
+      val selectedMonument = selectedPersonal ?: selectedWishlist?.monument
+      val nearbyLandmarks = if (canShowNearby) filtered.nearbyMarkers else emptyList()
       val showNearbyMarkers by
           remember(cameraPositionState) {
             derivedStateOf { cameraPositionState.position.zoom >= EXPLORE_NEARBY_MIN_ZOOM }
           }
-      val nearbyId = (selection as? ExploreMarkerSelection.Nearby)?.id
+      val nearbySelection = selection as? ExploreMarkerSelection.Nearby
       val selectedNearby =
-          if (showNearbyMarkers) nearbyLandmarks.firstOrNull { it.id == nearbyId } else null
+          if (showNearbyMarkers || nearbySelection?.awaitingZoom == true) {
+            nearbyLandmarks.firstOrNull { it.id == nearbySelection?.id }
+          } else null
+      val renderedNearby = if (showNearbyMarkers) nearbyLandmarks else listOfNotNull(selectedNearby)
       val hasVisibleSelection =
           selectedGroup != null || selectedMonument != null || selectedNearby != null
-      LaunchedEffect(selection, hasVisibleSelection) { if (!hasVisibleSelection) selection = null }
+      val showNearbyCard = nearbySelected && !nearbyCardHidden
+      val isNearbyExpanded = showNearbyCard && nearbyCardExpanded && !hasVisibleSelection
+      val showFriendsSummary =
+          friendsSelected &&
+              !friendsCardHidden &&
+              (friendsLoaded || filtered.summaryOwners.isNotEmpty())
+      val restoreFriends = friendsSelected && friendsCardHidden
+      val restoreNearby = nearbySelected && nearbyCardHidden
+      BackHandler(enabled = isNearbyExpanded) { nearbyCardExpanded = false }
+      LaunchedEffect(selection, hasVisibleSelection, showNearbyMarkers) {
+        if (!hasVisibleSelection) {
+          selection = null
+        } else if (showNearbyMarkers && nearbySelection?.awaitingZoom == true) {
+          selection = nearbySelection.copy(awaitingZoom = false)
+        }
+      }
       var isExpanded by remember(selection) { mutableStateOf(false) }
       val isPreviewExpanded = isExpanded && (selectedMonument != null || selectedGroup != null)
       val artworkOwners =
-          remember(monumentGroups, friendsMode) {
-            if (friendsMode) emptySet()
-            else buildSet { monumentGroups.forEach { addAll(it.visibleOwnerUids) } }
+          remember(monumentGroups) {
+            buildSet { monumentGroups.forEach { addAll(it.visibleOwnerUids) } }
           }
       val artwork = mutableMapOf<String?, MarkerAvatarArtwork>()
       if (null in artworkOwners) {
         artwork[null] = rememberMarkerAvatarArtwork(profileName, profileAvatarBytes)
       }
-      val artworkFriends = if (friendsMode) filtered.friendOptions else filtered.friends
+      val artworkFriends = if (friendsSelected) filtered.friendOptions else filtered.friends
       artworkFriends.forEach { friend ->
-        if (friendsMode || friend.ownerUid in artworkOwners) {
+        if (friendsSelected || friend.ownerUid in artworkOwners) {
           key(friend.ownerUid) {
             artwork[friend.ownerUid] =
                 rememberMarkerAvatarArtwork(friend.profile?.username, friend.profile?.avatarBytes)
@@ -400,7 +427,10 @@ fun ExploreScreen(
         GoogleMap(
             modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.explore_map },
             cameraPositionState = cameraPositionState,
-            contentPadding = PaddingValues(top = if (isPreviewExpanded) 0.dp else mapTopPadding),
+            contentPadding =
+                PaddingValues(
+                    top = if (isPreviewExpanded || isNearbyExpanded) 0.dp else mapTopPadding
+                ),
             properties =
                 exploreMapProperties(
                     isOnline = isOnline,
@@ -411,9 +441,9 @@ fun ExploreScreen(
             mapColorScheme = exploreMapColorScheme(MaterialTheme.isDark),
         ) {
           if (!isOnline) OfflineBaseMap(offlineBaseMap)
-          if (showNearbyMarkers && nearbyLandmarks.isNotEmpty()) {
+          if (renderedNearby.isNotEmpty()) {
             val icon = rememberNearbyMarkerIcon()
-            nearbyLandmarks.forEach { landmark ->
+            renderedNearby.forEach { landmark ->
               key(landmark.id) {
                 val position = landmark.coordinates.toLatLng()
                 val state = remember { MarkerState(position = position) }
@@ -423,9 +453,9 @@ fun ExploreScreen(
                     state = state,
                     title = landmark.name,
                     icon = if (selected) null else icon,
-                    anchor = if (selected) EXPLORE_PIN_ANCHOR else NEARBY_MARKER_ANCHOR,
+                    anchor = EXPLORE_PIN_ANCHOR,
                     tag = "${C.Tag.explore_nearby_marker}_${landmark.id}",
-                    zIndex = exploreMarkerZIndex(selected, isNearby = true),
+                    zIndex = ExploreMarkerPriority.NEARBY.zIndex(selected),
                     onClick = {
                       selection = ExploreMarkerSelection.Nearby(landmark.id)
                       true
@@ -440,9 +470,24 @@ fun ExploreScreen(
               ExploreMonumentMarker(
                   monument = monument,
                   state = remember(position) { MarkerState(position = position) },
-                  isSelected = selectedMonument?.guideId == monument.guideId,
+                  isSelected = selectedPersonal?.guideId == monument.guideId,
                   onClick = {
                     selection = ExploreMarkerSelection.Scan(null to monument.guideId)
+                    true
+                  },
+              )
+            }
+          }
+          filtered.wishlist.forEach { (item, monument) ->
+            key(ExploreFilter.WISHLIST, item.monumentKey) {
+              val position = monument.coordinates.toLatLng()
+              ExploreMonumentMarker(
+                  monument = monument,
+                  state = remember(position) { MarkerState(position = position) },
+                  isSelected = selectedWishlist?.item?.monumentKey == item.monumentKey,
+                  priority = ExploreMarkerPriority.WISHLIST,
+                  onClick = {
+                    selection = ExploreMarkerSelection.Wishlist(item.monumentKey)
                     true
                   },
               )
@@ -477,7 +522,10 @@ fun ExploreScreen(
                           ),
                   icon = if (selected) null else icon,
                   anchor = EXPLORE_PIN_ANCHOR,
-                  zIndex = exploreMarkerZIndex(selected),
+                  zIndex =
+                      (if (group.hasPersonal) ExploreMarkerPriority.PERSONAL
+                          else ExploreMarkerPriority.FRIEND)
+                          .zIndex(selected),
                   onClick = {
                     selection = ExploreMarkerSelection.Scan(groupId)
                     true
@@ -503,25 +551,8 @@ fun ExploreScreen(
             )
           }
         }
-        if (
-            selectedGroup == null &&
-                selectedMonument == null &&
-                selectedNearby == null &&
-                friendsMode &&
-                (friendsLoaded || filtered.summaryOwners.isNotEmpty())
-        ) {
-          ExploreFriendSummary(
-              filtered.summaryMonumentCount,
-              filtered.summaryOwners,
-              artwork,
-              Modifier.align(Alignment.BottomCenter)
-                  .heightIn(max = overlayHeight)
-                  .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE)
-                  .verticalScroll(rememberScrollState()),
-          )
-        }
       }
-      if (!isPreviewExpanded) {
+      if (!isPreviewExpanded && !isNearbyExpanded) {
         Column(
             Modifier.align(Alignment.TopStart)
                 .heightIn(max = overlayHeight)
@@ -529,16 +560,18 @@ fun ExploreScreen(
                 .verticalScroll(rememberScrollState())
         ) {
           ExploreFilterControls(
-              filtered,
+              filtered.selection,
+              filtered.friendOptions,
               artwork,
-              exploreViewModel::selectFilter,
-              exploreViewModel::selectFriend,
+              exploreViewModel::toggleFilter,
+              exploreViewModel::toggleFriend,
           )
-          if (!nearbyMode) {
+          if (!nearbySelected || nearbyCardHidden) {
             ExploreLocationStatus(state = uiState, onRetry = exploreViewModel::retryLocation)
           }
           if (
-              filtered.selection.category == ExploreFilter.ALL &&
+              (filtered.selection.isSelected(ExploreFilter.ALL) ||
+                  nearbySelected && nearbyCardHidden) &&
                   canShowNearby &&
                   uiState is ExploreUiState.LocationAvailable
           ) {
@@ -548,7 +581,7 @@ fun ExploreScreen(
                 onRetry = exploreViewModel::retryNearbyLandmarks,
             )
           }
-          if (friendsMode && !friendsLoaded && filtered.summaryOwners.isEmpty()) {
+          if (friendsSelected && !friendsLoaded && filtered.summaryOwners.isEmpty()) {
             val message =
                 if (filtered.friendsStatus == ExploreFriendsStatus.LOADING)
                     R.string.explore_friends_loading
@@ -569,11 +602,12 @@ fun ExploreScreen(
             }
           }
           if (
-              !nearbyMode &&
-                  (filtered.selection.category == ExploreFilter.MINE || friendsLoaded) &&
+              !nearbySelected &&
+                  (!filtered.selection.includes(ExploreFilter.FRIENDS) || friendsLoaded) &&
                   monumentsLoaded &&
                   visibleMonuments.isEmpty() &&
-                  filtered.friends.isEmpty() &&
+                  filtered.monumentGroups.isEmpty() &&
+                  filtered.wishlist.isEmpty() &&
                   nearbyLandmarks.isEmpty()
           ) {
             ExplorePreviewSurface(Modifier.testTag("explore_filter_empty"), isExpanded = false) {
@@ -586,21 +620,88 @@ fun ExploreScreen(
           }
         }
       }
-      if (nearbyMode && selectedNearby == null) {
-        ExploreNearbySheet(
-            entries = if (canShowNearby) filtered.nearby else emptyList(),
-            state = nearbyState,
-            permissionGranted = canShowNearby,
-            locationLoading = uiState is ExploreUiState.Loading,
-            location = nearbyPosition ?: userLocation,
-            isOnline = isOnline,
-            refreshing = refreshing,
-            onRefresh = exploreViewModel::refreshNearbyLandmarks,
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .heightIn(max = overlayHeight)
-                    .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE),
-        )
+      if (
+          !hasVisibleSelection &&
+              (showNearbyCard || showFriendsSummary || restoreFriends || restoreNearby)
+      ) {
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .then(
+                    if (isNearbyExpanded) Modifier.fillMaxHeight()
+                    else
+                        Modifier.heightIn(max = overlayHeight)
+                            .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE)
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          if (showNearbyCard) {
+            ExploreNearbySheet(
+                entries = if (canShowNearby) filtered.nearby else emptyList(),
+                state = nearbyState,
+                permissionGranted = canShowNearby,
+                locationLoading = uiState is ExploreUiState.Loading,
+                location = nearbyPosition ?: userLocation,
+                isOnline = isOnline,
+                refreshing = refreshing,
+                onRefresh = exploreViewModel::refreshNearbyLandmarks,
+                onSelect = { id ->
+                  filtered.nearbyMarkerTarget(id)?.let { target ->
+                    val camera = cameraPositionState.position
+                    val zoomingToNearby =
+                        (target.selection as? ExploreMarkerSelection.Nearby)?.takeIf {
+                          camera.zoom < EXPLORE_NEARBY_MIN_ZOOM
+                        }
+                    selection = zoomingToNearby?.copy(awaitingZoom = true) ?: target.selection
+                    cameraPositionState.position =
+                        CameraPosition.Builder(camera)
+                            .target(target.coordinates.toLatLng())
+                            .zoom(
+                                if (zoomingToNearby != null) EXPLORE_NEARBY_MIN_ZOOM
+                                else camera.zoom
+                            )
+                            .build()
+                  }
+                },
+                expanded = isNearbyExpanded,
+                onToggleExpanded = { nearbyCardExpanded = !nearbyCardExpanded },
+                onHide = {
+                  nearbyCardHidden = true
+                  nearbyCardExpanded = false
+                },
+                modifier = if (isNearbyExpanded) Modifier else Modifier.weight(1f, fill = false),
+            )
+          }
+          if (!isNearbyExpanded && showFriendsSummary) {
+            ExploreFriendSummary(
+                monumentCount = filtered.summaryMonumentCount,
+                onHide = { friendsCardHidden = true },
+                owners = filtered.summaryOwners,
+                artwork = artwork,
+                modifier =
+                    Modifier.heightIn(max = overlayHeight * FRIEND_SUMMARY_HEIGHT_FRACTION)
+                        .verticalScroll(rememberScrollState()),
+            )
+          }
+          if (!isNearbyExpanded && (restoreFriends || restoreNearby)) {
+            Column(
+                Modifier.heightIn(max = overlayHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = EXPLORE_PREVIEW_PADDING),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              if (restoreFriends) {
+                ExploreRestoreCardButton(R.string.explore_show_friends_card) {
+                  friendsCardHidden = false
+                }
+              }
+              if (restoreNearby) {
+                ExploreRestoreCardButton(R.string.explore_show_nearby_card) {
+                  nearbyCardHidden = false
+                }
+              }
+            }
+          }
+        }
       }
       selectedNearby?.let { landmark ->
         ExploreNearbyPreview(
@@ -619,6 +720,13 @@ fun ExploreScreen(
             isExpanded = isExpanded,
             onExpand = { isExpanded = true },
             onMinimize = { isExpanded = false },
+            onViewGuide =
+                selectedWishlist?.item?.let { item ->
+                  {
+                    selection = null
+                    onSharedMonumentClick(item.sourceOwnerUid, item.sourceGuideId)
+                  }
+                },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
       }
@@ -626,29 +734,22 @@ fun ExploreScreen(
   }
 }
 
-/** Identifies the one marker selection that can be active on the Explore map. */
-private sealed interface ExploreMarkerSelection {
-  /** Selects a scan by owner and guide ID, including when it belongs to a stack. */
-  data class Scan(val key: Pair<String?, String>) : ExploreMarkerSelection
+internal val EXPLORE_PIN_ANCHOR = Offset(0.5f, 1f)
 
-  /** Selects a Nearby recommendation by its landmark ID. */
-  data class Nearby(val id: String) : ExploreMarkerSelection
+/** Drawing layers for unselected markers, with an override shared by every selected marker. */
+internal enum class ExploreMarkerPriority(private val layer: Float) {
+  NEARBY(0f),
+  WISHLIST(1f),
+  FRIEND(2f),
+  PERSONAL(3f);
+
+  /** Returns the drawing layer for the marker's current selection state. */
+  fun zIndex(selected: Boolean): Float = if (selected) SELECTED_MARKER_Z_INDEX else layer
 }
 
-internal val EXPLORE_PIN_ANCHOR = Offset(0.5f, 1f)
-private val NEARBY_MARKER_ANCHOR = Offset(0.5f, 0.5f)
-
-private const val NEARBY_MARKER_Z_INDEX = -1f
-private const val SCAN_MARKER_Z_INDEX = 0f
-private const val SELECTED_MARKER_Z_INDEX = 1f
-
-/** Raises the selected pin above all categories while keeping Nearby below scans. */
-internal fun exploreMarkerZIndex(isSelected: Boolean, isNearby: Boolean = false): Float =
-    when {
-      isSelected -> SELECTED_MARKER_Z_INDEX
-      isNearby -> NEARBY_MARKER_Z_INDEX
-      else -> SCAN_MARKER_Z_INDEX
-    }
+private const val SELECTED_MARKER_Z_INDEX = 4f
+private const val EXPLORE_OVERLAY_HEIGHT_FRACTION = 0.48f
+private const val FRIEND_SUMMARY_HEIGHT_FRACTION = 0.45f
 
 internal val EXPLORE_CARD_DOCK_CLEARANCE = 36.dp
 
@@ -715,6 +816,7 @@ internal fun ExploreMonumentCard(
     isExpanded: Boolean = false,
     onExpand: () -> Unit = {},
     onMinimize: () -> Unit = {},
+    onViewGuide: (() -> Unit)? = null,
 ) {
   ExplorePreviewSurface(modifier, isExpanded, onExpand) {
     if (isExpanded) {
@@ -743,6 +845,9 @@ internal fun ExploreMonumentCard(
         if (monument.description.isNotBlank()) {
           GuideHistory(monument.description)
         }
+        onViewGuide?.let {
+          TextButton(onClick = it) { Text(stringResource(R.string.explore_view_guide)) }
+        }
       }
     } else {
       Row(
@@ -764,6 +869,9 @@ internal fun ExploreMonumentCard(
               maxLines = 4,
               overflow = TextOverflow.Ellipsis,
           )
+          onViewGuide?.let {
+            TextButton(onClick = it) { Text(stringResource(R.string.explore_view_guide)) }
+          }
         }
         ExplorePreviewDismissButton(isExpanded = false, onClick = onDismiss)
       }
@@ -807,7 +915,7 @@ internal fun ExplorePreviewSurface(
           modifier
               .fillMaxWidth()
               .then(
-                  if (onExpand != null) {
+                  if (isExpanded || onExpand != null) {
                     Modifier.padding(
                         top = if (isExpanded) EXPLORE_CARD_DOCK_CLEARANCE else 0.dp,
                         bottom = EXPLORE_CARD_DOCK_CLEARANCE,
@@ -824,6 +932,21 @@ internal fun ExplorePreviewSurface(
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
   ) {
     content()
+  }
+}
+
+/** Restores a hidden Explore card from the dock-side controls. */
+@Composable
+private fun ExploreRestoreCardButton(label: Int, onClick: () -> Unit) {
+  Button(
+      onClick = onClick,
+      colors =
+          ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.photoButtonContainer,
+              contentColor = MaterialTheme.accentIcon,
+          ),
+  ) {
+    Text(stringResource(label), fontWeight = FontWeight.SemiBold)
   }
 }
 

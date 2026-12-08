@@ -59,11 +59,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Draws Explore's monument pin with a photo or the shared landmark placeholder. */
 @Composable
 internal fun ExploreMonumentMarker(
     monument: ExploreMonument,
     state: MarkerState,
     isSelected: Boolean,
+    priority: ExploreMarkerPriority = ExploreMarkerPriority.PERSONAL,
     onClick: () -> Boolean,
 ) {
   val context = LocalContext.current
@@ -143,7 +145,7 @@ internal fun ExploreMonumentMarker(
       title = monument.name,
       icon = if (isSelected) null else markerIcon,
       anchor = EXPLORE_PIN_ANCHOR,
-      zIndex = exploreMarkerZIndex(isSelected),
+      zIndex = priority.zIndex(isSelected),
       onClick = { _ -> onClick() },
   )
 }

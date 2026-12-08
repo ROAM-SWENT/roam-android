@@ -240,6 +240,7 @@ class ExploreViewModel(
                 sourceGuideId = pin.monument.guideId,
                 monumentName = pin.monument.name,
                 addedAt = System.currentTimeMillis(),
+                location = pin.monument.coordinates,
             )
         )
         _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
@@ -353,6 +354,16 @@ class ExploreViewModel(
 
   private val filterSelection = MutableStateFlow(initialFilterSelection)
 
+  /** Retains the last Wishlist snapshot while Explore is paused or the listener reconnects. */
+  private val wishlistItems: StateFlow<List<WishlistItem>> = flow {
+    wishlistRepository?.observeWishlist()?.let { emitAll(it) }
+  }
+      .catch { exception ->
+        if (exception is CancellationException) throw exception
+        Log.w(TAG, "Failed to observe Explore wishlist", exception)
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
   /** Map and summary state; selecting a filter only recomputes from existing snapshots. */
   internal val filteredMap: StateFlow<ExploreFilteredMap> =
       combine(
@@ -360,7 +371,8 @@ class ExploreViewModel(
               savedGuides,
               friendMonuments,
               nearbyLandmarks,
-          ) { selection, guides, friends, nearby ->
+              wishlistItems,
+          ) { selection, guides, friends, nearby, wishlist ->
             val filtered =
                 filterExploreMap(
                     selection,
@@ -368,8 +380,9 @@ class ExploreViewModel(
                     friends.friends,
                     nearby,
                     friends.status,
+                    wishlist,
                 )
-            // Once a complete snapshot removes a friend, keep Everyone selected on later reloads.
+            // Prune unavailable friends only after receiving a complete snapshot.
             if (filtered.selection != selection && filterSelection.value == selection) {
               updateFilters(filtered.selection)
             }
@@ -387,14 +400,14 @@ class ExploreViewModel(
               ),
           )
 
-  /** Shows a category and retains the friend preference for the next visit to Friends. */
-  internal fun selectFilter(category: ExploreFilter) {
-    updateFilters(filterSelection.value.copy(category = category))
+  /** Toggles a category or resets the selection with All. */
+  internal fun toggleFilter(category: ExploreFilter) {
+    updateFilters(filterSelection.value.toggle(category))
   }
 
-  /** Shows Everyone or the selected friend's shared monuments. */
-  internal fun selectFriend(uid: String?) {
-    updateFilters(filterSelection.value.copy(friendUid = uid))
+  /** Toggles a friend or restores Everyone. */
+  internal fun toggleFriend(uid: String?) {
+    updateFilters(filterSelection.value.toggleFriend(uid))
   }
 
   private fun updateFilters(selection: ExploreFilterSelection) {
