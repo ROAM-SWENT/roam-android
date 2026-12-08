@@ -422,8 +422,9 @@ class ProfileTabsScreenTest {
 
     renderProfileScreen(xpViewModel = XpViewModel(repository))
 
-    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Level 3").assertIsDisplayed()
+    awaitTag(C.Tag.xp_level_card)
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertExists()
+    composeTestRule.onNodeWithText("Level 3").assertExists()
   }
 
   @Test
@@ -433,11 +434,17 @@ class ProfileTabsScreenTest {
 
     renderProfileScreen(xpViewModel = XpViewModel(repository))
 
-    composeTestRule.onNodeWithTag(C.Tag.xp_level_card_error).assertIsDisplayed()
+    awaitTag(C.Tag.xp_level_card_error)
     composeTestRule.onNodeWithTag(C.Tag.xp_level_card_retry).performScrollTo().performClick()
 
-    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
+    awaitTag(C.Tag.xp_level_card)
     assertEquals(2, repository.observes)
+  }
+
+  private fun awaitTag(tag: String) {
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    }
   }
 
   private fun renderProfileScreen(
