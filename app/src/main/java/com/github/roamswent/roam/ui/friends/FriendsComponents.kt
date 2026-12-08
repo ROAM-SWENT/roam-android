@@ -5,20 +5,16 @@
 
 package com.github.roamswent.roam.ui.friends
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,11 +65,15 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.LeaderboardRow
 import com.github.roamswent.roam.ui.components.PillTab
 import com.github.roamswent.roam.ui.components.PillTabSelector
 import com.github.roamswent.roam.ui.components.ProfileBubble
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
+import com.github.roamswent.roam.ui.components.UserCardRow
+import com.github.roamswent.roam.ui.components.cardBackgroundColor
+import com.github.roamswent.roam.ui.components.textPrimaryColor
 import com.github.roamswent.roam.ui.theme.HomeAccentGreen
 import com.github.roamswent.roam.ui.theme.LoadingTextPrimary
 import com.github.roamswent.roam.ui.theme.OnBrand
@@ -327,80 +326,6 @@ private fun LeaderboardList(
 }
 
 @Composable
-private fun LeaderboardRow(entry: LeaderboardEntry, isCurrentUser: Boolean) {
-  val rankDescription = stringResource(R.string.friends_leaderboard_rank_description, entry.rank)
-  Surface(
-      modifier =
-          Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-            testTag =
-                if (isCurrentUser) C.Tag.friends_leaderboard_current_user_row
-                else C.Tag.friends_leaderboard_row
-          },
-      shape = RoundedCornerShape(16.dp),
-      color = cardBackgroundColor(),
-      border = if (isCurrentUser) BorderStroke(2.dp, MaterialTheme.accentIcon) else null,
-  ) {
-    // LeaderboardEntry carries no avatar yet, so the row shows the username's initial.
-    UserCardRow(
-        username = entry.username,
-        avatarBytes = null,
-        leading = {
-          Text(
-              text = stringResource(R.string.friends_leaderboard_rank, entry.rank),
-              modifier =
-                  Modifier.widthIn(min = 36.dp).semantics { contentDescription = rankDescription },
-              color = MaterialTheme.accentIcon,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-          )
-        },
-        subtitle = {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = stringResource(R.string.friends_leaderboard_level, entry.level),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { testTag = C.Tag.friends_leaderboard_level },
-                color = MaterialTheme.accentIcon,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text =
-                    pluralStringResource(
-                        R.plurals.friends_leaderboard_monument_count,
-                        entry.verifiedMonumentCount,
-                        entry.verifiedMonumentCount,
-                    ),
-                modifier = Modifier.weight(1f, fill = false),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.secondaryText,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-          }
-        },
-    ) {
-      if (isCurrentUser) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.accentContainer,
-            contentColor = MaterialTheme.onAccentContainer,
-        ) {
-          Text(
-              text = stringResource(R.string.friends_leaderboard_you),
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Bold,
-          )
-        }
-      }
-    }
-  }
-}
-
-@Composable
 private fun LeaderboardEmptyState(onAddFriendsClicked: () -> Unit) {
   Card(
       modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friends_leaderboard_empty },
@@ -457,43 +382,6 @@ private fun LeaderboardErrorNotice() {
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         style = MaterialTheme.typography.bodyMedium,
     )
-  }
-}
-
-/**
- * Avatar and username of a user card, between optional [leading] and [trailing] content. The avatar
- * spans the username and the optional [subtitle] shown below it.
- */
-@Composable
-private fun UserCardRow(
-    username: String,
-    avatarBytes: ByteArray?,
-    leading: @Composable RowScope.() -> Unit = {},
-    subtitle: (@Composable ColumnScope.() -> Unit)? = null,
-    trailing: @Composable RowScope.() -> Unit = {},
-) {
-  Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    leading()
-    ProfilePicture(
-        name = username,
-        avatarBytes = avatarBytes,
-        modifier = Modifier.size(52.dp),
-    )
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-          text = username,
-          color = textPrimaryColor(),
-          style = MaterialTheme.typography.titleMedium,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-      )
-      subtitle?.invoke(this)
-    }
-    trailing()
   }
 }
 
@@ -839,15 +727,6 @@ private fun FriendRow(
 @Composable
 internal fun screenBackgroundColor() =
     if (MaterialTheme.isDark) MaterialTheme.colorScheme.background else ScreenBackground
-
-@Composable
-internal fun cardBackgroundColor() =
-    if (MaterialTheme.isDark) MaterialTheme.colorScheme.surfaceVariant
-    else MaterialTheme.colorScheme.surface
-
-@Composable
-internal fun textPrimaryColor() =
-    if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurface else LoadingTextPrimary
 
 private const val LEADERBOARD_ERROR_KEY = "leaderboard_error"
 private const val LEADERBOARD_EMPTY_KEY = "leaderboard_empty"
