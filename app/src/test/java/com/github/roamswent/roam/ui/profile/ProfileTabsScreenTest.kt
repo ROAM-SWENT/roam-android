@@ -40,9 +40,14 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -420,7 +425,7 @@ class ProfileTabsScreenTest {
   fun settingsScreen_showsXpLevelCardFromTheXpViewModel() {
     val repository = FakeXpRepository(mutableListOf({ UserXp(450) }))
 
-    renderProfileScreen(xpViewModel = XpViewModel(repository))
+    withEagerMain { renderProfileScreen(xpViewModel = XpViewModel(repository)) }
 
     awaitTag(C.Tag.xp_level_card)
     composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertExists()
@@ -432,13 +437,29 @@ class ProfileTabsScreenTest {
     val repository =
         FakeXpRepository(mutableListOf({ throw IllegalStateException("offline") }, { UserXp(450) }))
 
-    renderProfileScreen(xpViewModel = XpViewModel(repository))
+    withEagerMain {
+      renderProfileScreen(xpViewModel = XpViewModel(repository))
 
-    awaitTag(C.Tag.xp_level_card_error)
-    composeTestRule.onNodeWithTag(C.Tag.xp_level_card_retry).performScrollTo().performClick()
+      awaitTag(C.Tag.xp_level_card_error)
+      composeTestRule.onNodeWithTag(C.Tag.xp_level_card_retry).performScrollTo().performClick()
 
-    awaitTag(C.Tag.xp_level_card)
-    assertEquals(2, repository.observes)
+      awaitTag(C.Tag.xp_level_card)
+      assertEquals(2, repository.observes)
+    }
+  }
+
+  /**
+   * Runs [block] with `Dispatchers.Main` set to an eager dispatcher, so the view model's
+   * `viewModelScope` never depends on a main dispatcher another test left installed.
+   */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun withEagerMain(block: () -> Unit) {
+    Dispatchers.setMain(UnconfinedTestDispatcher())
+    try {
+      block()
+    } finally {
+      Dispatchers.resetMain()
+    }
   }
 
   private fun awaitTag(tag: String) {
