@@ -39,6 +39,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
@@ -96,6 +97,7 @@ import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -139,7 +141,7 @@ class UserJourneyEndToEndTest {
       listOf(
           PERMISSION_CONTROLLER_PACKAGE,
           "com.google.android.permissioncontroller",
-          "com.google.android.packageinstaller",
+          "com.android.packageinstaller",
           "com.google.android.packageinstaller",
       )
   private val allowResourceNames =
@@ -153,23 +155,38 @@ class UserJourneyEndToEndTest {
   private var interestsPromptHandled = false
 
   private fun captureFiles(): List<File> {
-    val directory = File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "captures")
+    val directory =
+        File(ApplicationProvider.getApplicationContext<Context>().cacheDir, CAPTURES_DIRECTORY)
 
     return directory.listFiles()?.filter {
       it.isFile && it.name.startsWith("capture_") && it.extension == "jpg"
     } ?: emptyList()
   }
 
+  @Before
+  fun dismissSystemErrorDialogsBeforeTest() {
+    // A dialog left by the emulator, such as a launcher ANR, would cover the app under test.
+    dismissOtherAppsErrorDialogs(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()))
+  }
+
   @After
   fun clearLocationPermissionDecision() {
-    // Remove saved permission data so it cannot affect another test.
-    ApplicationProvider.getApplicationContext<Context>()
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    // Remove saved permission data, interests and captures so they cannot affect another test.
+    context
         .getSharedPreferences("location_permission", Context.MODE_PRIVATE)
         .edit()
         .clear()
         .commit()
+    context
+        .getSharedPreferences(USER_INTERESTS_PREFERENCES, Context.MODE_PRIVATE)
+        .edit()
+        .clear()
+        .commit()
+    File(context.cacheDir, CAPTURES_DIRECTORY).deleteRecursively()
     galleryImageFile?.delete()
     galleryImageFile = null
+    dismissOtherAppsErrorDialogs(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()))
   }
 
   @Test
@@ -433,6 +450,8 @@ class UserJourneyEndToEndTest {
                   RoamAppTestOverrides(
                       captureSender = services.captureSender,
                       savedGuideRepository = FakeSavedGuideRepository(),
+                      // Scan is blocked offline, and the CI emulator may have no network.
+                      isOnline = true,
                       // Simulate successful sign-in without Firebase, then request permission
                       // through the app's real Android permission controller.
                       onSignInClick = { onSignedIn ->
@@ -1191,16 +1210,13 @@ class UserJourneyEndToEndTest {
     }
     val deadline = SystemClock.uptimeMillis() + POST_SIGN_IN_PROMPTS_TIMEOUT_MS
     while (SystemClock.uptimeMillis() < deadline) {
+      dismissOtherAppsErrorDialogs(device)
       val allowButton = selectors.firstNotNullOfOrNull { device.findObject(it) }
       if (allowButton != null) {
         allowButton.click()
       } else if (
           // A prompt blocks Compose inspection, so look for Home only once none is shown.
-          permissionControllerPackages.none { device.hasObject(By.pkg(it)) } &&
-              composeTestRule
-                  .onAllNodesWithTag(C.Tag.home_screen_container)
-                  .fetchSemanticsNodes()
-                  .isNotEmpty()
+          permissionControllerPackages.none { device.hasObject(By.pkg(it)) } && isHomeShown()
       ) {
         return
       }
@@ -1222,6 +1238,7 @@ class UserJourneyEndToEndTest {
   ): BySelector? {
     val deadline = SystemClock.uptimeMillis() + timeoutMillis
     while (SystemClock.uptimeMillis() < deadline) {
+      dismissOtherAppsErrorDialogs(device)
       selectors
           .firstOrNull { device.findObject(it) != null }
           ?.let {
@@ -1230,6 +1247,46 @@ class UserJourneyEndToEndTest {
       SystemClock.sleep(SELECTOR_POLL_INTERVAL_MS)
     }
     return null
+  }
+
+  /**
+   * Whether Home is shown. While the activity resumes after a system dialog, Compose briefly has no
+   * hierarchy to inspect; that counts as Home not shown yet, so the caller polls again.
+   */
+  private fun isHomeShown(): Boolean =
+      try {
+        composeTestRule
+            .onAllNodesWithTag(C.Tag.home_screen_container)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+      } catch (e: IllegalStateException) {
+        if (e.message?.contains(NO_COMPOSE_HIERARCHIES_MESSAGE) != true) throw e
+        false
+      }
+
+  /**
+   * Closes the ANR or crash dialog of another app, such as "Pixel Launcher isn't responding" on a
+   * cold CI emulator. The dialog is modal and would cover the app under test. A dialog about Roam
+   * itself is a real failure, so the test fails with the window hierarchy instead.
+   */
+  private fun dismissOtherAppsErrorDialogs(device: UiDevice) {
+    repeat(MAX_ERROR_DIALOGS_TO_DISMISS) {
+      val closeButton = device.findObject(By.res(ANDROID_PACKAGE, "aerr_close")) ?: return
+      val title = device.findObject(By.res(ANDROID_PACKAGE, "alertTitle"))?.text.orEmpty()
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val roamLabel = context.applicationInfo.loadLabel(context.packageManager).toString()
+      if (title.contains(roamLabel, ignoreCase = true)) {
+        val hierarchy = File.createTempFile("roam-error-dialog", ".xml")
+        try {
+          device.dumpWindowHierarchy(hierarchy)
+          error("Roam stopped responding or crashed: \"$title\". " + hierarchy.readText())
+        } finally {
+          hierarchy.delete()
+        }
+      }
+      closeButton.click()
+      device.wait(Until.gone(By.res(ANDROID_PACKAGE, "aerr_close")), ERROR_DIALOG_GONE_TIMEOUT_MS)
+    }
   }
 
   // Read permissions from Android's package manager, not from a test-only permission state.
@@ -1274,6 +1331,12 @@ class UserJourneyEndToEndTest {
 
   private companion object {
     const val PERMISSION_CONTROLLER_PACKAGE = "com.android.permissioncontroller"
+    const val ANDROID_PACKAGE = "android"
+    const val USER_INTERESTS_PREFERENCES = "user_interests"
+    const val CAPTURES_DIRECTORY = "captures"
+    const val NO_COMPOSE_HIERARCHIES_MESSAGE = "No compose hierarchies found"
+    const val MAX_ERROR_DIALOGS_TO_DISMISS = 3
+    const val ERROR_DIALOG_GONE_TIMEOUT_MS = 2_000L
     const val PERMISSION_DIALOG_TIMEOUT_MS = 10_000L
     private const val SELECTOR_POLL_INTERVAL_MS = 100L
     private const val POST_SIGN_IN_PROMPTS_TIMEOUT_MS = 20_000L
