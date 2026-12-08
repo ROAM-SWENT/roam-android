@@ -581,4 +581,5 @@
     <string name="monument_detail_tts_missing_voice_message">The voice for this guide\'s language isn\'t installed on your device. Connect to the internet or download it in your text-to-speech settings.</string>
     <string name="monument_detail_tts_open_settings">Open settings</string>
     <string name="monument_detail_tts_dismiss">Dismiss</string>
+    <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
 </resources>

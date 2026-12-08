@@ -4,6 +4,8 @@ package com.github.roamswent.roam.model.tts
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.LocaleManagerCompat
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.update
  * @param context any context; only its application context is kept, so no Activity leaks.
  * @param ttsFactory creates the underlying [TextToSpeech] engine.
  * @param defaultLocaleProvider supplies the fallback locale for speech.
+ * @param isOnlineProvider reports whether the device currently has internet connectivity.
  */
 class AndroidTextToSpeechEngine(
     context: Context,
@@ -35,6 +38,9 @@ class AndroidTextToSpeechEngine(
     private val defaultLocaleProvider: () -> Locale = {
       runCatching { LocaleManagerCompat.getSystemLocales(context.applicationContext ?: context)[0] }
           .getOrNull() ?: Locale.getDefault()
+    },
+    private val isOnlineProvider: () -> Boolean = {
+      isDeviceOnline(context.applicationContext ?: context)
     },
 ) : GuideSpeechEngine {
 
@@ -287,7 +293,8 @@ class AndroidTextToSpeechEngine(
         errorCode == TextToSpeech.ERROR_NOT_INSTALLED_YET ||
             ((errorCode == TextToSpeech.ERROR_NETWORK ||
                 errorCode == TextToSpeech.ERROR_NETWORK_TIMEOUT) &&
-                tts?.voice?.isNetworkConnectionRequired == true)
+                tts?.voice?.isNetworkConnectionRequired == true &&
+                !isOnlineProvider())
     val error =
         if (isMissingOfflineVoice) TtsError.LANGUAGE_UNSUPPORTED else TtsError.SYNTHESIS_ERROR
     sessionId++
@@ -314,3 +321,15 @@ class AndroidTextToSpeechEngine(
     mutableState.update { current -> TtsEngineState(playbackState, error ?: current.error) }
   }
 }
+
+private fun isDeviceOnline(context: Context): Boolean = runCatching {
+  val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+  if (manager == null) {
+    true
+  } else {
+    manager
+        .getNetworkCapabilities(manager.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+  }
+}
+    .getOrDefault(true)

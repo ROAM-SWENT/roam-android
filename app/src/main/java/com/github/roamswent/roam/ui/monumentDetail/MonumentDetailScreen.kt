@@ -56,6 +56,7 @@ import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.tts.TtsError
+import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
 import com.github.roamswent.roam.ui.collection.WishlistMutationSuccess
@@ -317,61 +318,75 @@ fun MonumentDetailScreen(
         onSharingErrorShown()
       }
     }
-    ttsBinding?.state?.error?.let { ttsError ->
-      val errorMessageRes =
-          when (ttsError) {
-            TtsError.LANGUAGE_UNSUPPORTED -> R.string.monument_detail_tts_missing_voice_message
-            TtsError.SYNTHESIS_ERROR -> R.string.monument_detail_tts_playback_error
-            TtsError.INIT_FAILED -> R.string.monument_detail_tts_init_error
-          }
-      AlertDialog(
-          onDismissRequest = ttsBinding.onErrorShown,
-          shape = RoundedCornerShape(20.dp),
-          containerColor = MaterialTheme.guidePanel,
-          titleContentColor = MaterialTheme.guideHeading,
-          textContentColor = MaterialTheme.secondaryText,
-          title = {
-            Text(
-                text = stringResource(R.string.monument_detail_tts_missing_voice_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-          },
-          text = {
-            Text(
-                text = stringResource(errorMessageRes),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-          },
-          confirmButton = {
-            Button(
-                onClick = {
-                  ttsBinding.onErrorShown()
-                  ttsBinding.onOpenTtsSettings()
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.profileTabActiveContainer,
-                        contentColor = MaterialTheme.profileTabActiveContent,
-                    ),
-            ) {
-              Text(stringResource(R.string.monument_detail_tts_open_settings))
+    val ttsLanguageFallbackMessage = stringResource(R.string.monument_detail_tts_language_fallback)
+    LaunchedEffect(ttsBinding?.state) {
+      val state = ttsBinding?.state
+      if (
+          state != null &&
+              state.playbackState != TtsPlaybackState.IDLE &&
+              state.error == TtsError.LANGUAGE_UNSUPPORTED
+      ) {
+        snackbarHostState.showSnackbar(ttsLanguageFallbackMessage)
+        ttsBinding.onErrorShown()
+      }
+    }
+    if (ttsBinding != null && ttsBinding.state.playbackState == TtsPlaybackState.IDLE) {
+      ttsBinding.state.error?.let { ttsError ->
+        val errorMessageRes =
+            when (ttsError) {
+              TtsError.LANGUAGE_UNSUPPORTED -> R.string.monument_detail_tts_missing_voice_message
+              TtsError.SYNTHESIS_ERROR -> R.string.monument_detail_tts_playback_error
+              TtsError.INIT_FAILED -> R.string.monument_detail_tts_init_error
             }
-          },
-          dismissButton = {
-            TextButton(
-                onClick = ttsBinding.onErrorShown,
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.guideHeading,
-                    ),
-            ) {
-              Text(stringResource(R.string.monument_detail_tts_dismiss))
-            }
-          },
-          modifier = Modifier.testTag(C.Tag.monument_detail_tts_missing_voice_dialog),
-      )
+        AlertDialog(
+            onDismissRequest = ttsBinding.onErrorShown,
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.guidePanel,
+            titleContentColor = MaterialTheme.guideHeading,
+            textContentColor = MaterialTheme.secondaryText,
+            title = {
+              Text(
+                  text = stringResource(R.string.monument_detail_tts_missing_voice_title),
+                  style = MaterialTheme.typography.titleMedium,
+              )
+            },
+            text = {
+              Text(
+                  text = stringResource(errorMessageRes),
+                  style = MaterialTheme.typography.bodyMedium,
+              )
+            },
+            confirmButton = {
+              Button(
+                  onClick = {
+                    ttsBinding.onErrorShown()
+                    ttsBinding.onOpenTtsSettings()
+                  },
+                  modifier = Modifier.heightIn(min = 48.dp),
+                  colors =
+                      ButtonDefaults.buttonColors(
+                          containerColor = MaterialTheme.profileTabActiveContainer,
+                          contentColor = MaterialTheme.profileTabActiveContent,
+                      ),
+              ) {
+                Text(stringResource(R.string.monument_detail_tts_open_settings))
+              }
+            },
+            dismissButton = {
+              TextButton(
+                  onClick = ttsBinding.onErrorShown,
+                  modifier = Modifier.heightIn(min = 48.dp),
+                  colors =
+                      ButtonDefaults.textButtonColors(
+                          contentColor = MaterialTheme.guideHeading,
+                      ),
+              ) {
+                Text(stringResource(R.string.monument_detail_tts_dismiss))
+              }
+            },
+            modifier = Modifier.testTag(C.Tag.monument_detail_tts_missing_voice_dialog),
+        )
+      }
     }
     SnackbarHost(
         hostState = snackbarHostState,

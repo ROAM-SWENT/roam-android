@@ -4,6 +4,8 @@ package com.github.roamswent.roam.ui.monumentDetail
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.speech.tts.TextToSpeech
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -57,8 +59,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +71,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.tts.AndroidTextToSpeechEngine
@@ -116,7 +119,8 @@ data class GuideTtsBinding(
 
 /**
  * Creates and remembers a [GuideTtsBinding] scoped to the current composition, stopping playback
- * when [guide] changes and releasing the engine when the screen leaves composition.
+ * when [guide] changes and releasing the engine when the lifecycle stops (`ON_STOP`) or the screen
+ * leaves composition.
  *
  * @param guide the monument guide currently displayed on screen.
  * @param engineFactory creates the [GuideSpeechEngine] using the application context.
@@ -131,29 +135,34 @@ fun rememberGuideTtsBinding(
   val appContext = context.applicationContext ?: context
   val viewModel = remember { GuideTtsViewModel(engineFactory(appContext)) }
   val state by viewModel.uiState.collectAsState()
-  val uiLocale = LocalLocale.current.platformLocale
-  val localizedLabels = buildLocalizedSpeechLabels(guide)
-  val labels = localizedGuideSpeechLabels(guide)
+  val lifecycleOwner = LocalLifecycleOwner.current
 
   DisposableEffect(guide) { onDispose { viewModel.onStopClick() } }
-  DisposableEffect(Unit) { onDispose { viewModel.release() } }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_STOP) {
+        viewModel.release()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      viewModel.release()
+    }
+  }
 
   return GuideTtsBinding(
       state = state,
-      onPlayPauseClick = { viewModel.onPlayPauseClick(guide, labels) },
+      onPlayPauseClick = {
+        viewModel.onPlayPauseClick(guide, speechLabelsForLanguage(context, guide, guide.language))
+      },
       onStopClick = viewModel::onStopClick,
       onErrorShown = viewModel::onErrorShown,
       requiresLanguageChoice = guide.language.isBlank(),
       onSelectLanguageAndPlay = { tag ->
-        val selectedLabels =
-            if (shouldUseLocalizedSpeechLabels(tag, uiLocale)) {
-              localizedLabels
-            } else {
-              GuideSpeechLabels()
-            }
         viewModel.onPlayPauseClick(
             guide = guide.copy(language = tag),
-            labels = selectedLabels,
+            labels = speechLabelsForLanguage(context, guide, tag),
             languageTagOverride = tag,
         )
       },
@@ -185,53 +194,50 @@ internal fun openAndroidTtsSettings(context: Context) {
 }
 
 /**
- * Returns whether spoken section labels from the UI locale should be injected for a guide written
- * in [guideLanguage]. Returns true when the guide language is unspecified or shares the same
- * language code as [uiLocale], avoiding mixed-language announcements.
+ * Builds [GuideSpeechLabels] from string resources matching [languageTag] when Roam ships
+ * translations for that language (`"en"` or `"fr"`), uses [context]'s current resources when
+ * [languageTag] is blank, and omits localized headings and BCE suffixes for other languages so
+ * wrong-language labels are not injected.
  *
- * @param guideLanguage BCP-47 language tag stored on the guide, or blank when unknown.
- * @param uiLocale current UI locale.
- * @return true when localized UI section labels match the guide language.
+ * @param context context used to resolve localized string resources.
+ * @param guide the monument guide whose facts count selects singular vs plural facts title.
+ * @param languageTag BCP-47 language tag for the speech voice, or blank when unspecified.
+ * @return speech labels aligned with [languageTag].
  */
-internal fun shouldUseLocalizedSpeechLabels(guideLanguage: String, uiLocale: Locale): Boolean =
-    guideLanguage.isBlank() ||
-        Locale.forLanguageTag(guideLanguage.trim())
-            .language
-            .equals(
-                uiLocale.language,
-                ignoreCase = true,
-            )
-
-/**
- * Builds [GuideSpeechLabels] from localized string resources when [guide]'s language matches the
- * active UI locale, or returns default empty labels otherwise.
- *
- * @param guide the monument guide whose sections may be announced.
- * @return speech labels aligned with the guide's language.
- */
-@Composable
-internal fun localizedGuideSpeechLabels(guide: MonumentGuide): GuideSpeechLabels {
-  val uiLocale = LocalLocale.current.platformLocale
-  if (!shouldUseLocalizedSpeechLabels(guide.language, uiLocale)) {
-    return GuideSpeechLabels()
-  }
-  return buildLocalizedSpeechLabels(guide)
-}
-
-@Composable
-private fun buildLocalizedSpeechLabels(guide: MonumentGuide): GuideSpeechLabels {
+internal fun speechLabelsForLanguage(
+    context: Context,
+    guide: MonumentGuide,
+    languageTag: String,
+): GuideSpeechLabels {
+  val primaryLang =
+      languageTag
+          .trim()
+          .takeIf { it.isNotEmpty() }
+          ?.let { Locale.forLanguageTag(it).language.lowercase(Locale.ROOT) }
+  val res: Resources =
+      when (primaryLang) {
+        null -> context.resources
+        "en",
+        "fr" -> {
+          val config =
+              Configuration(context.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(primaryLang))
+              }
+          context.createConfigurationContext(config).resources
+        }
+        else -> return GuideSpeechLabels(formatBceYear = { year -> year.toString() })
+      }
   val factsCount = guide.facts.count { it.replace(factBulletPattern, "").isNotBlank() }
-  val resources = LocalResources.current
   return GuideSpeechLabels(
-      historyTitle = stringResource(R.string.monument_detail_history_title),
+      historyTitle = res.getString(R.string.monument_detail_history_title),
       factsTitle =
-          stringResource(
+          res.getString(
               if (factsCount == 1) R.string.monument_detail_facts_title
               else R.string.monument_detail_facts_plural_title
           ),
-      cultureTitle = stringResource(R.string.monument_detail_culture_title),
-      timelineTitle = stringResource(R.string.monument_detail_timeline_title),
-      formatBceYear = { year -> resources.getString(R.string.monument_detail_year_bce, year) },
+      cultureTitle = res.getString(R.string.monument_detail_culture_title),
+      timelineTitle = res.getString(R.string.monument_detail_timeline_title),
+      formatBceYear = { year -> res.getString(R.string.monument_detail_year_bce, year) },
   )
 }
 
@@ -264,11 +270,13 @@ fun GuideTtsControls(
     }
   }
 
+  val currentlyExpanded =
+      state.playbackState == TtsPlaybackState.PLAYING ||
+          state.playbackState == TtsPlaybackState.PAUSED
+
   Box(modifier = modifier) {
     AnimatedContent(
-        targetState =
-            state.playbackState == TtsPlaybackState.PLAYING ||
-                state.playbackState == TtsPlaybackState.PAUSED,
+        targetState = currentlyExpanded,
         transitionSpec = {
           (fadeIn(tween(200)) + expandHorizontally(tween(200), expandFrom = Alignment.End))
               .togetherWith(
@@ -279,6 +287,7 @@ fun GuideTtsControls(
         contentAlignment = Alignment.CenterEnd,
         label = "GuideTtsControls",
     ) { isExpanded ->
+      val isInteractive = isExpanded == currentlyExpanded
       if (!isExpanded) {
         if (state.playbackState == TtsPlaybackState.LOADING) {
           val loadingDesc = stringResource(R.string.monument_detail_tts_loading_description)
@@ -302,12 +311,15 @@ fun GuideTtsControls(
         } else {
           IconButton(
               onClick = {
-                if (requiresLanguageChoice) {
-                  showLanguageMenu = true
-                } else {
-                  onPlayPauseClick()
+                if (state.playbackState == TtsPlaybackState.IDLE) {
+                  if (requiresLanguageChoice) {
+                    showLanguageMenu = true
+                  } else {
+                    onPlayPauseClick()
+                  }
                 }
               },
+              enabled = isInteractive,
               modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_play_button),
               colors =
                   IconButtonDefaults.iconButtonColors(
@@ -333,7 +345,15 @@ fun GuideTtsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
           IconButton(
-              onClick = onPlayPauseClick,
+              onClick = {
+                if (
+                    state.playbackState == TtsPlaybackState.PLAYING ||
+                        state.playbackState == TtsPlaybackState.PAUSED
+                ) {
+                  onPlayPauseClick()
+                }
+              },
+              enabled = isInteractive,
               modifier =
                   Modifier.size(48.dp)
                       .testTag(
@@ -357,7 +377,12 @@ fun GuideTtsControls(
             )
           }
           IconButton(
-              onClick = onStopClick,
+              onClick = {
+                if (currentlyExpanded) {
+                  onStopClick()
+                }
+              },
+              enabled = isInteractive,
               modifier = Modifier.size(48.dp).testTag(C.Tag.monument_detail_tts_stop_button),
               colors =
                   IconButtonDefaults.iconButtonColors(

@@ -586,4 +586,5 @@
     <string name="monument_detail_tts_missing_voice_message">La voix pour la langue de ce guide n\'est pas installée sur votre appareil. Connectez-vous à Internet ou téléchargez-la dans vos paramètres de synthèse vocale.</string>
     <string name="monument_detail_tts_open_settings">Ouvrir les paramètres</string>
     <string name="monument_detail_tts_dismiss">Fermer</string>
+    <string name="monument_detail_tts_language_fallback">La voix pour la langue de ce guide n\'est pas installée ; utilisation de la voix par défaut.</string>
 </resources>
