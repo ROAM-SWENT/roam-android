@@ -257,6 +257,9 @@ internal data class RoamAppTestOverrides(
     val showcaseRepository: ShowcaseRepository? = null,
 )
 
+/** The overrides the app runs with outside tests: none. */
+private val NO_TEST_OVERRIDES = RoamAppTestOverrides()
+
 @Composable
 internal fun RoamApp(
     authViewModel: SignInViewModel,
@@ -268,6 +271,8 @@ internal fun RoamApp(
     notificationNavigationEvents: Flow<NotificationNavigationRequest> = emptyFlow(),
 ) {
   val context = LocalContext.current
+  // Without overrides, every field is null and each destination builds its own dependency.
+  val overrides = testOverrides ?: NO_TEST_OVERRIDES
   val profileCheckErrorMessage = stringResource(R.string.register_profile_check_error)
   // Configure the shared Firestore instance before profile lookups can start it.
   val monumentSharingRepository = remember {
@@ -701,7 +706,7 @@ internal fun RoamApp(
       composable(Routes.EditShowcase) {
         val showcaseViewModel: EditShowcaseViewModel = viewModel {
           EditShowcaseViewModel(
-              testOverrides?.showcaseRepository
+              overrides.showcaseRepository
                   ?: FirestoreShowcaseRepository(
                       savedGuideRepository = savedGuideRepository.value,
                       locationNameResolver = AndroidLocationNameResolver(context),
@@ -824,8 +829,8 @@ internal fun RoamApp(
               profileAvatarBytes = avatarBytes,
               onProfileClicked = onProfileClicked,
               onPickFromGallery = pickFromGallery,
-              achievementEvaluator = testOverrides?.achievementEvaluator,
-              friendWishlistRepository = testOverrides?.friendWishlistRepository,
+              achievementEvaluator = overrides.achievementEvaluator,
+              friendWishlistRepository = overrides.friendWishlistRepository,
           )
         }
       }
@@ -843,7 +848,7 @@ internal fun RoamApp(
               friendRepository = testOverrides?.friendRepository,
               publicProfileRepository = publicProfileRepository,
               monumentSharingProvider = monumentSharingProvider,
-              achievementEvaluator = testOverrides?.achievementEvaluator,
+              achievementEvaluator = overrides.achievementEvaluator,
           )
         }
       }
@@ -888,8 +893,8 @@ internal fun RoamApp(
               publicProfileRepository = publicProfileRepository,
               monumentSharingRepository = monumentSharingRepository,
               wishlistRepository = testOverrides?.wishlistRepository,
-              leaderboardRepository = testOverrides?.leaderboardRepository,
-              achievementEvaluator = testOverrides?.achievementEvaluator,
+              leaderboardRepository = overrides.leaderboardRepository,
+              achievementEvaluator = overrides.achievementEvaluator,
           )
         }
       }

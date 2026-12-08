@@ -86,6 +86,8 @@ import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
@@ -966,6 +968,28 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_back_button).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController.currentDestination?.route)
+  }
+
+  @Test
+  fun editShowcaseDestinationListsMonumentsFromTheInjectedShowcaseRepository() {
+    lateinit var navController: NavHostController
+    val showcase =
+        object : ShowcaseRepository {
+          override suspend fun getAvailableMonuments() =
+              listOf(ShowcaseMonument(id = "pantheon", name = "Pantheon"))
+
+          override suspend fun getSelectedMonumentIds() = emptyList<String>()
+
+          override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
+        }
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        showcaseRepository = showcase,
+    )
+
+    composeTestRule.runOnIdle { navController.navigate(Routes.EditShowcase) }
+
+    waitAndAssertDisplayed(C.Tag.edit_showcase_monument_prefix + "pantheon")
   }
 
   @Test
@@ -2422,6 +2446,7 @@ class MainActivityNavigationTest {
       captureSender: CaptureSender? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ) {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     renderApp(
@@ -2432,6 +2457,7 @@ class MainActivityNavigationTest {
         isOnlineOverride = isOnlineOverride,
         captureSender = captureSender,
         activityResultRegistryOwner = activityResultRegistryOwner,
+        showcaseRepository = showcaseRepository,
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
   }
@@ -2916,6 +2942,7 @@ class MainActivityNavigationTest {
       friendProfileRepository: FriendProfileRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ) {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(authState)
@@ -2973,6 +3000,7 @@ class MainActivityNavigationTest {
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
                       friendProfileRepository = friendProfileRepository,
+                      showcaseRepository = showcaseRepository,
                       wishlistRepository = wishlistRepository,
                       authRepository = fakeAuthRepository(authState),
                   ),

@@ -83,12 +83,12 @@ fun FriendsRoute(
       remember(context.applicationContext) {
         SharedPreferencesPendingAchievementEvaluationStore(context.applicationContext)
       }
-  val resolvedAchievementEvaluator =
-      remember(achievementEvaluator, resolvedFriendRepository) {
-        achievementEvaluator
-            ?: DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
-                .asLazyEvaluator()
+  val defaultAchievementEvaluator =
+      remember(resolvedFriendRepository) {
+        DefaultAchievementEvaluatorProvider(friendRepository = resolvedFriendRepository)
+            .asLazyEvaluator()
       }
+  val resolvedAchievementEvaluator = achievementEvaluator ?: defaultAchievementEvaluator
   val viewModel: FriendsViewModel = viewModel {
     FriendsViewModel(
         resolvedFriendRepository,
