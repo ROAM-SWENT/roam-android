@@ -370,6 +370,7 @@ object C {
     const val scan_reward_badge = "scan_reward_badge"
     const val scan_reward_leaderboard = "scan_reward_leaderboard"
     const val scan_reward_continue = "scan_reward_continue"
+    const val scan_reward_pending = "scan_reward_pending"
     const val xp_level_card = "xp_level_card"
     const val xp_level_card_progress = "xp_level_card_progress"
     const val xp_level_card_loading = "xp_level_card_loading"
