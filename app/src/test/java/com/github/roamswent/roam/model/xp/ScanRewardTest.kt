@@ -142,6 +142,11 @@ class ScanRewardTest {
   }
 
   @Test(expected = IllegalArgumentException::class)
+  fun moveWithoutTheUserAfterIsRejected() {
+    LeaderboardMove("me", before = listOf(entry("me", 1)), after = listOf(entry("a", 1)))
+  }
+
+  @Test(expected = IllegalArgumentException::class)
   fun windowSizeMustBePositive() {
     val list = listOf(entry("me", 1))
     LeaderboardMove("me", before = list, after = list).window(0)

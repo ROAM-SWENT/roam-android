@@ -25,6 +25,7 @@ import com.github.roamswent.roam.model.xp.XpRepository
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -283,6 +284,116 @@ class LoadingViewModelRewardTest {
       }
 
   @Test
+  fun defaultUserUidLeavesTheLeaderboardOut() =
+      runTest(dispatcher) {
+        val viewModel =
+            LoadingViewModel(
+                repository = guideRepository,
+                readImage = { image },
+                imageUri = uri,
+                language = "en-US",
+                userInterestsRepository = NoOpInterestsRepository(),
+                savedGuideRepository = FakeSavedGuideRepository(),
+                leaderboardRepository = leaderboard,
+                clock = { 1_700_000_000_000L },
+                newGuideId = { "guide-id" },
+                achievementEvaluator = achievementEvaluator,
+                xpRepository = xpRepository,
+            )
+        viewModel.startDiscovery()
+
+        advanceUntilIdle()
+
+        assertNull((viewModel.scanReward.value as ScanRewardState.Ready).reward.leaderboard)
+      }
+
+  @Test
+  fun unreadableLeaderboardStillCelebratesTheXp() =
+      runTest(dispatcher) {
+        leaderboard.readFails = true
+        val viewModel = createViewModel(currentUserUid = "me")
+
+        advanceUntilIdle()
+
+        val reward = (viewModel.scanReward.value as ScanRewardState.Ready).reward
+        assertNull(reward.leaderboard)
+        assertEquals(20L, reward.xpGained)
+      }
+
+  @Test
+  fun unknownXpEndsTheWaitWithoutWaitingForTheAchievements() =
+      runTest(dispatcher) {
+        coEvery { xpRepository.getXp() } throws IllegalStateException("offline")
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers
+            {
+              CompletableDeferred<AchievementEvaluationResult>().await()
+            }
+        val viewModel = createViewModel()
+
+        runCurrent()
+
+        assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+      }
+
+  @Test
+  fun cancelledXpReadLeavesTheGuideToTheTimeout() =
+      runTest(dispatcher) {
+        coEvery { xpRepository.getXp() } throws CancellationException("cancelled")
+        val viewModel = createViewModel()
+
+        advanceTimeBy(LoadingViewModel.REWARD_TIMEOUT_MILLIS + 1)
+
+        assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+      }
+
+  @Test
+  fun lateSaveOfAnEarlierScanDoesNotPublishIntoALaterScan() =
+      runTest(dispatcher) {
+        val firstSave = CompletableDeferred<Unit>()
+        val evaluation = CompletableDeferred<AchievementEvaluationResult>()
+        val saves = mockk<SavedGuideRepository>()
+        var calls = 0
+        coEvery { saves.addGuide(any()) } coAnswers
+            {
+              if (calls++ == 0) firstSave.await()
+              firstArg()
+            }
+        var evaluations = 0
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers
+            {
+              if (evaluations++ == 0) evaluation.await()
+              else AchievementEvaluationResult(listOf(firstDiscovery), emptyList())
+            }
+        val viewModel = createViewModel(savedGuideRepository = saves)
+        runCurrent()
+        viewModel.startDiscovery()
+        runCurrent()
+
+        firstSave.complete(Unit)
+        runCurrent()
+        assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
+
+        evaluation.complete(AchievementEvaluationResult(emptyList(), emptyList()))
+        advanceUntilIdle()
+        assertEquals(20L, (viewModel.scanReward.value as ScanRewardState.Ready).reward.xpGained)
+      }
+
+  @Test
+  fun rewardArrivingAfterTheTimeoutWhileWaitingForTheXpIsDropped() =
+      runTest(dispatcher) {
+        val xp = CompletableDeferred<UserXp>()
+        coEvery { xpRepository.getXp() } coAnswers { xp.await() }
+        val viewModel = createViewModel()
+
+        advanceTimeBy(LoadingViewModel.REWARD_TIMEOUT_MILLIS + 1)
+        assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+
+        xp.complete(UserXp(330))
+        advanceUntilIdle()
+        assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+      }
+
+  @Test
   fun withoutXpRepositoryThereIsNeverAReward() =
       runTest(dispatcher) {
         val viewModel = createViewModel(withXp = false)
@@ -339,6 +450,7 @@ class LoadingViewModelRewardTest {
   private class FakeLeaderboard : LeaderboardRepository {
     var result: VerifiedMonumentResult = VerifiedMonumentResult.Counted(1)
     var entries: List<LeaderboardEntry> = emptyList()
+    var readFails = false
     val recorded = mutableListOf<MonumentKey>()
 
     override suspend fun recordVerifiedMonument(monument: MonumentKey): VerifiedMonumentResult {
@@ -346,6 +458,9 @@ class LoadingViewModelRewardTest {
       return result
     }
 
-    override suspend fun getFriendsLeaderboard(): List<LeaderboardEntry> = entries
+    override suspend fun getFriendsLeaderboard(): List<LeaderboardEntry> {
+      if (readFails) throw IllegalStateException("leaderboard offline")
+      return entries
+    }
   }
 }
