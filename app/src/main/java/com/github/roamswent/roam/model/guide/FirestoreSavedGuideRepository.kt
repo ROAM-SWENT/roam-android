@@ -12,6 +12,7 @@ import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
@@ -48,6 +49,10 @@ class FirestoreSavedGuideRepository(
         .runTransaction { transaction ->
           val selectionSnapshot = transaction.get(selectionDocument)
           transaction.delete(guideDocument)
+          // A showcase that shared the guide keeps a copy of it: delete it with the guide.
+          transaction.delete(
+              selectionDocument.collection(ShowcasedGuides.COLLECTION).document(guideId)
+          )
           if (selectionSnapshot.exists()) {
             val originalSelectedIds = selectionSnapshot.get(SHOWCASE_FIELD).asStringList()
             val originalMetadata = selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList()

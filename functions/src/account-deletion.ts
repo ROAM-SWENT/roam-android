@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 import { getApps, initializeApp } from "firebase-admin/app";
@@ -115,7 +116,8 @@ export const deleteAccount = onCall(
       }
 
       await firestore.recursiveDelete(userRef);
-      await firestore.collection("publicProfiles").doc(uid).delete();
+      // Recursive: the showcase and the guide copies it shares live under the public profile.
+      await firestore.recursiveDelete(firestore.collection("publicProfiles").doc(uid));
 
       const claims = await firestore.collection("usernameClaims").where("uid", "==", uid).get();
       for (const claim of claims.docs) {

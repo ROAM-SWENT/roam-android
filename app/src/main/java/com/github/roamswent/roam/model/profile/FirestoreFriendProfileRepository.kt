@@ -1,13 +1,14 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.profile
 
 import com.github.roamswent.roam.model.firestore.RoamFirestore
-import com.github.roamswent.roam.model.guide.MonumentSharingRepository
-import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
@@ -19,14 +20,12 @@ import kotlinx.coroutines.tasks.await
 /**
  * Firestore adapter for the friend profile screen.
  *
- * The public profile stores only selected guide IDs. Guide content is read through
- * [monumentSharingRepository], so existing friendship, privacy, blocklist, and dismissal rules
- * remain the source of truth for access.
+ * The showcase stores the selected guide IDs and a summary of each guide. When the friend shows
+ * their guides, it also holds a copy of each one (see [ShowcasedGuides]), readable by whoever can
+ * see the showcase; monument sharing plays no part. Otherwise the entries are private summaries.
  */
 class FirestoreFriendProfileRepository(
     private val publicProfileRepository: PublicProfileRepository,
-    private val monumentSharingRepository: MonumentSharingRepository,
-    private val locationNameResolver: LocationNameResolver,
     private val firestore: FirebaseFirestore = RoamFirestore.instance,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
 ) : FriendProfileRepository {
@@ -55,20 +54,16 @@ class FirestoreFriendProfileRepository(
     val selectedIds =
         selection.get(SHOWCASE_FIELD).asStringList().distinct().take(MAX_SHOWCASE_SIZE)
     val metadataById = selection.get(SHOWCASE_METADATA_FIELD).asMetadataById()
+    val sharesGuides = selection.getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
 
     val showcase = selectedIds.mapNotNull { guideId ->
-      val guide = monumentSharingRepository.getSharedGuideFrom(friendUid, guideId)
+      val guide = if (sharesGuides) getShowcasedGuide(friendUid, guideId) else null
       if (guide != null) {
-        val location =
-            guide.location?.let { coordinates ->
-              locationNameResolver.resolve(coordinates)?.let { place ->
-                listOf(place.city, place.country).filter(String::isNotBlank).joinToString(", ")
-              }
-            } ?: ""
         FriendShowcaseEntry(
             id = guide.id,
             title = guide.monumentName,
-            location = location,
+            // The copy has no coordinates: the owner resolved the city when saving the showcase.
+            location = metadataById[guideId]?.location.orEmpty(),
             photoBytes = guide.photoBytes,
             wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
         )
@@ -90,6 +85,29 @@ class FirestoreFriendProfileRepository(
     }
 
     return FriendProfileData(profile = profile, showcase = showcase)
+  }
+
+  override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? {
+    requireCurrentUser()
+    val copy =
+        try {
+          firestore
+              .collection(PUBLIC_PROFILES_COLLECTION)
+              .document(friendUid)
+              .collection(SHOWCASE_COLLECTION)
+              .document(SHOWCASE_DOCUMENT)
+              .collection(ShowcasedGuides.COLLECTION)
+              .document(guideId)
+              .get()
+              .await()
+        } catch (exception: FirebaseFirestoreException) {
+          // The rules refuse the copy once the showcase stops sharing it or the user loses access
+          // to the showcase: the guide is then simply not shown.
+          if (exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return null
+          throw exception
+        }
+    val fields = copy.data ?: return null
+    return ShowcasedGuides.fromFields(copy.id, fields)
   }
 
   private fun requireCurrentUser() {

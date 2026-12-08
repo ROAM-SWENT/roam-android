@@ -39,7 +39,10 @@ private sealed interface SharedGuideState {
   data class Loaded(val guide: Guide) : SharedGuideState
 }
 
-/** Shows the monument [guideId] that [ownerUid] shares with the user. */
+/**
+ * Shows the monument [guideId] of [ownerUid]. By default it is a guide [ownerUid] shares with the
+ * user, read from [repository]; [loadGuide] reads it from elsewhere, such as their showcase.
+ */
 @Composable
 fun SharedMonumentDetailRoute(
     ownerUid: String,
@@ -49,6 +52,8 @@ fun SharedMonumentDetailRoute(
     modifier: Modifier = Modifier,
     showBackArrow: Boolean = false,
     wishlistRepository: WishlistRepository? = null,
+    loadGuide: suspend (ownerUid: String, guideId: String) -> Guide? =
+        repository::getSharedGuideFrom,
 ) {
   val resolvedWishlistRepository =
       remember(wishlistRepository) { wishlistRepository ?: FirestoreWishlistRepository() }
@@ -57,19 +62,19 @@ fun SharedMonumentDetailRoute(
   }
   val wishlistState by wishlistViewModel.uiState.collectAsState()
   LaunchedEffect(wishlistViewModel) { wishlistViewModel.loadWishlistEntries() }
-  var attempt by remember(ownerUid, guideId, repository) { mutableIntStateOf(0) }
+  var attempt by remember(ownerUid, guideId, loadGuide) { mutableIntStateOf(0) }
   val state by
       produceState<SharedGuideState>(
           SharedGuideState.Loading,
           ownerUid,
           guideId,
-          repository,
+          loadGuide,
           attempt,
       ) {
         value = SharedGuideState.Loading
         value =
             try {
-              repository.getSharedGuideFrom(ownerUid, guideId)?.let { SharedGuideState.Loaded(it) }
+              loadGuide(ownerUid, guideId)?.let { SharedGuideState.Loaded(it) }
                   ?: SharedGuideState.Missing
             } catch (exception: CancellationException) {
               throw exception

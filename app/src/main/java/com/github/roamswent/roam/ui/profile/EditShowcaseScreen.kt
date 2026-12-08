@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -141,64 +144,80 @@ internal fun EditShowcaseScreen(
         state.loadingError != null ->
             ShowcaseError(modifier = Modifier.weight(1f), onRetry = viewModel::load)
         else -> {
-          Column(modifier = Modifier.weight(1f)) {
-            SelectedShowcase(
-                monuments = state.monuments,
-                selectedIds = state.selectedMonumentIds,
-                onRemove = viewModel::toggleSelection,
-                onReorder = viewModel::reorderSelectedMonument,
-                isSaving = state.isSaving,
-                previewImageRes = previewImageRes,
-            )
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                  text = stringResource(R.string.edit_showcase_choose_collection),
-                  style = MaterialTheme.typography.titleSmall,
-                  fontWeight = FontWeight.Bold,
-              )
-              Surface(
-                  color = MaterialTheme.showcaseCountContainer,
-                  shape = RoundedCornerShape(50),
-              ) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.edit_showcase_selected_count,
-                            state.selectedMonumentIds.size,
-                        ),
-                    color = MaterialTheme.accentIcon,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-              }
-            }
-            EditShowcaseSearchField(
-                query = state.searchQuery,
-                onQueryChanged = viewModel::onSearchQueryChange,
-            )
-            Spacer(Modifier.height(16.dp))
-            val filteredMonuments =
-                remember(state.monuments, state.searchQuery) { state.filteredMonuments }
-            if (state.monuments.isEmpty()) {
-              ShowcaseEmpty(modifier = Modifier.weight(1f))
-            } else if (filteredMonuments.isEmpty()) {
-              ShowcaseNoSearchResults(modifier = Modifier.weight(1f))
-            } else {
-              ShowcaseMonumentList(
-                  monuments = filteredMonuments,
-                  selectedIds =
-                      remember(state.selectedMonumentIds) { state.selectedMonumentIds.toSet() },
-                  onToggle = viewModel::toggleSelection,
+          val filteredMonuments =
+              remember(state.monuments, state.searchQuery) { state.filteredMonuments }
+          val selectedIds =
+              remember(state.selectedMonumentIds) { state.selectedMonumentIds.toSet() }
+          // One scrolling list, so every section stays reachable with large text.
+          LazyColumn(modifier = Modifier.weight(1f).testTag(C.Tag.edit_showcase_content)) {
+            item {
+              SelectedShowcase(
+                  monuments = state.monuments,
+                  selectedIds = state.selectedMonumentIds,
+                  onRemove = viewModel::toggleSelection,
+                  onReorder = viewModel::reorderSelectedMonument,
                   isSaving = state.isSaving,
                   previewImageRes = previewImageRes,
-                  modifier = Modifier.weight(1f),
               )
+            }
+            item {
+              ShowcaseGuideSharingCard(
+                  shareGuides = state.shareGuides,
+                  onShareGuidesChange = viewModel::setShareGuides,
+                  enabled = !state.isSaving,
+              )
+            }
+            item {
+              Row(
+                  modifier =
+                      Modifier.fillMaxWidth()
+                          .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                    text = stringResource(R.string.edit_showcase_choose_collection),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Surface(
+                    color = MaterialTheme.showcaseCountContainer,
+                    shape = RoundedCornerShape(50),
+                ) {
+                  Text(
+                      text =
+                          stringResource(
+                              R.string.edit_showcase_selected_count,
+                              state.selectedMonumentIds.size,
+                          ),
+                      color = MaterialTheme.accentIcon,
+                      style = MaterialTheme.typography.labelLarge,
+                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                  )
+                }
+              }
+            }
+            item {
+              EditShowcaseSearchField(
+                  query = state.searchQuery,
+                  onQueryChanged = viewModel::onSearchQueryChange,
+              )
+              Spacer(Modifier.height(16.dp))
+            }
+            when {
+              state.monuments.isEmpty() -> item { ShowcaseEmpty() }
+              filteredMonuments.isEmpty() -> item { ShowcaseNoSearchResults() }
+              else ->
+                  items(filteredMonuments, key = ShowcaseMonument::id) { monument ->
+                    ShowcaseMonumentRow(
+                        monument = monument,
+                        selected = monument.id in selectedIds,
+                        onClick = { viewModel.toggleSelection(monument.id) },
+                        enabled = !state.isSaving,
+                        previewImageRes = previewImageRes,
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                    )
+                  }
             }
           }
         }
@@ -427,6 +446,62 @@ private fun SelectedShowcase(
   }
 }
 
+/**
+ * Lets the user choose whether the people who see the showcase can read all its guides, and
+ * explains what they see in either case. The text wraps, so it stays readable at large font sizes.
+ */
+@Composable
+private fun ShowcaseGuideSharingCard(
+    shareGuides: Boolean,
+    onShareGuidesChange: (Boolean) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+  Card(
+      modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
+      shape = RoundedCornerShape(16.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .toggleable(
+                    value = shareGuides,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onShareGuidesChange,
+                )
+                .testTag(C.Tag.edit_showcase_share_guides)
+                .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(
+          modifier = Modifier.weight(1f).padding(end = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Text(
+            text = stringResource(R.string.edit_showcase_share_guides_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text =
+                stringResource(
+                    if (shareGuides) R.string.edit_showcase_share_guides_on
+                    else R.string.edit_showcase_share_guides_off
+                ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag(C.Tag.edit_showcase_share_guides_note),
+        )
+      }
+      // The row handles the toggle, so the switch is only its visual state.
+      Switch(checked = shareGuides, onCheckedChange = null, enabled = enabled)
+    }
+  }
+}
+
 @Composable
 private fun SelectedShowcaseCard(
     monument: ShowcaseMonument,
@@ -493,42 +568,18 @@ private fun SelectedShowcaseCard(
 }
 
 @Composable
-private fun ShowcaseMonumentList(
-    monuments: List<ShowcaseMonument>,
-    selectedIds: Set<String>,
-    onToggle: (String) -> Unit,
-    isSaving: Boolean,
-    @DrawableRes previewImageRes: Int?,
-    modifier: Modifier = Modifier,
-) {
-  LazyColumn(
-      modifier = modifier.fillMaxWidth().testTag(C.Tag.edit_showcase_monument_list),
-      contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    items(monuments, key = ShowcaseMonument::id) { monument ->
-      ShowcaseMonumentRow(
-          monument = monument,
-          selected = monument.id in selectedIds,
-          onClick = { onToggle(monument.id) },
-          enabled = !isSaving,
-          previewImageRes = previewImageRes,
-      )
-    }
-  }
-}
-
-@Composable
 private fun ShowcaseMonumentRow(
     monument: ShowcaseMonument,
     selected: Boolean,
     onClick: () -> Unit,
     enabled: Boolean,
     @DrawableRes previewImageRes: Int?,
+    modifier: Modifier = Modifier,
 ) {
   Card(
       modifier =
-          Modifier.fillMaxWidth()
+          modifier
+              .fillMaxWidth()
               .clickable(enabled = enabled, onClick = onClick)
               .semantics { role = Role.Checkbox }
               .testTag("${C.Tag.edit_showcase_monument_prefix}${monument.id}"),
@@ -650,7 +701,7 @@ private fun ShowcaseLoading(modifier: Modifier = Modifier) {
 @Composable
 private fun ShowcaseEmpty(modifier: Modifier = Modifier) {
   Box(
-      modifier = modifier.fillMaxWidth().testTag(C.Tag.edit_showcase_empty),
+      modifier = modifier.fillMaxWidth().heightIn(min = 148.dp).testTag(C.Tag.edit_showcase_empty),
       contentAlignment = Alignment.Center,
   ) {
     Text(
@@ -665,7 +716,7 @@ private fun ShowcaseEmpty(modifier: Modifier = Modifier) {
 @Composable
 private fun ShowcaseNoSearchResults(modifier: Modifier = Modifier) {
   Box(
-      modifier = modifier.fillMaxWidth(),
+      modifier = modifier.fillMaxWidth().heightIn(min = 148.dp),
       contentAlignment = Alignment.Center,
   ) {
     Text(
@@ -723,7 +774,12 @@ internal fun EditShowcaseScreenPreview() {
 
                 override suspend fun getSelectedMonumentIds(): List<String> = listOf("1", "2", "3")
 
-                override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
+                override suspend fun isSharingGuides(): Boolean = true
+
+                override suspend fun saveSelectedMonumentIds(
+                    monumentIds: List<String>,
+                    shareGuides: Boolean,
+                ) = Unit
               },
       )
     }
@@ -732,5 +788,21 @@ internal fun EditShowcaseScreenPreview() {
         onBackClick = {},
         previewImageRes = R.drawable.roam_logo,
     )
+  }
+}
+
+@Preview(name = "Guide sharing card, light", showBackground = true, widthDp = 400)
+@Composable
+internal fun ShowcaseGuideSharingCardLightPreview() {
+  SampleAppTheme(darkTheme = false, dynamicColor = false) {
+    ShowcaseGuideSharingCard(shareGuides = true, onShareGuidesChange = {}, enabled = true)
+  }
+}
+
+@Preview(name = "Guide sharing card, dark", showBackground = true, widthDp = 400)
+@Composable
+internal fun ShowcaseGuideSharingCardDarkPreview() {
+  SampleAppTheme(darkTheme = true, dynamicColor = false) {
+    ShowcaseGuideSharingCard(shareGuides = false, onShareGuidesChange = {}, enabled = true)
   }
 }

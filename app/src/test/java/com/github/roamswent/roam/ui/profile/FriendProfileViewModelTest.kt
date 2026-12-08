@@ -1,9 +1,11 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.profile
 
+import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
@@ -510,5 +512,7 @@ class FriendProfileViewModelTest {
       failure?.let { throw it }
       return data
     }
+
+    override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? = null
   }
 }

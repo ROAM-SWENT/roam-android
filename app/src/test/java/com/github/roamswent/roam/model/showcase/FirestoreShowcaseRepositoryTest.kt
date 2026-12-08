@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.showcase
@@ -18,6 +19,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.WriteBatch
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +41,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class FirestoreShowcaseRepositoryTest {
+  private val batch = mockk<WriteBatch>(relaxed = true)
+  private val copies = mutableMapOf<String, DocumentReference>()
+
+  /** The document of the copy of guide [id], the same mock on every call. */
+  private fun copy(id: String): DocumentReference = copies.getOrPut(id) { mockk(name = id) }
+
   @Test
   fun mapsSavedGuidesToShowcaseMonumentsWithResolvedLocations() = runTest {
     val photo = validPhoto()
@@ -157,20 +166,18 @@ class FirestoreShowcaseRepositoryTest {
   @Test
   fun saveSelectedMonumentIdsClearsMetadataWhenNoSelectedGuidesResolve() = runTest {
     val document = configuredDocument()
-    every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
     val repository = repositoryFor(document = document)
     val payload = slot<Map<String, Any>>()
 
-    repository.saveSelectedMonumentIds(listOf("first", "second"))
+    repository.saveSelectedMonumentIds(listOf("first", "second"), shareGuides = false)
 
-    verify {
-      document.set(
-          capture(payload),
-          any<SetOptions>(),
-      )
-    }
+    verify { batch.set(document, capture(payload), any<SetOptions>()) }
     assertEquals(
-        mapOf("showcase" to listOf("first", "second"), "showcaseMetadata" to emptyList<Any>()),
+        mapOf(
+            "showcase" to listOf("first", "second"),
+            "showcaseMetadata" to emptyList<Any>(),
+            "shareGuides" to false,
+        ),
         payload.captured,
     )
   }
@@ -178,14 +185,13 @@ class FirestoreShowcaseRepositoryTest {
   @Test
   fun saveSelectedMonumentIdsPublishesMetadataForSelectedMonuments() = runTest {
     val document = configuredDocument()
-    every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
     val guide = guide("first", null).copy(photoBytes = validPhoto(), wikidataId = "Q243")
     val repository = repositoryFor(guides = listOf(guide), document = document)
     val payload = slot<Map<String, Any>>()
 
-    repository.saveSelectedMonumentIds(listOf("first"))
+    repository.saveSelectedMonumentIds(listOf("first"), shareGuides = false)
 
-    verify { document.set(capture(payload), any<SetOptions>()) }
+    verify { batch.set(document, capture(payload), any<SetOptions>()) }
     val metadata = (payload.captured["showcaseMetadata"] as List<*>).single() as Map<*, *>
     assertEquals(listOf("first"), payload.captured["showcase"])
     assertEquals("first", metadata["id"])
@@ -200,16 +206,62 @@ class FirestoreShowcaseRepositoryTest {
   @Test
   fun oversizedWikidataIdIsNotPublishedInMetadata() = runTest {
     val document = configuredDocument()
-    every { document.set(any<Map<String, Any>>(), any<SetOptions>()) } returns Tasks.forResult(null)
     val guide = guide("first", null).copy(wikidataId = "Q" + "1".repeat(261))
     val repository = repositoryFor(guides = listOf(guide), document = document)
     val payload = slot<Map<String, Any>>()
 
-    repository.saveSelectedMonumentIds(listOf("first"))
+    repository.saveSelectedMonumentIds(listOf("first"), shareGuides = false)
 
-    verify { document.set(capture(payload), any<SetOptions>()) }
+    verify { batch.set(document, capture(payload), any<SetOptions>()) }
     val metadata = (payload.captured["showcaseMetadata"] as List<*>).single() as Map<*, *>
     assertTrue("wikidataId" !in metadata)
+  }
+
+  @Test
+  fun sharingGuidesCopiesEachSelectedGuideAndDeletesTheOthers() = runTest {
+    val document = configuredDocument(previousIds = listOf("old", "first"))
+    val first = guide("first", Coordinates(48.8, 2.3)).copy(isFavorite = true)
+    val second = guide("second", null)
+    val repository = repositoryFor(guides = listOf(first, second), document = document)
+
+    repository.saveSelectedMonumentIds(listOf("first", "second", "gone"), shareGuides = true)
+
+    val copied = slot<Map<String, Any>>()
+    verify { batch.set(copy("first"), capture(copied)) }
+    verify { batch.set(copy("second"), ShowcasedGuides.toFields(second)) }
+    // A copy never carries the guide's location, favourite flag or sharing state.
+    assertEquals(ShowcasedGuides.toFields(first), copied.captured)
+    assertFalse("location" in copied.captured)
+    assertFalse("isFavorite" in copied.captured)
+    assertFalse("shareAudience" in copied.captured)
+    // The guide left out of the selection and the deleted guide lose their copy.
+    verify { batch.delete(copy("old")) }
+    verify { batch.delete(copy("gone")) }
+    verify(exactly = 0) { batch.delete(copy("first")) }
+    verify { batch.commit() }
+  }
+
+  @Test
+  fun notSharingGuidesDeletesEveryCopy() = runTest {
+    val document = configuredDocument(previousIds = listOf("first"))
+    val repository =
+        repositoryFor(
+            guides = listOf(guide("first", null), guide("second", null)),
+            document = document,
+        )
+
+    repository.saveSelectedMonumentIds(listOf("second"), shareGuides = false)
+
+    verify { batch.delete(copy("first")) }
+    verify { batch.delete(copy("second")) }
+    verify(exactly = 0) { batch.set(any<DocumentReference>(), any<Map<String, Any>>()) }
+  }
+
+  @Test
+  fun isSharingGuidesReadsTheShowcaseFlag() = runTest {
+    assertTrue(repositoryFor(document = configuredDocument(shareGuides = true)).isSharingGuides())
+    assertFalse(repositoryFor(document = configuredDocument(shareGuides = false)).isSharingGuides())
+    assertFalse(repositoryFor(document = configuredDocument(shareGuides = null)).isSharingGuides())
   }
 
   @Test
@@ -230,7 +282,7 @@ class FirestoreShowcaseRepositoryTest {
     }
     var writeFailed = false
     try {
-      repository.saveSelectedMonumentIds(listOf("first"))
+      repository.saveSelectedMonumentIds(listOf("first"), shareGuides = false)
     } catch (_: IllegalStateException) {
       writeFailed = true
     }
@@ -284,6 +336,11 @@ class FirestoreShowcaseRepositoryTest {
     every { collection.document("user-1") } returns profileDocument
     every { profileDocument.collection("showcase") } returns showcaseCollection
     every { showcaseCollection.document("selection") } returns document
+    val guidesCollection = mockk<CollectionReference>()
+    every { document.collection("guides") } returns guidesCollection
+    every { guidesCollection.document(any()) } answers { copy(firstArg()) }
+    every { firestore.batch() } returns batch
+    every { batch.commit() } returns Tasks.forResult(null)
     return FirestoreShowcaseRepository(
         savedGuideRepository = FakeSavedGuideRepository(guides),
         locationNameResolver = resolver,
@@ -292,7 +349,16 @@ class FirestoreShowcaseRepositoryTest {
     )
   }
 
-  private fun configuredDocument(): DocumentReference = mockk()
+  /** The showcase selection, which currently selects [previousIds] and shares if [shareGuides]. */
+  private fun configuredDocument(
+      previousIds: List<String> = emptyList(),
+      shareGuides: Boolean? = null,
+  ): DocumentReference {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns previousIds
+    every { snapshot.getBoolean("shareGuides") } returns shareGuides
+    return mockk { every { get() } returns Tasks.forResult(snapshot) }
+  }
 
   private fun configuredAuth(): FirebaseAuth {
     val auth = mockk<FirebaseAuth>()
