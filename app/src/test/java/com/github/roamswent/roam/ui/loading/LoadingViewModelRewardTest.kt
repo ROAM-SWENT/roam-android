@@ -206,6 +206,83 @@ class LoadingViewModelRewardTest {
       }
 
   @Test
+  fun aloneOnTheLeaderboardLeavesItOut() =
+      runTest(dispatcher) {
+        leaderboard.entries = listOf(LeaderboardEntry("me", "Victor", 5, rank = 1, level = 3))
+        val viewModel = createViewModel(currentUserUid = "me")
+
+        advanceUntilIdle()
+
+        assertNull((viewModel.scanReward.value as ScanRewardState.Ready).reward.leaderboard)
+      }
+
+  @Test
+  fun userMissingFromTheLeaderboardLeavesItOut() =
+      runTest(dispatcher) {
+        leaderboard.entries =
+            listOf(
+                LeaderboardEntry("ada", "Ada", 42, rank = 1, level = 4),
+                LeaderboardEntry("grace", "Grace", 5, rank = 2, level = 3),
+            )
+        val viewModel = createViewModel(currentUserUid = "me")
+
+        advanceUntilIdle()
+
+        assertNull((viewModel.scanReward.value as ScanRewardState.Ready).reward.leaderboard)
+      }
+
+  @Test
+  fun unverifiedBadgeLevelUpStillMovesUpTheLeaderboard() =
+      runTest(dispatcher) {
+        coEvery { xpRepository.getXp() } returns UserXp(580)
+        coEvery { guideRepository.guideFor(request) } returns nearGuide().copy(location = null)
+        coEvery { achievementEvaluator.evaluateAndUnlock() } returns
+            AchievementEvaluationResult(listOf(firstDiscovery), emptyList())
+        leaderboard.entries =
+            listOf(
+                LeaderboardEntry("ada", "Ada", 42, rank = 1, level = 4),
+                LeaderboardEntry("grace", "Grace", 1, rank = 2, level = 4),
+                LeaderboardEntry("me", "Victor", 5, rank = 3, level = 3),
+            )
+        val viewModel = createViewModel(currentUserUid = "me")
+
+        advanceUntilIdle()
+
+        val move = (viewModel.scanReward.value as ScanRewardState.Ready).reward.leaderboard
+        assertEquals(2, move?.rankAfter)
+      }
+
+  @Test
+  fun slowEarlierSaveDoesNotEndTheRewardOfALaterScan() =
+      runTest(dispatcher) {
+        val firstSave = CompletableDeferred<Unit>()
+        val evaluation = CompletableDeferred<AchievementEvaluationResult>()
+        val saves = mockk<SavedGuideRepository>()
+        var calls = 0
+        coEvery { saves.addGuide(any()) } coAnswers
+            {
+              if (calls++ == 0) firstSave.await()
+              firstArg()
+            }
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { evaluation.await() }
+        val viewModel = createViewModel(savedGuideRepository = saves)
+        runCurrent()
+
+        viewModel.startDiscovery()
+        runCurrent()
+        assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
+
+        firstSave.completeExceptionally(IllegalStateException("save failed"))
+        runCurrent()
+        assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
+
+        evaluation.complete(AchievementEvaluationResult(listOf(firstDiscovery), emptyList()))
+        advanceUntilIdle()
+        val reward = (viewModel.scanReward.value as ScanRewardState.Ready).reward
+        assertEquals(120L, reward.xpGained)
+      }
+
+  @Test
   fun withoutXpRepositoryThereIsNeverAReward() =
       runTest(dispatcher) {
         val viewModel = createViewModel(withXp = false)

@@ -231,6 +231,8 @@ class LoadingViewModel(
   /** XP and leaderboard read when the latest discovery started, before it could earn anything. */
   private var rewardSnapshot: Deferred<RewardSnapshot>? = null
   private var rewardTimeoutJob: Job? = null
+  /** Identifies the latest reward wait, so a slower earlier scan cannot end the current one. */
+  private var rewardWaitId = 0
 
   private var activeGuideId: String? = null
   /** Favourite value the repository last confirmed, restored when the latest write fails. */
@@ -418,7 +420,8 @@ class LoadingViewModel(
     // Results of requests made for a previous guide are now stale.
     confirmedLocationRequest = ++lastLocationRequest
     latestLocationRequestFailed = false
-    startRewardWait()
+    val rewardId = startRewardWait()
+    val snapshot = rewardSnapshot
     // One proximity check decides both the Explore offer and whether the visit is verified.
     val proximity = ProximityPolicy.check(guide.location, guide.monumentLocation)
     offerExplore(guide, proximity)
@@ -460,8 +463,8 @@ class LoadingViewModel(
         val verified = verifiedMonument?.let { recordVerifiedMonument(it) }
         removeFromWishlist(guide)
         val unlocked = evaluateAchievements()
-        publishReward(verified, unlocked)
-      } else {
+        publishReward(rewardId, snapshot, verified, unlocked)
+      } else if (rewardId == rewardWaitId) {
         endRewardWait(ScanRewardState.None)
       }
     }
@@ -472,11 +475,12 @@ class LoadingViewModel(
     endRewardWait(ScanRewardState.None)
   }
 
-  private fun startRewardWait() {
+  private fun startRewardWait(): Int {
     rewardTimeoutJob?.cancel()
+    val id = ++rewardWaitId
     if (xpRepository == null) {
       _scanReward.value = ScanRewardState.None
-      return
+      return id
     }
     _scanReward.value = ScanRewardState.Pending
     val snapshot = rewardSnapshot
@@ -487,6 +491,7 @@ class LoadingViewModel(
       delay(REWARD_TIMEOUT_MILLIS)
       endRewardWait(ScanRewardState.None)
     }
+    return id
   }
 
   private fun endRewardWait(state: ScanRewardState) {
@@ -500,12 +505,15 @@ class LoadingViewModel(
    * before is unknown is not celebrated, as its level cannot be shown.
    */
   private suspend fun publishReward(
+      rewardId: Int,
+      rewardSnapshot: Deferred<RewardSnapshot>?,
       verified: VerifiedMonumentResult?,
       unlocked: List<AchievementDefinition>,
   ) {
-    if (_scanReward.value != ScanRewardState.Pending) return
+    fun superseded() = rewardId != rewardWaitId || _scanReward.value != ScanRewardState.Pending
+    if (superseded()) return
     val snapshot = rewardSnapshot?.await()
-    if (_scanReward.value != ScanRewardState.Pending) return
+    if (superseded()) return
     val xpBefore = snapshot?.xp
     if (xpBefore == null) {
       endRewardWait(ScanRewardState.None)
