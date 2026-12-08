@@ -229,6 +229,16 @@ val MaterialTheme.profileTabInactiveContent: Color
 
 private const val PHOTO_BUTTON_ALPHA = 0.85f
 
+/** Warm orange confetti of the scan reward celebration. */
+val ConfettiWarm = Color(0xFFD98A3D)
+
+/**
+ * Confetti colors of the scan reward. They are drawn over the dimmed monument photo, whose
+ * [CameraOverlayScrim] does not change with the theme, so the same brand colors work in both.
+ */
+val CelebrationConfettiColors: List<Color> =
+    listOf(LoadingProgressAccent, ScanTeal, ConfettiWarm, ActivityLevelTwoLight)
+
 /** Part of an XP bar already earned before the latest gain. */
 val MaterialTheme.xpProgressBefore: Color
   @Composable get() = accentContainer
