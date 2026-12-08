@@ -6,7 +6,7 @@
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
-package com.github.roamswent.roam
+package com.github.roamswent.roam.endtoend
 
 import android.Manifest
 import android.content.Context
@@ -31,6 +31,9 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.roamswent.roam.R
+import com.github.roamswent.roam.RoamApp
+import com.github.roamswent.roam.RoamAppTestOverrides
 import com.github.roamswent.roam.endtoend.support.DEVICE_LOCATION
 import com.github.roamswent.roam.endtoend.support.FakeAuthRepository
 import com.github.roamswent.roam.endtoend.support.FakeDiscoveryServices
