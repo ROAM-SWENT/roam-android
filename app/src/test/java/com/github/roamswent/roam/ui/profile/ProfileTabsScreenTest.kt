@@ -26,6 +26,8 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.xp.UserXp
+import com.github.roamswent.roam.model.xp.XpRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.CameraPermissionState
@@ -38,7 +40,9 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -399,11 +403,49 @@ class ProfileTabsScreenTest {
     assertFalse(base.equals(null))
   }
 
+  private class FakeXpRepository(private val results: MutableList<() -> UserXp>) : XpRepository {
+    var observes = 0
+
+    override suspend fun getXp(): UserXp = results.first()()
+
+    override suspend fun getXpForUser(userId: String): UserXp = results.first()()
+
+    override fun observeXp(): Flow<UserXp> = flow {
+      observes++
+      emit(results.removeFirst()())
+    }
+  }
+
+  @Test
+  fun settingsScreen_showsXpLevelCardFromTheXpViewModel() {
+    val repository = FakeXpRepository(mutableListOf({ UserXp(450) }))
+
+    renderProfileScreen(xpViewModel = XpViewModel(repository))
+
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Level 3").assertIsDisplayed()
+  }
+
+  @Test
+  fun settingsScreen_retryReloadsTheXpAfterAnError() {
+    val repository =
+        FakeXpRepository(mutableListOf({ throw IllegalStateException("offline") }, { UserXp(450) }))
+
+    renderProfileScreen(xpViewModel = XpViewModel(repository))
+
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card_error).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card_retry).performScrollTo().performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
+    assertEquals(2, repository.observes)
+  }
+
   private fun renderProfileScreen(
       state: SettingsUIState = SettingsUIState(),
       initialTab: ProfileTab? = null,
       darkTheme: Boolean = false,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
+      xpViewModel: XpViewModel? = null,
       onEditShowcaseClick: () -> Unit = {},
       onMonumentClick: (String) -> Unit = {},
   ) {
@@ -429,6 +471,7 @@ class ProfileTabsScreenTest {
           SettingsScreen(
               settingsViewModel = viewModel,
               profileOverviewViewModel = profileOverviewViewModel,
+              xpViewModel = xpViewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
               onEditShowcaseClick = onEditShowcaseClick,
@@ -438,6 +481,7 @@ class ProfileTabsScreenTest {
           SettingsScreen(
               settingsViewModel = viewModel,
               profileOverviewViewModel = profileOverviewViewModel,
+              xpViewModel = xpViewModel,
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
               initialTab = initialTab,

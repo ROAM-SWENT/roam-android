@@ -89,4 +89,46 @@ class ProfileXpSectionTest {
 
     composeTestRule.onNodeWithTag(C.Tag.xp_level_card_loading).assertIsDisplayed()
   }
+
+  @Test
+  fun previewsRender() {
+    composeTestRule.setContent { ProfileOverviewXpSectionLightPreview() }
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
+  }
+
+  @Test
+  fun darkPreviewRenders() {
+    composeTestRule.setContent { ProfileOverviewXpSectionDarkPreview() }
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
+  }
+
+  @Test
+  fun errorPreviewRenders() {
+    composeTestRule.setContent { ProfileOverviewXpSectionErrorPreview() }
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card_error).assertIsDisplayed()
+  }
+
+  @Test
+  fun everyStateAcceptsACustomModifier() {
+    composeTestRule.setContent {
+      SampleAppTheme(dynamicColor = false) {
+        androidx.compose.foundation.layout.Column {
+          listOf(
+                  XpUiState(xp = UserXp(5)),
+                  XpUiState(error = IllegalStateException()),
+                  XpUiState(isLoading = true),
+              )
+              .forEach {
+                ProfileOverviewXpSection(
+                    uiState = it,
+                    onRetry = {},
+                    modifier = androidx.compose.ui.Modifier,
+                )
+              }
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
+  }
 }

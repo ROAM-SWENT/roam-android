@@ -150,13 +150,13 @@ private fun XpProgressBar(progressBefore: Float, progressShown: Float) {
 
 @Preview(name = "XP level card · light")
 @Composable
-private fun XpLevelCardLightPreview() {
+fun XpLevelCardLightPreview() {
   SampleAppTheme(darkTheme = false, dynamicColor = false) { XpLevelCardSample() }
 }
 
 @Preview(name = "XP level card · dark")
 @Composable
-private fun XpLevelCardDarkPreview() {
+fun XpLevelCardDarkPreview() {
   SampleAppTheme(darkTheme = true, dynamicColor = false) { XpLevelCardSample() }
 }
 

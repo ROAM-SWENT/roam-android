@@ -86,4 +86,72 @@ class XpLevelCardTest {
     show(before = 0.9f, shown = 0.3f)
     assertEquals(0.3f, progress(), 0f)
   }
+
+  @Test
+  fun lightPreviewRendersChipAndLevel() {
+    composeTestRule.setContent { XpLevelCardLightPreview() }
+
+    composeTestRule.onNodeWithText("Level 3").assertIsDisplayed()
+    composeTestRule.onNodeWithText("+120 XP").assertIsDisplayed()
+  }
+
+  @Test
+  fun darkPreviewRendersChipAndLevel() {
+    composeTestRule.setContent { XpLevelCardDarkPreview() }
+
+    composeTestRule.onNodeWithText("Level 3").assertIsDisplayed()
+    composeTestRule.onNodeWithText("+120 XP").assertIsDisplayed()
+  }
+
+  @Test
+  fun chipAcceptsCustomColorsAndModifier() {
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = true, dynamicColor = false) {
+        XpChip(
+            text = "Level up!",
+            modifier = androidx.compose.ui.Modifier,
+            containerColor = androidx.compose.ui.graphics.Color.Red,
+            contentColor = androidx.compose.ui.graphics.Color.White,
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Level up!").assertIsDisplayed()
+  }
+
+  @Test
+  fun cardAcceptsACustomModifierInDarkTheme() {
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = true, dynamicColor = false) {
+        XpLevelCard(
+            level = 1,
+            totalXp = 0,
+            nextLevelXp = 100,
+            xpToNextLevel = 100,
+            progressBefore = 0f,
+            progressShown = 0f,
+            modifier = androidx.compose.ui.Modifier,
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Level 1").assertIsDisplayed()
+  }
+
+  @Test
+  fun chipDefaultsApplyIndependentlyPerParameter() {
+    composeTestRule.setContent {
+      SampleAppTheme(dynamicColor = false) {
+        androidx.compose.foundation.layout.Column {
+          XpChip(text = "modifier only", modifier = androidx.compose.ui.Modifier)
+          XpChip(text = "container only", containerColor = androidx.compose.ui.graphics.Color.Red)
+          XpChip(text = "content only", contentColor = androidx.compose.ui.graphics.Color.Red)
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithText("modifier only").assertIsDisplayed()
+    composeTestRule.onNodeWithText("container only").assertIsDisplayed()
+    composeTestRule.onNodeWithText("content only").assertIsDisplayed()
+  }
 }
