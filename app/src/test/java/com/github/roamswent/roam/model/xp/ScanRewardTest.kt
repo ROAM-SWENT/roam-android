@@ -112,5 +112,45 @@ class ScanRewardTest {
     LeaderboardMove("me", before = listOf(entry("a", 1)), after = listOf(entry("a", 1)))
   }
 
+  @Test
+  fun discoveryXpNeverGoesNegative() {
+    val badge = requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_DISCOVERY))
+
+    assertEquals(
+        0L,
+        ScanReward(xpBefore = 0, xpGained = 0, newAchievements = listOf(badge)).discoveryXp,
+    )
+    assertEquals(
+        20L,
+        ScanReward(xpBefore = 0, xpGained = 120, newAchievements = listOf(badge)).discoveryXp,
+    )
+  }
+
+  @Test(expected = IllegalArgumentException::class)
+  fun negativeXpBeforeIsRejected() {
+    ScanReward(xpBefore = -1, xpGained = 0)
+  }
+
+  @Test(expected = IllegalArgumentException::class)
+  fun negativeXpGainedIsRejected() {
+    ScanReward(xpBefore = 0, xpGained = -1)
+  }
+
+  @Test(expected = IllegalArgumentException::class)
+  fun moveWithoutTheUserBeforeIsRejected() {
+    LeaderboardMove("me", before = listOf(entry("a", 1)), after = listOf(entry("me", 1)))
+  }
+
+  @Test(expected = IllegalArgumentException::class)
+  fun moveWithoutTheUserAfterIsRejected() {
+    LeaderboardMove("me", before = listOf(entry("me", 1)), after = listOf(entry("a", 1)))
+  }
+
+  @Test(expected = IllegalArgumentException::class)
+  fun windowSizeMustBePositive() {
+    val list = listOf(entry("me", 1))
+    LeaderboardMove("me", before = list, after = list).window(0)
+  }
+
   private fun entry(uid: String, rank: Int) = LeaderboardEntry(uid, uid, 1, rank)
 }
