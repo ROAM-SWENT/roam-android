@@ -66,11 +66,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Tests one user journey with Roam's real screens and navigation. The test uses Android's
- * permission dialogs and fake sign-in and AI services.
+ * Milestone 3 offline journey: using Roam without a connection, then recovering when it returns.
+ * The test switches the connection on and off; see
+ * [userKeepsUsingRoamOfflineAndRecoversWhenConnectionReturns] for what it checks.
  */
 @RunWith(AndroidJUnit4::class)
-class UserJourneyEndToEndTest : RoamEndToEndTest() {
+class M3OfflineUserJourneyEndToEndTest : RoamEndToEndTest() {
   /**
    * Checks everything Roam's offline mode promises, with the real screens and navigation and a
    * connection the test switches on and off:
