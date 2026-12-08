@@ -66,4 +66,27 @@ class ProfileXpSectionTest {
     composeTestRule.onNodeWithTag(C.Tag.xp_level_card).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.xp_level_card_error).assertDoesNotExist()
   }
+
+  @Test
+  fun zeroXp_showsLevelOneAtStart() {
+    show(XpUiState(xp = UserXp(0)))
+
+    composeTestRule.onNodeWithText("Level 1").assertIsDisplayed()
+    composeTestRule.onNodeWithText("0 / 100 XP · 100 XP to Level 2").assertIsDisplayed()
+  }
+
+  @Test
+  fun levelBoundary_showsNextLevelWithEmptyBar() {
+    show(XpUiState(xp = UserXp(100)))
+
+    composeTestRule.onNodeWithText("Level 2").assertIsDisplayed()
+    composeTestRule.onNodeWithText("100 / 300 XP · 200 XP to Level 3").assertIsDisplayed()
+  }
+
+  @Test
+  fun unseenState_showsLoadingCard() {
+    show(XpUiState())
+
+    composeTestRule.onNodeWithTag(C.Tag.xp_level_card_loading).assertIsDisplayed()
+  }
 }
