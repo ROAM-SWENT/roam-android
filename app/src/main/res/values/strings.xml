@@ -569,4 +569,27 @@
     <string name="loading_leaderboard">Loading the leaderboard…</string>
     <string name="loading_profile">Loading profile…</string>
     <string name="loading_guide">Opening the guide…</string>
+
+    <!-- XP -->
+    <string name="xp_level">Level %1$d</string>
+    <string name="xp_progress">%1$d / %2$d XP · %3$d XP to Level %4$d</string>
+    <string name="xp_gained">+%1$d XP</string>
+    <string name="xp_level_card_error">Your XP could not be loaded.</string>
+    <string name="xp_level_card_retry">Retry</string>
+
+    <!-- Scan reward -->
+    <string name="scan_reward_monument_discovered">%1$s discovered!</string>
+    <string name="scan_reward_breakdown_discovery">+%1$d discovery</string>
+    <plurals name="scan_reward_breakdown_badges">
+        <item quantity="one">+%1$d badge</item>
+        <item quantity="other">+%1$d badges</item>
+    </plurals>
+    <string name="scan_reward_breakdown">%1$s · %2$s</string>
+    <string name="scan_reward_level_up">Level up!</string>
+    <string name="scan_reward_new_badge">NEW BADGE</string>
+    <plurals name="scan_reward_moved_up">
+        <item quantity="one">You moved up %1$d place</item>
+        <item quantity="other">You moved up %1$d places</item>
+    </plurals>
+    <string name="scan_reward_continue">Continue to your guide</string>
 </resources>

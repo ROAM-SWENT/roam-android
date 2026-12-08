@@ -116,7 +116,8 @@ fun ProfileTabSelector(
  *
  * @param header Profile summary displayed in the header card.
  * @param modifier Modifier applied to the overview column container.
- * @param statsSection Optional slot rendered below the header card for user statistics.
+ * @param xpSection Optional slot rendered below the header card for the user's XP level.
+ * @param statsSection Optional slot rendered below [xpSection] for user statistics.
  * @param activitySection Optional slot rendered below [statsSection] for the activity graph.
  * @param achievementsSection Optional slot rendered below [activitySection] for achievements.
  * @param showcaseSection Optional slot rendered at the end of the overview.
@@ -125,6 +126,7 @@ fun ProfileTabSelector(
 fun ProfileOverviewContent(
     header: ProfileOverviewHeader,
     modifier: Modifier = Modifier,
+    xpSection: @Composable () -> Unit = {},
     statsSection: @Composable () -> Unit = {},
     activitySection: @Composable () -> Unit = {},
     achievementsSection: @Composable () -> Unit = {},
@@ -183,6 +185,7 @@ fun ProfileOverviewContent(
         }
       }
     }
+    xpSection()
     statsSection()
     activitySection()
     achievementsSection()

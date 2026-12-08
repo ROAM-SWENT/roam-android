@@ -574,4 +574,29 @@
     <string name="loading_leaderboard">Chargement du classement…</string>
     <string name="loading_profile">Chargement du profil…</string>
     <string name="loading_guide">Ouverture du guide…</string>
+
+    <!-- XP -->
+    <string name="xp_level">Niveau %1$d</string>
+    <string name="xp_progress">%1$d / %2$d XP · encore %3$d XP pour le niveau %4$d</string>
+    <string name="xp_gained">+%1$d XP</string>
+    <string name="xp_level_card_error">Impossible de charger votre XP.</string>
+    <string name="xp_level_card_retry">Réessayer</string>
+
+    <!-- Scan reward -->
+    <string name="scan_reward_monument_discovered">%1$s découvert !</string>
+    <string name="scan_reward_breakdown_discovery">+%1$d découverte</string>
+    <plurals name="scan_reward_breakdown_badges">
+        <item quantity="one">+%1$d badge</item>
+        <item quantity="many">+%1$d badges</item>
+        <item quantity="other">+%1$d badges</item>
+    </plurals>
+    <string name="scan_reward_breakdown">%1$s · %2$s</string>
+    <string name="scan_reward_level_up">Niveau supérieur !</string>
+    <string name="scan_reward_new_badge">NOUVEAU BADGE</string>
+    <plurals name="scan_reward_moved_up">
+        <item quantity="one">Vous avez gagné %1$d place</item>
+        <item quantity="many">Vous avez gagné %1$d places</item>
+        <item quantity="other">Vous avez gagné %1$d places</item>
+    </plurals>
+    <string name="scan_reward_continue">Continuer vers votre guide</string>
 </resources>
