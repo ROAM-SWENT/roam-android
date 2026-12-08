@@ -585,8 +585,8 @@ class ExploreScreenTest {
     composeTestRule
         .onNodeWithText("Turn on location permission to see where you are on the map.")
         .assertIsDisplayed()
-    // The only actions are the profile bubble and the four map filters.
-    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(5)
+    // The only actions are the profile bubble and the five map filters.
+    composeTestRule.onAllNodes(hasClickAction()).assertCountEquals(6)
   }
 
   /** Verifies that the unavailable-location message and retry action are shown. */

@@ -4,17 +4,17 @@ package com.github.roamswent.roam.ui.explore
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Person
@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,85 +35,79 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.ui.theme.accentContainer
+import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.onAccentContainer
+import java.util.Locale
 
-/** Shows category controls and, in Friends mode, a second row of available contributors. */
+/**
+ * Shows category controls and, when Friends is selected, a second row of available contributors.
+ */
 @Composable
 internal fun ExploreFilterControls(
-    map: ExploreFilteredMap,
+    selection: ExploreFilterSelection,
+    friends: List<ExploreFriendMonuments>,
     artwork: Map<String?, MarkerAvatarArtwork>,
-    onCategory: (ExploreFilter) -> Unit,
-    onFriend: (String?) -> Unit,
+    onToggleFilter: (ExploreFilter) -> Unit,
+    onToggleFriend: (String?) -> Unit,
 ) {
   Column {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-      val spacing = 8.dp
-      val categories = ExploreFilter.entries
-      val chipWidth =
-          ((maxWidth - spacing * (categories.size - 1)) / categories.size).coerceAtLeast(48.dp)
-      Row(
-          Modifier.horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(spacing),
-          verticalAlignment = Alignment.CenterVertically,
-      ) {
-        for (category in categories) {
-          val label =
-              when (category) {
-                ExploreFilter.ALL -> R.string.explore_filter_all
-                ExploreFilter.MINE -> R.string.explore_filter_mine
-                ExploreFilter.FRIENDS -> R.string.explore_filter_friends
-                ExploreFilter.NEARBY -> R.string.explore_filter_nearby
-              }
-          val icon =
-              when (category) {
-                ExploreFilter.ALL -> Icons.Outlined.Public
-                ExploreFilter.MINE -> Icons.Outlined.Person
-                ExploreFilter.FRIENDS -> Icons.Outlined.Groups
-                ExploreFilter.NEARBY -> Icons.Outlined.NearMe
-              }
-          ExploreMapChip(
-              stringResource(label),
-              map.selection.category == category,
-              { onCategory(category) },
-              Modifier.widthIn(min = chipWidth)
-                  .testTag("explore_filter_${category.name.lowercase(java.util.Locale.ROOT)}"),
-          ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier =
-                    Modifier.size(FilterChipDefaults.IconSize)
-                        .testTag(
-                            "explore_filter_icon_${category.name.lowercase(java.util.Locale.ROOT)}"
-                        ),
-            )
-          }
+    Row(
+        Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = FILTER_EDGE_PADDING),
+        horizontalArrangement = Arrangement.spacedBy(FILTER_CHIP_SPACING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      for (category in ExploreFilter.entries) {
+        val (label, icon) =
+            when (category) {
+              ExploreFilter.ALL -> R.string.explore_filter_all to Icons.Outlined.Public
+              ExploreFilter.MINE -> R.string.explore_filter_mine to Icons.Outlined.Person
+              ExploreFilter.FRIENDS -> R.string.explore_filter_friends to Icons.Outlined.Groups
+              ExploreFilter.NEARBY -> R.string.explore_filter_nearby to Icons.Outlined.NearMe
+              ExploreFilter.WISHLIST ->
+                  R.string.collection_filter_wishlist to Icons.Outlined.BookmarkBorder
+            }
+        val categoryName = category.name.lowercase(Locale.ROOT)
+        ExploreMapChip(
+            stringResource(label),
+            selection.isSelected(category),
+            { onToggleFilter(category) },
+            Modifier.testTag("explore_filter_$categoryName"),
+        ) {
+          Icon(
+              icon,
+              contentDescription = null,
+              modifier =
+                  Modifier.size(FilterChipDefaults.IconSize)
+                      .testTag("explore_filter_icon_$categoryName"),
+          )
         }
       }
     }
-    if (map.selection.category == ExploreFilter.FRIENDS) {
+    if (selection.isSelected(ExploreFilter.FRIENDS)) {
       Row(
           Modifier.fillMaxWidth()
               .horizontalScroll(rememberScrollState())
-              .padding(start = 12.dp, end = 12.dp),
+              .padding(horizontal = FILTER_EDGE_PADDING),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         ExploreMapChip(
             stringResource(R.string.explore_filter_everyone),
-            map.selection.friendUid == null,
-            { onFriend(null) },
+            selection.isFriendSelected(null),
+            { onToggleFriend(null) },
             Modifier.testTag("explore_friend_everyone"),
         ) {
           Icon(Icons.Outlined.Groups, contentDescription = null)
         }
-        map.friendOptions.forEachIndexed { index, friend ->
+        friends.forEachIndexed { index, friend ->
           key(friend.ownerUid) {
             val name = previewFriendName(friend.profile, index + 1)
             ExploreMapChip(
                 name,
-                map.selection.friendUid == friend.ownerUid,
-                { onFriend(friend.ownerUid) },
+                selection.isFriendSelected(friend.ownerUid),
+                { onToggleFriend(friend.ownerUid) },
                 Modifier.testTag("explore_filter_friend_${friend.ownerUid}"),
             ) {
               artwork[friend.ownerUid]?.let { PreviewAvatarStack(listOf(it), extra = 0) }
@@ -154,6 +149,7 @@ private fun ExploreMapChip(
 @Composable
 internal fun ExploreFriendSummary(
     monumentCount: Int,
+    onHide: () -> Unit,
     owners: List<String>,
     artwork: Map<String?, MarkerAvatarArtwork>,
     modifier: Modifier = Modifier,
@@ -178,6 +174,18 @@ internal fun ExploreFriendSummary(
             style = MaterialTheme.typography.bodySmall,
         )
       }
+      ExploreHideCardButton(R.string.explore_hide_friends_card, onHide)
     }
   }
 }
+
+/** Provides the same dismiss affordance for both Explore filter cards. */
+@Composable
+internal fun ExploreHideCardButton(label: Int, onHide: () -> Unit) {
+  IconButton(onClick = onHide) {
+    Icon(Icons.Default.Close, stringResource(label), tint = MaterialTheme.accentIcon)
+  }
+}
+
+private val FILTER_EDGE_PADDING = 12.dp
+private val FILTER_CHIP_SPACING = 8.dp

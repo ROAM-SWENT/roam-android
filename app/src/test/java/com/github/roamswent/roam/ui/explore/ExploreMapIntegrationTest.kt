@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -74,6 +75,7 @@ import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermi
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.AuthUIState
@@ -265,8 +267,8 @@ class ExploreMapIntegrationTest {
       composeTestRule.runOnIdle {
         val tower = marker(nearbyTower.name)
         val museum = marker(nearbyMuseum.name)
-        assertEquals(Offset(0.5f, 0.5f), tower.anchor)
-        assertEquals(Offset(0.5f, 0.5f), museum.anchor)
+        assertEquals(Offset(0.5f, 1f), tower.anchor)
+        assertEquals(Offset(0.5f, 1f), museum.anchor)
         assertEquals(LatLng(48.86, 2.30), museum.position)
         verify(tower.marker).tag = "${C.Tag.explore_nearby_marker}_${nearbyTower.id}"
         assertEquals(tower.icon, museum.icon)
@@ -365,7 +367,8 @@ class ExploreMapIntegrationTest {
       listOf(nearbyTower, nearbyMuseum).associate { landmark ->
         val rendered = marker(landmark.name)
         assertNotNull(rendered.icon)
-        assertEquals(-1f, rendered.zIndex)
+        assertEquals(0f, rendered.zIndex)
+        assertTrue(rendered.zIndex < monumentMarker().zIndex)
         landmark.name to (rendered.marker to rendered.icon)
       }
     }
@@ -376,7 +379,7 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithText("111 m away").assertIsDisplayed()
     composeTestRule.runOnIdle {
       val selected = marker(nearbyTower.name)
-      assertEquals(1f, selected.zIndex)
+      assertEquals(4f, selected.zIndex)
       assertNull(selected.icon)
       assertEquals(Offset(0.5f, 1f), selected.anchor)
       assertTrue(selected.zIndex > monumentMarker().zIndex)
@@ -392,7 +395,7 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithText("Iron observation tower").assertDoesNotExist()
     composeTestRule.runOnIdle {
       val selected = marker(nearbyMuseum.name)
-      assertEquals(1f, selected.zIndex)
+      assertEquals(4f, selected.zIndex)
       assertNull(selected.icon)
       assertEquals(Offset(0.5f, 1f), selected.anchor)
       assertTrue(selected.zIndex > monumentMarker().zIndex)
@@ -404,8 +407,8 @@ class ExploreMapIntegrationTest {
         val rendered = marker(name)
         assertSame(original.first, rendered.marker)
         assertSame(original.second, rendered.icon)
-        assertEquals(Offset(0.5f, 0.5f), rendered.anchor)
-        assertEquals(-1f, rendered.zIndex)
+        assertEquals(Offset(0.5f, 1f), rendered.anchor)
+        assertEquals(0f, rendered.zIndex)
       }
     }
   }
@@ -532,9 +535,9 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithText(shared.name).assertIsDisplayed()
     composeTestRule.runOnIdle {
       assertNull(marker(shared.name).icon)
-      assertEquals(1f, marker(shared.name).zIndex)
-      assertEquals(0f, monumentMarker().zIndex)
-      assertEquals(-1f, marker(nearbyTower.name).zIndex)
+      assertEquals(4f, marker(shared.name).zIndex)
+      assertEquals(3f, monumentMarker().zIndex)
+      assertEquals(0f, marker(nearbyTower.name).zIndex)
     }
     tapMarker(nearbyTower.name)
     composeTestRule.onNodeWithText(shared.name).assertDoesNotExist()
@@ -579,7 +582,7 @@ class ExploreMapIntegrationTest {
     assertTrue(card.getUnclippedBoundsInRoot().bottom <= scan.getUnclippedBoundsInRoot().top)
     composeTestRule.runOnIdle {
       assertNull(monumentMarker().icon)
-      assertEquals(1f, monumentMarker().zIndex)
+      assertEquals(4f, monumentMarker().zIndex)
     }
 
     card.performClick()
@@ -1457,7 +1460,18 @@ class ExploreMapIntegrationTest {
         profileName = "Zoe",
         onPersonalMonumentClick = { openedPersonal += it },
         friendPins = shares,
-        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower))),
+        wishlistItems =
+            listOf(
+                WishlistItem(
+                    monumentKey = nearbyTower.id,
+                    sourceOwnerUid = alice.ownerUid,
+                    sourceGuideId = shared.guideId,
+                    monumentName = shared.name,
+                    addedAt = 0L,
+                    location = shared.coordinates,
+                )
+            ),
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower, nearbyMuseum))),
     )
     val summary = composeTestRule.onNodeWithTag("explore_friend_summary")
     val everyone = composeTestRule.onNodeWithTag("explore_friend_everyone")
@@ -1465,7 +1479,7 @@ class ExploreMapIntegrationTest {
     val stackTitle = personal.name + " (3 guides)"
     composeTestRule.runOnIdle {
       assertEquals(
-          setOf(stackTitle, bridge.name, nearbyTower.name),
+          setOf(stackTitle, bridge.name, nearbyMuseum.name),
           markers.map { it.title }.toSet(),
       )
       assertEquals(
@@ -1474,11 +1488,31 @@ class ExploreMapIntegrationTest {
       )
       assertNotNull(marker(stackTitle).icon)
     }
+    composeTestRule
+        .onNodeWithTag("explore_filter_wishlist")
+        .performScrollTo()
+        .performClick()
+        .assertIsSelected()
+    composeTestRule.runOnIdle {
+      val wishedStack = markers.single()
+      assertEquals(stackTitle, wishedStack.title)
+      assertEquals(
+          LatLng(personal.coordinates.latitude, personal.coordinates.longitude),
+          wishedStack.position,
+      )
+      assertNotNull(wishedStack.icon)
+      assertEquals(3f, wishedStack.zIndex)
+    }
+    composeTestRule
+        .onNodeWithTag("explore_filter_all")
+        .performScrollTo()
+        .performClick()
+        .assertIsSelected()
     tapMarker(stackTitle)
     composeTestRule.onNodeWithText("Scanned by you and 2 friends").assertIsDisplayed()
     composeTestRule.runOnIdle {
       assertNull(marker(stackTitle).icon)
-      assertEquals(1f, marker(stackTitle).zIndex)
+      assertEquals(4f, marker(stackTitle).zIndex)
     }
     expandGroupPreview(personal.name)
     val expandedStackBounds = composeTestRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
@@ -1490,9 +1524,9 @@ class ExploreMapIntegrationTest {
     composeTestRule.runOnIdle {
       assertEquals(listOf(personal.guideId), openedPersonal)
       assertNotNull(marker(stackTitle).icon)
-      assertEquals(0f, marker(stackTitle).zIndex)
+      assertEquals(3f, marker(stackTitle).zIndex)
     }
-    tapMarker(nearbyTower.name)
+    tapMarker(nearbyMuseum.name)
     composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertIsDisplayed()
     composeTestRule.onNodeWithTag("explore_filter_mine").performClick().assertIsSelected()
     composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertDoesNotExist()
@@ -1511,6 +1545,7 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithContentDescription("Close monument information").performClick()
 
     composeTestRule.onNodeWithTag("explore_filter_friends").performClick().assertIsSelected()
+    composeTestRule.onNodeWithTag("explore_filter_mine").performClick().assertIsNotSelected()
     everyone.assertIsSelected()
     summary.assertIsDisplayed()
     composeTestRule.onNodeWithText("2 shared monuments").assertIsDisplayed()
@@ -1521,14 +1556,42 @@ class ExploreMapIntegrationTest {
           markers.map { it.title }.toSet(),
       )
     }
-    composeTestRule.onNodeWithTag("explore_filter_friend_alice").performClick().assertIsSelected()
+    val aliceChip = composeTestRule.onNodeWithTag("explore_filter_friend_alice")
+    val bobChip = composeTestRule.onNodeWithTag("explore_filter_friend_bob")
+    aliceChip.performClick().assertIsSelected()
     composeTestRule.onNodeWithText("1 shared monument").assertIsDisplayed()
     composeTestRule.onNodeWithText("1 friend").assertIsDisplayed()
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.explore_hide_friends_card))
+        .performClick()
+    summary.assertDoesNotExist()
+    aliceChip.assertIsSelected()
     composeTestRule.runOnIdle { assertEquals(listOf(shared.name), markers.map { it.title }) }
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_show_friends_card))
+        .performClick()
+    summary.assertIsDisplayed()
+    composeTestRule.onNodeWithText("1 friend").assertIsDisplayed()
+    bobChip.performClick().assertIsSelected()
+    aliceChip.assertIsSelected()
+    everyone.assertIsNotSelected()
+    composeTestRule.onNodeWithText("2 friends").assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(
+          setOf("Shared tower (2 shared guides)", bridge.name),
+          markers.map { it.title }.toSet(),
+      )
+    }
+    aliceChip.performClick().assertIsNotSelected()
+    bobChip.assertIsSelected()
+    composeTestRule.onNodeWithText("1 friend").assertIsDisplayed()
     everyone.performClick().assertIsSelected()
+    aliceChip.assertIsNotSelected()
+    bobChip.assertIsNotSelected()
     composeTestRule.onNodeWithText("2 friends").assertIsDisplayed()
 
-    composeTestRule.onNodeWithTag("explore_filter_friend_bob").performClick()
+    bobChip.performClick().assertIsSelected()
     composeTestRule.runOnIdle { shares.value = listOf(alice) }
     everyone.assertIsSelected()
     composeTestRule.onNodeWithTag("explore_filter_friend_bob").assertDoesNotExist()
@@ -1537,7 +1600,7 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithTag("explore_filter_empty").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("explore_filter_all").performClick().assertIsSelected()
-    for (category in listOf("all", "mine", "friends", "nearby")) {
+    for (category in listOf("all", "mine", "friends", "nearby", "wishlist")) {
       composeTestRule
           .onNodeWithTag("explore_filter_icon_$category", useUnmergedTree = true)
           .assertExists()
@@ -1545,7 +1608,27 @@ class ExploreMapIntegrationTest {
     summary.assertDoesNotExist()
     everyone.assertDoesNotExist()
     composeTestRule.runOnIdle {
-      assertEquals(setOf(monument.name, nearbyTower.name), markers.map { it.title }.toSet())
+      assertEquals(setOf(monument.name, nearbyMuseum.name), markers.map { it.title }.toSet())
+    }
+
+    composeTestRule
+        .onNodeWithTag("explore_filter_wishlist")
+        .performScrollTo()
+        .performClick()
+        .assertIsSelected()
+    composeTestRule.runOnIdle {
+      val wished = markers.single()
+      assertEquals(personal.name, wished.title)
+      assertNotNull(wished.icon)
+      assertEquals(3f, wished.zIndex)
+    }
+    tapMarker(personal.name)
+    composeTestRule.onNodeWithText(personal.name).assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(4f, marker(personal.name).zIndex) }
+    composeTestRule.onNodeWithContentDescription("Close monument information").performClick()
+    composeTestRule.runOnIdle {
+      assertNotNull(marker(personal.name).icon)
+      assertEquals(3f, marker(personal.name).zIndex)
     }
   }
 
@@ -1562,7 +1645,7 @@ class ExploreMapIntegrationTest {
     val refreshing = MutableStateFlow(false)
     val viewModel = mock<ExploreViewModel>()
     showExplore(
-        monument,
+        monument.copy(wikidataId = nearbyTower.id),
         viewModel = viewModel,
         nearby = nearby,
         nearbyPosition = position,
@@ -1576,10 +1659,59 @@ class ExploreMapIntegrationTest {
     val near = composeTestRule.onNodeWithText(nearbyTower.name)
     val far = composeTestRule.onNodeWithText(nearbyMuseum.name)
     sheet.assertIsDisplayed()
+    val compactBounds = sheet.getUnclippedBoundsInRoot()
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.explore_expand_nearby_card))
+        .performClick()
+    val expandedBounds = sheet.getUnclippedBoundsInRoot()
+    assertTrue(expandedBounds.top < compactBounds.top)
+    val compactHeight = compactBounds.bottom - compactBounds.top
+    val expandedHeight = expandedBounds.bottom - expandedBounds.top
+    assertTrue(expandedHeight > compactHeight * 2)
+    near.assertIsDisplayed()
+    far.assertIsDisplayed()
+    val map = ExploreMapViewShadow.map
+    val moveListener = argumentCaptor<GoogleMap.OnCameraMoveListener>()
+    verify(map).setOnCameraMoveListener(moveListener.capture())
+    composeTestRule.runOnIdle {
+      whenever(map.cameraPosition)
+          .thenReturn(
+              CameraPosition.fromLatLngZoom(
+                  LatLng(coordinates.latitude, coordinates.longitude),
+                  EXPLORE_WORLD_ZOOM,
+              )
+          )
+      moveListener.lastValue.onCameraMove()
+    }
+    composeTestRule.runOnIdle { assertTrue(markers.isEmpty()) }
+    far.performClick()
+    sheet.assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(4f, marker(nearbyMuseum.name).zIndex)
+      whenever(map.cameraPosition)
+          .thenReturn(
+              CameraPosition.fromLatLngZoom(
+                  marker(nearbyMuseum.name).position,
+                  EXPLORE_NEARBY_MIN_ZOOM,
+              )
+          )
+      moveListener.lastValue.onCameraMove()
+    }
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_close).performClick()
+    assertEquals(expandedBounds, sheet.getUnclippedBoundsInRoot())
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.explore_compact_nearby_card))
+        .performClick()
+    assertEquals(compactBounds, sheet.getUnclippedBoundsInRoot())
     composeTestRule.onNodeWithText("2 monuments · 2 km search radius").assertIsDisplayed()
     assertTrue(near.getUnclippedBoundsInRoot().top < far.getUnclippedBoundsInRoot().top)
-    val collected = composeTestRule.onNodeWithText("In your collection")
-    assertTrue(collected.getUnclippedBoundsInRoot().left > near.getUnclippedBoundsInRoot().left)
+    val collected = composeTestRule.onNodeWithText("In your collection", useUnmergedTree = true)
+    val nearbyName = composeTestRule.onNodeWithText(nearbyTower.name, useUnmergedTree = true)
+    assertTrue(
+        collected.getUnclippedBoundsInRoot().left > nearbyName.getUnclippedBoundsInRoot().left
+    )
     composeTestRule.onNodeWithText("Not scanned yet").assertIsDisplayed()
     refresh.assertIsEnabled().performClick()
     composeTestRule.runOnIdle { verify(viewModel).refreshNearbyLandmarks() }
@@ -1608,7 +1740,6 @@ class ExploreMapIntegrationTest {
     }
     refresh.assertIsEnabled()
     near.assertIsDisplayed()
-    val context = ApplicationProvider.getApplicationContext<Context>()
     composeTestRule
         .onNodeWithText(context.getString(R.string.explore_nearby_service_error))
         .assertIsDisplayed()
@@ -1628,10 +1759,35 @@ class ExploreMapIntegrationTest {
     }
     refresh.assertIsNotEnabled()
     assertTrue(far.getUnclippedBoundsInRoot().top < near.getUnclippedBoundsInRoot().top)
-    tapMarker(nearbyTower.name)
+    near.performClick()
     sheet.assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(4f, marker(nearbyTower.name).zIndex)
+      assertEquals(0f, marker(nearbyMuseum.name).zIndex)
+    }
     composeTestRule.onNodeWithTag(C.Tag.explore_nearby_close).performClick()
     sheet.assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.explore_hide_nearby_card))
+        .performClick()
+    sheet.assertDoesNotExist()
+    val restore =
+        composeTestRule.onNodeWithText(context.getString(R.string.explore_show_nearby_card))
+    val restoreBottom = restore.getUnclippedBoundsInRoot().bottom
+    assertTrue(restoreBottom >= compactBounds.bottom - EXPLORE_PREVIEW_PADDING)
+    composeTestRule.runOnIdle { darkTheme.value = true }
+    restore.assertIsDisplayed().performClick()
+    sheet.assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("explore_filter_mine").performClick()
+    near.performClick()
+    sheet.assertDoesNotExist()
+    composeTestRule.onNodeWithText(monument.name).assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(4f, marker(monument.name).zIndex)
+      assertTrue(markers.none { it.title == nearbyTower.name })
+    }
   }
 
   @Test
@@ -1689,7 +1845,9 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithTag("explore_friend_everyone").assertIsSelected()
     composeTestRule.runOnIdle { assertEquals(listOf(shared.name), markers.map { it.title }) }
     composeTestRule.onNodeWithTag("explore_filter_mine").performClick()
-    composeTestRule.runOnIdle { assertEquals(listOf(personal.name), markers.map { it.title }) }
+    composeTestRule.runOnIdle {
+      assertEquals(setOf(personal.name, shared.name), markers.map { it.title }.toSet())
+    }
   }
 
   @Test
@@ -1720,6 +1878,48 @@ class ExploreMapIntegrationTest {
     empty.assertIsDisplayed()
   }
 
+  @Test
+  @Config(qualifiers = "w480dp-h800dp")
+  fun standaloneWishlistPinUsesStoredLocationAndOpensItsReferencedGuide() {
+    val location = Coordinates(48.86, 2.30)
+    val item = WishlistItem("Q19675", "alice", "museum", "Saved museum", 0L, location)
+    val opened = mutableListOf<Pair<String, String>>()
+    val viewModel = mock<ExploreViewModel>()
+    runBlocking { whenever(viewModel.isWishlistGuideUnavailable(item)).thenReturn(false, true) }
+    showExplore(
+        monument,
+        wishlistItems = listOf(item),
+        viewModel = viewModel,
+        onSharedMonumentClick = { owner, guide -> opened += owner to guide },
+    )
+    composeTestRule.onNodeWithTag("explore_filter_wishlist").performScrollTo().performClick()
+    composeTestRule.runOnIdle {
+      val pin = markers.single()
+      assertEquals(item.monumentName, pin.title)
+      assertEquals(LatLng(location.latitude, location.longitude), pin.position)
+      assertNotNull(pin.icon)
+      assertEquals(1f, pin.zIndex)
+    }
+    tapMarker(item.monumentName)
+    composeTestRule.runOnIdle { assertEquals(4f, marker(item.monumentName).zIndex) }
+    expandGroupPreview(item.monumentName)
+    composeTestRule.onNodeWithText("View guide").performScrollTo().performClick()
+    composeTestRule.runOnIdle {
+      assertEquals(listOf("alice" to "museum"), opened)
+      assertEquals(1f, marker(item.monumentName).zIndex)
+    }
+
+    tapMarker(item.monumentName)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val message =
+        composeTestRule.onNodeWithText(context.getString(R.string.collection_wishlist_unavailable))
+    message.assertIsDisplayed()
+    composeTestRule.onNodeWithText("View guide").assertDoesNotExist()
+    expandGroupPreview(item.monumentName)
+    message.assertIsDisplayed()
+    composeTestRule.onNodeWithText("View guide").assertDoesNotExist()
+  }
+
   /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
   private fun showExplore(
       monument: ExploreMonument,
@@ -1729,6 +1929,7 @@ class ExploreMapIntegrationTest {
       friendsStatus: MutableStateFlow<ExploreFriendsStatus> =
           MutableStateFlow(ExploreFriendsStatus.LOADED),
       wishlistingFriends: List<PublicProfile> = emptyList(),
+      wishlistItems: List<WishlistItem> = emptyList(),
       wishlistWrite: MutableStateFlow<ExploreWishlistWrite?> = MutableStateFlow(null),
       wishlistStatus: ExploreWishlistStatus = ExploreWishlistStatus.UNAVAILABLE,
       viewModel: ExploreViewModel = mock(),
@@ -1777,23 +1978,23 @@ class ExploreMapIntegrationTest {
         friends: List<ExploreFriendMonuments>,
         landmarks: NearbyLandmarksState,
         status: ExploreFriendsStatus,
-    ) = filterExploreMap(filter, guides, friends, landmarks, status)
+    ) = filterExploreMap(filter, guides, friends, landmarks, status, wishlistItems)
     val filteredMap =
         MutableStateFlow(
             filtered(selection.value, friendPins.value, nearby.value, friendsStatus.value)
         )
     doAnswer {
-          selection.value = selection.value.copy(category = it.getArgument(0))
+          selection.value = selection.value.toggle(it.getArgument(0))
           null
         }
         .whenever(viewModel)
-        .selectFilter(any())
+        .toggleFilter(any())
     doAnswer {
-          selection.value = selection.value.copy(friendUid = it.getArgument(0))
+          selection.value = selection.value.toggleFriend(it.getArgument(0))
           null
         }
         .whenever(viewModel)
-        .selectFriend(anyOrNull())
+        .toggleFriend(anyOrNull())
     whenever(viewModel.filteredMap).thenReturn(filteredMap)
     whenever(viewModel.nearbyRefreshing).thenReturn(refreshing)
     whenever(viewModel.wishlistWrite).thenReturn(wishlistWrite)

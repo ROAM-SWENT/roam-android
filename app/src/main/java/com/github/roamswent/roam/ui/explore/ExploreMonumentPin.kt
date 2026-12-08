@@ -63,8 +63,8 @@ internal data class ExploreMonumentPinGroup(val pins: List<ExploreMonumentPin>) 
 }
 
 /**
- * Groups visible scans by Wikidata ID, or by normalized name and proximity when both IDs are
- * absent.
+ * Groups scans by Wikidata ID. A scan without an ID joins a known group only when its name and
+ * position identify a single candidate. Remaining scans use legacy name-and-distance grouping.
  */
 internal fun List<ExploreFriendMonuments>.groupMonumentPins(
     personal: List<ExploreMonument> = emptyList()
@@ -75,15 +75,23 @@ internal fun List<ExploreFriendMonuments>.groupMonumentPins(
   val pins =
       personal.map(::ExplorePersonalPin) +
           flatMap { friend -> friend.monuments.map { ExploreSharedPin(friend.ownerUid, it) } }
+  val identifiedByName =
+      pins.filter { it.monument.wikidataId != null }.groupBy { normalizedMapName(it.monument.name) }
   for (pin in pins.sortedWith(monumentPinOrder)) {
     val monument = pin.monument
-    val id = monument.wikidataId
+    val name = normalizedMapName(monument.name)
+    val id =
+        monument.wikidataId
+            ?: identifiedByName[name]
+                .orEmpty()
+                .filter { monument.matchesMapMonument(it.monument) }
+                .mapNotNull { it.monument.wikidataId }
+                .distinct()
+                .singleOrNull()
     val group =
         if (id != null) {
           groupsById.getOrPut(id) { mutableListOf<ExploreMonumentPin>().also(groups::add) }
         } else {
-          val name =
-              Normalizer.normalize(monument.name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFC)
           val candidates = groupsWithoutIdByName.getOrPut(name) { mutableListOf() }
           // Compare against the group's stable anchor so a chain of nearby scans cannot extend it.
           candidates.firstOrNull {
@@ -110,3 +118,13 @@ private val monumentPinOrder =
 
 private const val SAME_MONUMENT_METRES = 50.0
 internal const val MAX_STACKED_AVATARS = 3
+
+/** Matches marker identities across sources, including older entries without a Wikidata ID. */
+internal fun ExploreMonument.matchesMapMonument(other: ExploreMonument): Boolean =
+    if (wikidataId != null && other.wikidataId != null) wikidataId == other.wikidataId
+    else
+        normalizedMapName(name) == normalizedMapName(other.name) &&
+            coordinates.distanceTo(other.coordinates) <= SAME_MONUMENT_METRES
+
+private fun normalizedMapName(name: String): String =
+    Normalizer.normalize(name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFC)

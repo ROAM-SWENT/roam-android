@@ -6,9 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
+import com.github.roamswent.roam.model.wishlist.WishlistItem
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +32,7 @@ class ExploreFiltersTest {
     val guides = listOf(own, legacy)
     val friends = listOf(alice, bob)
     fun using(category: ExploreFilter) =
-        filterExploreMap(ExploreFilterSelection(category), guides, friends, nearby)
+        filterExploreMap(ExploreFilterSelection().toggle(category), guides, friends, nearby)
 
     val all = using(ExploreFilter.ALL)
     assertTrue(all.personal.isEmpty())
@@ -43,6 +44,11 @@ class ExploreFiltersTest {
         all.nearby,
     )
     assertTrue(all.summaryOwners.isEmpty())
+    assertTrue(all.nearbyMarkers.isEmpty())
+    assertEquals(
+        ExploreMarkerTarget(ExploreMarkerSelection.Scan(null to own.id), coordinates),
+        all.nearbyMarkerTarget(tower.id),
+    )
 
     val mine = using(ExploreFilter.MINE)
     assertEquals(listOf("own", "legacy"), mine.personal.map { it.guideId })
@@ -61,25 +67,52 @@ class ExploreFiltersTest {
     assertTrue(recommendations.personal.isEmpty())
     assertTrue(recommendations.monumentGroups.isEmpty())
     assertEquals(all.nearby, recommendations.nearby)
+    assertEquals(listOf(tower, museum), recommendations.nearbyMarkers)
+    assertEquals(
+        ExploreMarkerTarget(ExploreMarkerSelection.Nearby(tower.id), coordinates),
+        recommendations.nearbyMarkerTarget(tower.id),
+    )
   }
 
   @Test
-  fun choosingOneFriendUpdatesSummaryAndMissingFriendFallsBackToEveryone() {
-    val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "bob")
+  fun choosingFriendsUpdatesSummaryAndPrunesOnlyMissingFriends() {
+    val selected = ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("bob"))
     val friends = listOf(alice, bob)
     val filtered = filterExploreMap(selected, emptyList(), friends, NearbyLandmarksState.Idle)
-    assertEquals("bob", filtered.selection.friendUid)
+    assertEquals(setOf("bob"), filtered.selection.friendUids)
     assertEquals(friends, filtered.friendOptions)
     assertEquals(listOf(bob), filtered.friends)
     assertEquals(listOf("bob"), filtered.summaryOwners)
     assertEquals(2, filtered.summaryMonumentCount)
 
+    val both = selected.toggleFriend("alice")
+    val combined = filterExploreMap(both, emptyList(), friends, NearbyLandmarksState.Idle)
+    assertEquals(setOf("alice", "bob"), combined.selection.friendUids)
+    assertEquals(listOf("alice", "bob"), combined.summaryOwners)
+    assertEquals(2, combined.summaryMonumentCount)
+
+    val oneRemaining = filterExploreMap(both, emptyList(), listOf(alice), NearbyLandmarksState.Idle)
+    assertEquals(setOf("alice"), oneRemaining.selection.friendUids)
+    assertEquals(listOf(alice), oneRemaining.friends)
+
+    val incomplete =
+        filterExploreMap(
+            both,
+            emptyList(),
+            listOf(alice),
+            NearbyLandmarksState.Idle,
+            ExploreFriendsStatus.FAILED,
+        )
+    assertEquals(both, incomplete.selection)
+    assertEquals(listOf(alice), incomplete.friends)
+    assertEquals(both.copy(friendUids = emptySet()), both.toggleFriend(null))
+
     val removed = filterExploreMap(selected, emptyList(), listOf(alice), NearbyLandmarksState.Idle)
-    assertNull(removed.selection.friendUid)
+    assertTrue(removed.selection.friendUids.isEmpty())
     assertEquals(listOf(alice), removed.friends)
 
     val empty = filterExploreMap(selected, emptyList(), emptyList(), NearbyLandmarksState.Idle)
-    assertNull(empty.selection.friendUid)
+    assertTrue(empty.selection.friendUids.isEmpty())
     assertTrue(empty.monumentGroups.isEmpty())
     assertTrue(empty.summaryOwners.isEmpty())
     assertEquals(0, empty.summaryMonumentCount)
@@ -87,7 +120,7 @@ class ExploreFiltersTest {
 
   @Test
   fun nearbyRetainsFailedResultsAndRecognizesPreviouslyScannedGuidesWithoutCoordinates() {
-    val selection = ExploreFilterSelection(ExploreFilter.NEARBY)
+    val selection = ExploreFilterSelection(setOf(ExploreFilter.NEARBY))
     val guides = listOf(own.copy(location = null))
     val failed = NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK, listOf(tower))
     assertTrue(filterExploreMap(selection, guides, emptyList(), failed).nearby.single().scanned)
@@ -102,18 +135,95 @@ class ExploreFiltersTest {
   fun storedSelectionsAreRestoredPerAccountAndObsoleteCategoryFallsBackToAll() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val storage = context.getSharedPreferences("explore_filter_test", Context.MODE_PRIVATE)
-    val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "friend")
+    val selected =
+        ExploreFilterSelection(
+            setOf(ExploreFilter.FRIENDS, ExploreFilter.NEARBY),
+            setOf("friend", "another-friend"),
+        )
     ExploreFilterPreferences(storage, "alice").save(selected)
 
     val restored = ExploreFilterPreferences(storage, "alice")
     assertEquals(selected, restored.load())
     assertEquals(ExploreFilterSelection(), ExploreFilterPreferences(storage, "bob").load())
-    storage.edit().putString("category_alice", "WISHLIST").apply()
-    assertEquals(ExploreFilterSelection(friendUid = "friend"), restored.load())
+    storage
+        .edit()
+        .remove("categories_alice")
+        .remove("friends_alice")
+        .putString("category_alice", "FRIENDS")
+        .putString("friend_alice", "friend")
+        .apply()
+    assertEquals(
+        ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("friend")),
+        restored.load(),
+    )
+    for (legacyCategory in listOf(ExploreFilter.MINE, ExploreFilter.NEARBY)) {
+      storage.edit().putString("category_alice", legacyCategory.name).apply()
+      assertEquals(
+          ExploreFilterSelection(setOf(legacyCategory), setOf("friend")),
+          restored.load(),
+      )
+    }
+    storage.edit().putString("category_alice", "OBSOLETE").apply()
+    assertEquals(ExploreFilterSelection(friendUids = setOf("friend")), restored.load())
 
-    restored.save(ExploreFilterSelection())
+    restored.save(restored.load().toggle(ExploreFilter.ALL))
     assertEquals(ExploreFilterSelection(), ExploreFilterPreferences(storage, "alice").load())
     assertFalse(storage.contains("friend_alice"))
+  }
+
+  @Test
+  fun wishlistUsesNearbyCoordinatesAndSharesTheMarkerWithItsRecommendation() {
+    val wish = WishlistItem(tower.id, "former-friend", "tower", tower.name, 0)
+    val legacy =
+        wish.copy(
+            monumentKey = WishlistMonumentKey.fromCoordinates(coordinates),
+            location = coordinates,
+        )
+    val unavailable = wish.copy(monumentKey = "Q999", sourceGuideId = "missing")
+    val map =
+        filterExploreMap(
+            ExploreFilterSelection(),
+            emptyList(),
+            emptyList(),
+            NearbyLandmarksState.Loaded(listOf(tower, museum)),
+            wishlist = listOf(wish, legacy, unavailable),
+        )
+
+    assertEquals(wish, map.wishlist.single().item)
+    assertEquals(coordinates, map.wishlist.single().monument.coordinates)
+    assertEquals(listOf(museum), map.nearbyMarkers)
+    assertEquals(
+        ExploreMarkerTarget(ExploreMarkerSelection.Wishlist(tower.id), coordinates),
+        map.nearbyMarkerTarget(tower.id),
+    )
+  }
+
+  @Test
+  fun wishlistGroupsAnUnambiguousLegacyScanWithoutCombiningDistinctIds() {
+    val personal = own.copy(wikidataId = null)
+    val shared = own.copy(id = "shared")
+    val wish = WishlistItem(tower.id, "alice", shared.id, shared.monumentName, 0, coordinates)
+    val selected = ExploreFilterSelection(setOf(ExploreFilter.WISHLIST))
+    val map =
+        filterExploreMap(
+            selected,
+            listOf(personal),
+            listOf(shares("alice", shared)),
+            NearbyLandmarksState.Idle,
+            wishlist = listOf(wish),
+        )
+    assertTrue(map.personal.isEmpty())
+    assertTrue(map.wishlist.isEmpty())
+    val stack = map.monumentGroups.single()
+    assertEquals(personal.id, stack.first.monument.guideId)
+    assertEquals(listOf(shared.id), stack.sharedPins.map { it.monument.guideId })
+
+    val other = shared.copy(id = "other", wikidataId = "Q20")
+    val ambiguous =
+        listOf(shares("alice", shared, other))
+            .groupMonumentPins(listOf(personal).toExploreMonuments())
+    assertEquals(3, ambiguous.size)
+    assertTrue(ambiguous.all { it.pins.size == 1 })
   }
 
   private fun shares(uid: String, vararg guides: Guide) =

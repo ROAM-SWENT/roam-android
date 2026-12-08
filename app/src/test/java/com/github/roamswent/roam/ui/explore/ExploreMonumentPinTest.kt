@@ -8,7 +8,7 @@ import org.junit.Test
 /** Verifies scan matching, stable anchors, and avatar overflow in Explore groups. */
 class ExploreMonumentPinTest {
   @Test
-  fun onlyMatchingWikidataIdsGroupScans() {
+  fun distinctWikidataIdsStaySeparateWhenLegacyScanIsAmbiguous() {
     val groups =
         listOf(
                 shares("alice", pin("a", "Clock tower", 0.0, "Q1")),
@@ -51,7 +51,7 @@ class ExploreMonumentPinTest {
   }
 
   @Test
-  fun unidentifiedScansMatchByNormalizedNameAndDistanceFromTheAnchor() {
+  fun legacyScansJoinKnownGroupByNormalizedNameWithoutChaining() {
     val groups =
         listOf(
                 shares("alice", pin("a", "Caf\u00e9 clock tower", 0.0, null)),
@@ -63,7 +63,7 @@ class ExploreMonumentPinTest {
             .groupMonumentPins()
 
     assertEquals(
-        listOf(listOf("a", "b"), listOf("d"), listOf("e"), listOf("c")),
+        listOf(listOf("a", "e", "b"), listOf("d"), listOf("c")),
         groups.map { group -> group.pins.map { it.monument.guideId } },
     )
   }

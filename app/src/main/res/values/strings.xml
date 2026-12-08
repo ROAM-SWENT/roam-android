@@ -171,6 +171,12 @@
     <string name="explore_filter_friends">Friends</string>
     <string name="explore_filter_nearby">Nearby</string>
     <string name="explore_filter_everyone">Everyone</string>
+    <string name="explore_show_friends_card">Show Friends summary</string>
+    <string name="explore_hide_friends_card">Hide Friends summary</string>
+    <string name="explore_show_nearby_card">Show Nearby recommendations</string>
+    <string name="explore_hide_nearby_card">Hide Nearby recommendations</string>
+    <string name="explore_expand_nearby_card">Expand Nearby recommendations</string>
+    <string name="explore_compact_nearby_card">Return to compact Nearby recommendations</string>
     <string name="explore_friends_loading">Loading shared monuments…</string>
     <string name="explore_friends_load_error">Couldn’t load shared monuments.</string>
     <string name="explore_filter_empty">No monuments match these filters.</string>
