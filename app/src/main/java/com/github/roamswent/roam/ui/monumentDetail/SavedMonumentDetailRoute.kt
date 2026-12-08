@@ -100,6 +100,7 @@ fun SavedMonumentDetailRoute(
         }
       }
       val monumentGuide = remember(guide) { guide.toMonumentGuide() }
+      val ttsBinding = rememberGuideTtsBinding(monumentGuide)
       val recipients =
           when (guide.shareSettings.audience) {
             ShareAudience.ALL_FRIENDS,
@@ -111,7 +112,10 @@ fun SavedMonumentDetailRoute(
       MonumentDetailScreen(
           image = rememberAsyncImagePainter(guide.photoBytes),
           guide = monumentGuide,
-          onBackClick = onBackClick,
+          onBackClick = {
+            ttsBinding.onStopClick()
+            onBackClick()
+          },
           modifier = modifier,
           sharingState =
               MonumentDetailSharingState(
@@ -126,6 +130,7 @@ fun SavedMonumentDetailRoute(
           },
           showSharingError = state.sharingError != null,
           onSharingErrorShown = viewModel::clearSharingError,
+          ttsBinding = ttsBinding,
       )
       if (isShareDialogOpen) {
         GuideSharingDialog(
