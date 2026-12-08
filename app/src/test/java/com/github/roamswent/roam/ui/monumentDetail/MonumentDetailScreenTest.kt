@@ -1121,4 +1121,44 @@ class MonumentDetailScreenTest {
         )
         .assertIsDisplayed()
   }
+
+  @Test
+  fun ttsLanguageFallbackWhilePlayingShowsSnackbarInsteadOfModalDialog() {
+    var ttsError by mutableStateOf<TtsError?>(TtsError.LANGUAGE_UNSUPPORTED)
+    var errorShownCalls = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            ttsBinding =
+                GuideTtsBinding(
+                    state =
+                        TtsEngineState(
+                            playbackState = TtsPlaybackState.PLAYING,
+                            error = ttsError,
+                        ),
+                    onErrorShown = {
+                      errorShownCalls++
+                      ttsError = null
+                    },
+                ),
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_tts_missing_voice_dialog)
+        .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText("Voice for this guide's language isn't installed; using default voice.")
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_pause_button).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_stop_button).assertIsDisplayed()
+
+    composeTestRule.mainClock.advanceTimeBy(10_000)
+    composeTestRule.waitForIdle()
+    assertEquals(1, errorShownCalls)
+  }
 }

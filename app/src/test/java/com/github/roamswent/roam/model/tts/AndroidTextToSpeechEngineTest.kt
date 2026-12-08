@@ -3,6 +3,9 @@
 package com.github.roamswent.roam.model.tts
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -43,7 +46,7 @@ class AndroidTextToSpeechEngineTest {
   }
 
   /** A fresh engine wired to the mocked [TextToSpeech] and [defaultLocale]. */
-  private fun newEngine(): AndroidTextToSpeechEngine =
+  private fun newEngine(isOnlineProvider: () -> Boolean = { true }): AndroidTextToSpeechEngine =
       AndroidTextToSpeechEngine(
           context = context,
           ttsFactory = { _, listener ->
@@ -52,6 +55,7 @@ class AndroidTextToSpeechEngineTest {
             tts
           },
           defaultLocaleProvider = { defaultLocale },
+          isOnlineProvider = isOnlineProvider,
       )
 
   /** Fires the captured init callback, as Android would once the engine is ready. */
@@ -689,10 +693,10 @@ class AndroidTextToSpeechEngineTest {
   }
 
   @Test
-  fun utteranceNetworkErrorsOnNetworkVoiceReportLanguageUnsupported() {
+  fun utteranceNetworkErrorsOnNetworkVoiceOfflineReportLanguageUnsupported() {
     val networkVoice = mockk<Voice> { every { isNetworkConnectionRequired } returns true }
     every { tts.voice } returns networkVoice
-    val engine = newEngine()
+    val engine = newEngine(isOnlineProvider = { false })
 
     engine.play(listOf("Bonjour."), "fr")
     fireOnInit()
@@ -704,6 +708,65 @@ class AndroidTextToSpeechEngineTest {
     utterance().onError("3_0", TextToSpeech.ERROR_NETWORK_TIMEOUT)
     assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
     assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+  }
+
+  @Test
+  fun utteranceNetworkErrorsOnNetworkVoiceOnlineReportSynthesisError() {
+    val networkVoice = mockk<Voice> { every { isNetworkConnectionRequired } returns true }
+    every { tts.voice } returns networkVoice
+    val engine = newEngine(isOnlineProvider = { true })
+
+    engine.play(listOf("Bonjour."), "fr")
+    fireOnInit()
+    utterance().onError("1_0", TextToSpeech.ERROR_NETWORK)
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+
+    engine.play(listOf("Bonjour."), "fr") // session 3
+    utterance().onError("3_0", TextToSpeech.ERROR_NETWORK_TIMEOUT)
+    assertEquals(TtsPlaybackState.IDLE, stateOf(engine).playbackState)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+  }
+
+  @Test
+  fun defaultOnlineProviderUsesConnectivityCapabilitiesAndDefaultsToOnline() {
+    val networkVoice = mockk<Voice> { every { isNetworkConnectionRequired } returns true }
+    every { tts.voice } returns networkVoice
+    val manager = mockk<ConnectivityManager>()
+    val network = mockk<Network>()
+    val onlineCaps =
+        mockk<NetworkCapabilities> {
+          every { hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } returns true
+        }
+    val rawContext = mockk<Context>()
+    every { rawContext.applicationContext } returns null
+    every { rawContext.getSystemService(Context.CONNECTIVITY_SERVICE) } returns manager
+    every { manager.activeNetwork } returns network
+    every { manager.getNetworkCapabilities(network) } returns onlineCaps
+
+    val engine =
+        AndroidTextToSpeechEngine(
+            context = rawContext,
+            ttsFactory = { _, listener ->
+              initListener.captured = listener
+              tts
+            },
+            defaultLocaleProvider = { defaultLocale },
+        )
+    engine.play(listOf("Bonjour."), "fr")
+    fireOnInit()
+    utterance().onError("1_0", TextToSpeech.ERROR_NETWORK_TIMEOUT)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
+
+    every { manager.getNetworkCapabilities(network) } returns null
+    engine.play(listOf("Bonjour."), "fr") // session 3
+    utterance().onError("3_0", TextToSpeech.ERROR_NETWORK)
+    assertEquals(TtsError.LANGUAGE_UNSUPPORTED, stateOf(engine).error)
+
+    every { rawContext.getSystemService(Context.CONNECTIVITY_SERVICE) } returns null
+    engine.play(listOf("Bonjour."), "fr") // session 5
+    utterance().onError("5_0", TextToSpeech.ERROR_NETWORK)
+    assertEquals(TtsError.SYNTHESIS_ERROR, stateOf(engine).error)
   }
 
   @Test

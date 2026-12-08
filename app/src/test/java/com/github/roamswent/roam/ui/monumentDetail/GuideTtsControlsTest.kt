@@ -12,14 +12,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
-import com.github.roamswent.roam.model.tts.GuideSpeechLabels
 import com.github.roamswent.roam.model.tts.TtsEngineState
 import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
@@ -27,10 +33,8 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -233,42 +237,119 @@ class GuideTtsControlsTest {
   }
 
   @Test
-  fun shouldUseLocalizedSpeechLabelsAndLocalizedGuideSpeechLabelsMatchLocale() {
-    assertTrue(shouldUseLocalizedSpeechLabels("", Locale.ENGLISH))
-    assertTrue(shouldUseLocalizedSpeechLabels("en-US", Locale.ENGLISH))
-    assertFalse(shouldUseLocalizedSpeechLabels("fr", Locale.ENGLISH))
-
-    var singleFactLabels: GuideSpeechLabels? = null
-    var pluralFactLabels: GuideSpeechLabels? = null
-    var mismatchedLabels: GuideSpeechLabels? = null
+  fun rememberGuideTtsBindingReleasesEngineOnLifecycleStop() {
+    val engine = FakeGuideSpeechEngine()
+    val owner =
+        object : LifecycleOwner {
+          val registry = LifecycleRegistry(this)
+          override val lifecycle: Lifecycle = registry
+        }
+    owner.registry.currentState = Lifecycle.State.RESUMED
 
     composeTestRule.setContent {
       SampleAppTheme {
-        singleFactLabels =
-            localizedGuideSpeechLabels(
-                sampleTtsGuide(language = "en-US", facts = listOf("Only one fact"))
-            )
-        pluralFactLabels =
-            localizedGuideSpeechLabels(
-                sampleTtsGuide(language = "", facts = listOf("Fact one", "-  ", "- Fact two"))
-            )
-        mismatchedLabels = localizedGuideSpeechLabels(sampleTtsGuide(language = "fr"))
+        CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+          rememberGuideTtsBinding(
+              guide = sampleTtsGuide(language = "en"),
+              engineFactory = { engine },
+          )
+        }
       }
     }
+    composeTestRule.waitForIdle()
+    assertEquals(0, engine.releaseCalls)
 
-    val single = requireNotNull(singleFactLabels)
-    assertNotNull(single.historyTitle)
-    assertEquals("Fun Fact", single.factsTitle)
-    assertEquals("200 BCE", single.formatBceYear(200))
+    composeTestRule.runOnIdle { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+    assertEquals(0, engine.releaseCalls)
 
-    val plural = requireNotNull(pluralFactLabels)
-    assertEquals("Fun Facts", plural.factsTitle)
+    composeTestRule.runOnIdle { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP) }
+    assertEquals(1, engine.releaseCalls)
+  }
 
-    val mismatched = requireNotNull(mismatchedLabels)
-    assertNull(mismatched.historyTitle)
-    assertNull(mismatched.factsTitle)
-    assertNull(mismatched.cultureTitle)
-    assertNull(mismatched.timelineTitle)
+  @Test
+  fun outgoingButtonsAreDisabledDuringAnimatedTransition() {
+    var playbackState by mutableStateOf(TtsPlaybackState.PLAYING)
+    var playPauseClicks = 0
+    var stopClicks = 0
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        GuideTtsControls(
+            state = TtsEngineState(playbackState),
+            onPlayPauseClick = { playPauseClicks++ },
+            onStopClick = { stopClicks++ },
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.mainClock.autoAdvance = false
+    try {
+      // Transition PLAYING -> IDLE: outgoing Pause/Stop buttons are disabled mid-animation.
+      composeTestRule.runOnIdle { playbackState = TtsPlaybackState.IDLE }
+      composeTestRule.waitForIdle()
+      composeTestRule.mainClock.advanceTimeByFrame()
+      composeTestRule.mainClock.advanceTimeBy(50)
+
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_play_button).assertIsEnabled()
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_pause_button).assertIsNotEnabled()
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_stop_button).assertIsNotEnabled()
+
+      // Finish transition to IDLE, then transition IDLE -> PLAYING: outgoing Play is disabled.
+      composeTestRule.mainClock.advanceTimeBy(500)
+      composeTestRule.waitForIdle()
+      composeTestRule.runOnIdle { playbackState = TtsPlaybackState.PLAYING }
+      composeTestRule.waitForIdle()
+      composeTestRule.mainClock.advanceTimeByFrame()
+      composeTestRule.mainClock.advanceTimeBy(50)
+
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_play_button).assertIsNotEnabled()
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_pause_button).assertIsEnabled()
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_stop_button).assertIsEnabled()
+      assertEquals(0, playPauseClicks)
+      assertEquals(0, stopClicks)
+    } finally {
+      composeTestRule.mainClock.autoAdvance = true
+    }
+  }
+
+  @Test
+  fun speechLabelsForLanguageResolvesEnFrBlankAndUnsupported() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+
+    val french = speechLabelsForLanguage(context, sampleTtsGuide(language = "fr"), "fr")
+    assertEquals("Histoire", french.historyTitle)
+    assertEquals("Culture locale", french.cultureTitle)
+    assertEquals("Le saviez-vous ?", french.factsTitle)
+    assertEquals("Chronologie", french.timelineTitle)
+    assertEquals("44 av. J.-C.", french.formatBceYear(44))
+
+    val english =
+        speechLabelsForLanguage(
+            context,
+            sampleTtsGuide(language = "en-US", facts = listOf("Only one fact")),
+            "en",
+        )
+    assertEquals("History", english.historyTitle)
+    assertEquals("Fun Fact", english.factsTitle)
+    assertEquals("44 BCE", english.formatBceYear(44))
+
+    val blank =
+        speechLabelsForLanguage(
+            context,
+            sampleTtsGuide(language = "", facts = listOf("Fact one", "-  ", "- Fact two")),
+            "",
+        )
+    assertEquals("History", blank.historyTitle)
+    assertEquals("Fun Facts", blank.factsTitle)
+    assertEquals("200 BCE", blank.formatBceYear(200))
+
+    val unsupported = speechLabelsForLanguage(context, sampleTtsGuide(language = "de"), "de")
+    assertNull(unsupported.historyTitle)
+    assertNull(unsupported.factsTitle)
+    assertNull(unsupported.cultureTitle)
+    assertNull(unsupported.timelineTitle)
+    assertEquals("44", unsupported.formatBceYear(44))
   }
 
   @Test
