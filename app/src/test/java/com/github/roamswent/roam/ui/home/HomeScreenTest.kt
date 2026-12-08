@@ -58,6 +58,25 @@ class HomeScreenTest {
   }
 
   @Test
+  fun presentationCardInvokesItsCallbackNotScan() {
+    var cardClicks = 0
+    var scanClicks = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        HomeScreen(
+            onScanClicked = { scanClicks++ },
+            onPresentationCardClick = { cardClicks++ },
+            isConnectedToInternet = true,
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).performClick()
+    assertEquals(1, cardClicks)
+    assertEquals(0, scanClicks)
+  }
+
+  @Test
   fun unavailableCameraDisablesScanEntryAndShowsUnavailableLabel() {
     composeTestRule.setContent {
       SampleAppTheme { HomeScreen(onScanClicked = {}, cameraAvailable = false) }

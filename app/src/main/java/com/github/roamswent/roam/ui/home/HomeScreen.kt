@@ -44,6 +44,7 @@ fun HomeScreen(
     isConnectedToInternet: Boolean? = null,
     recentScans: RecentScansUiState = RecentScansUiState(),
     onRecentScanClick: (String) -> Unit = {},
+    onPresentationCardClick: () -> Unit = {},
 ) {
   val isOnline = isConnectedToInternet ?: rememberInternetConnectivity()
 
@@ -80,7 +81,7 @@ fun HomeScreen(
       if (!isOnline) {
         OfflineNoticeCard(modifier = Modifier.padding(bottom = 12.dp))
       }
-      ScanPromptCard(onPromptClick = {})
+      ScanPromptCard(onPromptClick = onPresentationCardClick)
       RecentScansSection(
           state = recentScans,
           onGuideClick = onRecentScanClick,
