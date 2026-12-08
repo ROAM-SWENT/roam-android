@@ -6,6 +6,7 @@ package com.github.roamswent.roam.ui.profile
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,9 +21,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
@@ -540,6 +544,47 @@ class EditShowcaseScreenTest {
     }
 
     composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_share_guides).assertCountEquals(2)
+  }
+
+  @Test
+  fun messagesStayCenteredWhenTheyWrap() {
+    setContent(EditShowcaseViewModel(TestRepository(monuments = emptyList())))
+
+    // Longer translations wrap: every line must stay centered, not only the first.
+    assertCentered("No monuments selected yet.")
+    assertCentered("You have no scanned monuments to feature yet.")
+    assertCentered("0 of 3 selected · You can change these anytime")
+  }
+
+  @Test
+  fun reorderHintNoResultsAndErrorStayCenteredWhenTheyWrap() {
+    val repository =
+        TestRepository(
+            monuments = listOf(ShowcaseMonument("m1", "Tower")),
+            selectedIds = listOf("m1"),
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    setContent(viewModel)
+
+    assertCentered("Drag to reorder your discoveries.")
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_search).performTextInput("zzz")
+    assertCentered("No monuments match your search.")
+
+    repository.failLoading = true
+    composeTestRule.runOnIdle { viewModel.load() }
+    composeTestRule.waitForIdle()
+    assertCentered("Couldn’t load your monuments. Please try again.")
+  }
+
+  /** Asserts that the text [text] is laid out centered, so its wrapped lines are centered too. */
+  private fun assertCentered(text: String) {
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+        SemanticsActions.GetTextLayoutResult
+    ) {
+      it(layouts)
+    }
+    assertEquals(text, TextAlign.Center, layouts.single().layoutInput.style.textAlign)
   }
 
   private fun setContent(viewModel: EditShowcaseViewModel) {

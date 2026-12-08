@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
@@ -179,6 +180,8 @@ internal fun EditShowcaseScreen(
                     text = stringResource(R.string.edit_showcase_choose_collection),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
+                    // Wraps before the counter, which must stay visible with long translations.
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
                 )
                 Surface(
                     color = MaterialTheme.showcaseCountContainer,
@@ -346,6 +349,7 @@ private fun EditShowcaseSaveFooter(
             ),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
     )
   }
@@ -374,6 +378,7 @@ private fun SelectedShowcase(
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
           modifier = Modifier.padding(horizontal = 24.dp),
       )
     }
@@ -441,7 +446,10 @@ private fun SelectedShowcase(
         text = stringResource(R.string.edit_showcase_drag_to_reorder),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.secondaryText,
-        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+        textAlign = TextAlign.Center,
+        modifier =
+            Modifier.align(Alignment.CenterHorizontally)
+                .padding(start = 24.dp, end = 24.dp, top = 8.dp),
     )
   }
 }
@@ -709,6 +717,8 @@ private fun ShowcaseEmpty(modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(horizontal = 24.dp),
     )
   }
 }
@@ -724,6 +734,8 @@ private fun ShowcaseNoSearchResults(modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(horizontal = 24.dp),
     )
   }
 }
@@ -742,6 +754,7 @@ private fun ShowcaseError(
         text = stringResource(R.string.edit_showcase_error),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.error,
+        textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(12.dp))
     Button(
