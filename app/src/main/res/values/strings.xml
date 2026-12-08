@@ -75,6 +75,12 @@
     <string name="friends_remove_confirmation_title">Remove friend?</string>
     <string name="friends_remove_confirmation_message">Are you sure you want to delete %1$s?</string>
     <string name="friends_cancel_action">Cancel</string>
+    <string name="friends_block_user">Block user</string>
+    <string name="friends_block_confirmation_title">Block user?</string>
+    <string name="friends_block_confirmation_message">%1$s will be removed from your friends and will no longer be able to send you requests or follow you.</string>
+    <string name="friends_blocked_users_title">Blocked users</string>
+    <string name="friends_unblock_user">Unblock</string>
+    <string name="friends_unblock_user_description">Unblock %1$s</string>
     <string name="friends_dismiss_action">Dismiss</string>
     <string name="friends_view_collection_description">View monuments shared by %1$s</string>
     <string name="friend_profile_title">%1$s\'s profile</string>

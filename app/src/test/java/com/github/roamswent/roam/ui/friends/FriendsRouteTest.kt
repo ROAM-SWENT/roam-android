@@ -76,6 +76,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getIncomingRequests() } returns
         listOf(RepositoryFriendRequest("request-id", "requester", "self"))
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     coEvery { friendsRepository.acceptFriendRequest("request-id") } returns Unit
     coEvery { friendsRepository.removeFriend("friend") } returns Unit
     var profileClicked = false
@@ -116,6 +117,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     var profileName by mutableStateOf<String?>(null)
 
     composeTestRule.setContent {
@@ -237,10 +239,12 @@ class FriendsRouteTest {
     coEvery { initialFriendsRepository.getFriends() } returns emptyList()
     coEvery { initialFriendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { initialFriendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { initialFriendsRepository.getBlockedUids() } returns emptySet()
     coEvery { replacementProfilesRepository.getCurrentProfile() } returns null
     coEvery { replacementFriendsRepository.getFriends() } returns emptyList()
     coEvery { replacementFriendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { replacementFriendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { replacementFriendsRepository.getBlockedUids() } returns emptySet()
     var profileClicks = 0
     var profileName by mutableStateOf("Traveler")
     var friendRepository by mutableStateOf(initialFriendsRepository)
@@ -281,6 +285,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
 
     composeTestRule.setContent {
       SampleAppTheme {
@@ -312,6 +317,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     return friendsRepository to profilesRepository
   }
 
@@ -430,6 +436,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     coEvery { sharing.getSharedGuidesFrom("friend") } returns
         listOf(
             Guide(
@@ -487,6 +494,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     coEvery { sharing.getSharedGuidesFrom("friend") } returns
         listOf(
             Guide(
@@ -605,6 +613,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     coEvery { sharing.getSharedGuidesFrom("friend") } returns
         (1..11).map { index ->
           Guide(
@@ -657,6 +666,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     coEvery { friendsRepository.removeFriend("friend") } throws IllegalStateException("offline")
 
     composeTestRule.setContent {
@@ -692,6 +702,7 @@ class FriendsRouteTest {
     coEvery { friendsRepository.getFriends() } returns emptyList()
     coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
     mockkStatic(FirebaseFirestore::class)
     mockkStatic(FirebaseAuth::class)
     try {

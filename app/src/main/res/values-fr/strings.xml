@@ -75,6 +75,12 @@
     <string name="friends_remove_confirmation_title">Supprimer l\'ami ?</string>
     <string name="friends_remove_confirmation_message">Voulez-vous vraiment supprimer %1$s ?</string>
     <string name="friends_cancel_action">Annuler</string>
+    <string name="friends_block_user">Bloquer l\'utilisateur</string>
+    <string name="friends_block_confirmation_title">Bloquer l\'utilisateur ?</string>
+    <string name="friends_block_confirmation_message">%1$s sera retiré de vos amis et ne pourra plus vous envoyer de demandes ni vous suivre.</string>
+    <string name="friends_blocked_users_title">Utilisateurs bloqués</string>
+    <string name="friends_unblock_user">Débloquer</string>
+    <string name="friends_unblock_user_description">Débloquer %1$s</string>
     <string name="friends_dismiss_action">Fermer</string>
     <string name="friends_view_collection_description">Voir les monuments partagés par %1$s</string>
     <string name="friend_profile_title">Profil de %1$s</string>

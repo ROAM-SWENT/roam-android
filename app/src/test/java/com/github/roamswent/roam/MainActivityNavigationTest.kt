@@ -2456,6 +2456,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
@@ -2552,6 +2553,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     try {
       every { RoamFirestore.instance } returns firestore
       every { FirebaseAuth.getInstance() } returns auth
@@ -2646,6 +2648,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
@@ -2683,6 +2686,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     val guide =
         Guide(
             id = "guide-1",
@@ -2729,6 +2733,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride =
@@ -2881,6 +2886,7 @@ class MainActivityNavigationTest {
               coEvery { repository.getFriends() } returns emptyList()
               coEvery { repository.getIncomingRequests() } returns emptyList()
               coEvery { repository.getOutgoingRequests() } returns emptyList()
+              coEvery { repository.getBlockedUids() } returns emptySet()
             }
     val privateProfileRepository =
         object : ProfileRepository {
