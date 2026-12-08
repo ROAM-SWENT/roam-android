@@ -569,4 +569,11 @@
     <string name="loading_leaderboard">Loading the leaderboard…</string>
     <string name="loading_profile">Loading profile…</string>
     <string name="loading_guide">Opening the guide…</string>
+
+    <!-- XP -->
+    <string name="xp_level">Level %1$d</string>
+    <string name="xp_progress">%1$d / %2$d XP · %3$d XP to Level %4$d</string>
+    <string name="xp_gained">+%1$d XP</string>
+    <string name="xp_level_card_error">Your XP could not be loaded.</string>
+    <string name="xp_level_card_retry">Retry</string>
 </resources>

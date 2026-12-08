@@ -229,6 +229,26 @@ val MaterialTheme.profileTabInactiveContent: Color
 
 private const val PHOTO_BUTTON_ALPHA = 0.85f
 
+/** Part of an XP bar already earned before the latest gain. */
+val MaterialTheme.xpProgressBefore: Color
+  @Composable get() = accentContainer
+
+/** Part of an XP bar earned by the latest gain, filled by the animation. */
+val MaterialTheme.xpProgressGained: Color
+  @Composable get() = LoadingProgressAccent
+
+/** Track of an XP bar drawn on a [cardContainer]; distinct from the card in both themes. */
+val MaterialTheme.xpProgressTrack: Color
+  @Composable get() = if (isDark) colorScheme.surface else LoadingProgressTrack
+
+/** Container of the "+XP" chip on a [cardContainer]. */
+val MaterialTheme.xpChipContainer: Color
+  @Composable get() = if (isDark) colorScheme.surface else Color(0xFFE5EFE6)
+
+/** Content of the "+XP" chip. */
+val MaterialTheme.xpChipContent: Color
+  @Composable get() = if (isDark) colorScheme.primary else HomeAccentGreen
+
 /** Fill color of an achievement progress bar indicator. */
 val MaterialTheme.achievementProgressIndicator: Color
   @Composable get() = LoadingProgressAccent
