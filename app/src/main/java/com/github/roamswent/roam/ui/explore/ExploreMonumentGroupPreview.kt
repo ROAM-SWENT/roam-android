@@ -359,6 +359,7 @@ private fun MonumentScanRow(
   }
 }
 
+/** Formats a scan date relative to today using the largest nonzero calendar unit. */
 private fun relativeScanDate(timestamp: Long): String {
   val zone = ZoneId.systemDefault()
   val today = LocalDate.now(zone)
