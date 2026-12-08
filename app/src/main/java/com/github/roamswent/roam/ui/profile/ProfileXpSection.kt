@@ -102,7 +102,7 @@ fun ProfileOverviewXpSection(
 
 @Preview(name = "Profile XP · light")
 @Composable
-private fun ProfileOverviewXpSectionLightPreview() {
+fun ProfileOverviewXpSectionLightPreview() {
   SampleAppTheme(darkTheme = false, dynamicColor = false) {
     ProfileOverviewXpSection(uiState = XpUiState(xp = UserXp(450)), onRetry = {})
   }
@@ -110,7 +110,7 @@ private fun ProfileOverviewXpSectionLightPreview() {
 
 @Preview(name = "Profile XP · dark")
 @Composable
-private fun ProfileOverviewXpSectionDarkPreview() {
+fun ProfileOverviewXpSectionDarkPreview() {
   SampleAppTheme(darkTheme = true, dynamicColor = false) {
     ProfileOverviewXpSection(uiState = XpUiState(xp = UserXp(450)), onRetry = {})
   }
@@ -118,7 +118,7 @@ private fun ProfileOverviewXpSectionDarkPreview() {
 
 @Preview(name = "Profile XP error · dark")
 @Composable
-private fun ProfileOverviewXpSectionErrorPreview() {
+fun ProfileOverviewXpSectionErrorPreview() {
   SampleAppTheme(darkTheme = true, dynamicColor = false) {
     ProfileOverviewXpSection(uiState = XpUiState(error = IllegalStateException()), onRetry = {})
   }
