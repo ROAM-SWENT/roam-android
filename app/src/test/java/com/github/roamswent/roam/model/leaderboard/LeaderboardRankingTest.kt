@@ -182,4 +182,54 @@ class LeaderboardRankingTest {
 
     assertEquals(rankLeaderboard(profiles, levels), rankLeaderboard(profiles.reversed(), levels))
   }
+
+  @Test
+  fun projectionMovesTheUserAboveAFriendTheyOvertake() {
+    val before =
+        listOf(
+            LeaderboardEntry("ada", "Ada", 42, rank = 1, level = 4),
+            LeaderboardEntry("grace", "Grace", 5, rank = 2, level = 3),
+            LeaderboardEntry("me", "Victor", 5, rank = 3, level = 3),
+        )
+
+    val after = projectLeaderboard(before, "me", level = 3, verifiedMonumentCount = 6)
+
+    assertEquals(listOf("ada", "me", "grace"), after.map { it.uid })
+    assertEquals(listOf(1, 2, 3), after.map { it.rank })
+    assertEquals(6, after.first { it.uid == "me" }.verifiedMonumentCount)
+  }
+
+  @Test
+  fun projectionUsesTheNewLevelFirst() {
+    val before =
+        listOf(
+            LeaderboardEntry("grace", "Grace", 9, rank = 1, level = 2),
+            LeaderboardEntry("me", "Me", 1, rank = 2, level = 1),
+        )
+
+    val after = projectLeaderboard(before, "me", level = 3, verifiedMonumentCount = 1)
+
+    assertEquals(listOf("me", "grace"), after.map { it.uid })
+    assertEquals(3, after.first().level)
+  }
+
+  @Test
+  fun projectionToATieSharesTheRank() {
+    val before =
+        listOf(
+            LeaderboardEntry("ann", "Ann", 4, rank = 1, level = 2),
+            LeaderboardEntry("me", "Me", 3, rank = 2, level = 2),
+        )
+
+    val after = projectLeaderboard(before, "me", level = 2, verifiedMonumentCount = 4)
+
+    assertEquals(listOf(1, 1), after.map { it.rank })
+  }
+
+  @Test
+  fun projectionWithoutTheUserReturnsTheEntriesUnchanged() {
+    val before = listOf(LeaderboardEntry("ann", "Ann", 4, rank = 1, level = 2))
+
+    assertEquals(before, projectLeaderboard(before, "me", level = 5, verifiedMonumentCount = 9))
+  }
 }
