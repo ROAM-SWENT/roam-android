@@ -2565,6 +2565,7 @@ class MainActivityNavigationTest {
                               username = "Alice",
                               verifiedMonumentCount = 9,
                           ),
+                      acceptedFriendCount = 5,
                       showcase =
                           listOf(
                               FriendShowcaseEntry(
@@ -2599,6 +2600,7 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).assertTextEquals("Alice's profile")
     composeTestRule.onNodeWithText("9").assertIsDisplayed()
+    composeTestRule.onNodeWithText("5").assertIsDisplayed()
     composeTestRule.onNodeWithText("Louvre").assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)

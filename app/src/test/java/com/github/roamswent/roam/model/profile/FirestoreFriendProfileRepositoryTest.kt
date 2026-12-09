@@ -18,6 +18,9 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.HttpsCallableReference
+import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -30,6 +33,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FirestoreFriendProfileRepositoryTest {
+  @Test
+  fun loadsAcceptedFriendCountForViewedUid() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    val functions = friendCountFunctions(count = 5)
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns emptyList<String>()
+    every { snapshot.get("showcaseMetadata") } returns emptyList<Map<String, Any>>()
+    every { snapshot.getBoolean("shareGuides") } returns false
+    val document = mockk<DocumentReference>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                    functions = functions,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(5, result.acceptedFriendCount)
+  }
+
   @Test
   fun showcaseEntryComparesPhotoBytesByContent() {
     val first = FriendShowcaseEntry("id", "Name", "", photoBytes = byteArrayOf(1, 2))
@@ -449,6 +477,7 @@ class FirestoreFriendProfileRepositoryTest {
   fun permissionDeniedShowcaseReadReturnsProfileWithoutShowcase() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
+    val functions = friendCountFunctions(count = 5)
     coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
     every { document.get() } returns
         Tasks.forException(
@@ -460,11 +489,16 @@ class FirestoreFriendProfileRepositoryTest {
 
     val result =
         checkNotNull(
-            repository(profileRepository = profileRepository, document = document)
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                    functions = functions,
+                )
                 .getFriendProfile("friend-1")
         )
 
     assertEquals(PublicProfile("friend-1", "Alice"), result.profile)
+    assertEquals(5, result.acceptedFriendCount)
     assertTrue(result.showcase.isEmpty())
   }
 
@@ -474,6 +508,7 @@ class FirestoreFriendProfileRepositoryTest {
       copies: List<Guide> = emptyList(),
       copyFailure: FirebaseFirestoreException.Code? = null,
       auth: FirebaseAuth = authenticatedAuth(),
+      functions: FirebaseFunctions = friendCountFunctions(),
   ): FirestoreFriendProfileRepository {
     val firestore = mockk<FirebaseFirestore>()
     val collection = mockk<CollectionReference>()
@@ -501,7 +536,21 @@ class FirestoreFriendProfileRepositoryTest {
         publicProfileRepository = profileRepository,
         firestore = firestore,
         auth = auth,
+        functions = functions,
     )
+  }
+
+  private fun friendCountFunctions(count: Long = 0): FirebaseFunctions {
+    val functions = mockk<FirebaseFunctions>()
+    val callable = mockk<HttpsCallableReference>()
+    val resultConstructor =
+        HttpsCallableResult::class.java.getDeclaredConstructor(Any::class.java).apply {
+          isAccessible = true
+        }
+    val result = resultConstructor.newInstance(mapOf("count" to count))
+    every { functions.getHttpsCallable("getAcceptedFriendCount") } returns callable
+    every { callable.call(mapOf("friendUid" to "friend-1")) } returns Tasks.forResult(result)
+    return functions
   }
 
   /** A showcase selection whose entries have the given [metadata]. */
