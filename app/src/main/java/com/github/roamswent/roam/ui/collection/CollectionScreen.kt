@@ -879,7 +879,7 @@ private fun WishlistFriendAvatar(friend: WishlistFriend) {
         modifier = Modifier.fillMaxSize(),
         textStyle = MaterialTheme.typography.labelSmall,
     )
-    if (friend.avatarUrl != null) {
+    if (friend.avatarBytes == null && !friend.avatarUrl.isNullOrBlank()) {
       AsyncImage(
           model = friend.avatarUrl,
           contentDescription = null,

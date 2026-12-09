@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.components
@@ -55,10 +56,9 @@ internal fun LeaderboardRow(
       color = cardBackgroundColor(),
       border = if (isCurrentUser) BorderStroke(2.dp, MaterialTheme.accentIcon) else null,
   ) {
-    // LeaderboardEntry carries no avatar yet, so the row shows the username's initial.
     UserCardRow(
         username = entry.username,
-        avatarBytes = null,
+        avatarBytes = entry.avatarBytes,
         leading = {
           Text(
               text = stringResource(R.string.friends_leaderboard_rank, entry.rank),
