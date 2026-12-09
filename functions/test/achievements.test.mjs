@@ -1,17 +1,39 @@
 /*
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ACHIEVEMENT_CATALOG,
+  assertExpectedUidMatches,
   computeActivityCounts,
   countDistinctCityCells,
   isAchievementEarned,
   isValidSavedGuideActivity,
   isValidSharedGuide,
 } from "../lib/achievements.js";
+
+test("assertExpectedUidMatches allows an omitted or exactly matching expectedUid", () => {
+  // Omitted expectedUid stays allowed for older clients.
+  assertExpectedUidMatches("user-1", undefined);
+  assertExpectedUidMatches("user-1", "user-1");
+});
+
+test("assertExpectedUidMatches rejects mismatched or non-string expectedUid with unauthenticated", () => {
+  const rejected = ["user-2", "", null, 42, { uid: "user-1" }, true];
+  for (const expectedUid of rejected) {
+    assert.throws(
+      () => assertExpectedUidMatches("user-1", expectedUid),
+      (error) =>
+        error instanceof Error &&
+        error.constructor?.name === "HttpsError" &&
+        error.code === "unauthenticated",
+      `expectedUid ${JSON.stringify(expectedUid)} must be rejected as unauthenticated`,
+    );
+  }
+});
 
 test("countDistinctCityCells returns 0 for empty guides and ignores missing or invalid coordinates", () => {
   assert.equal(countDistinctCityCells([]), 0);
