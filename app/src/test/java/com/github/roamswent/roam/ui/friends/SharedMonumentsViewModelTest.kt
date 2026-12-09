@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.friends
@@ -293,6 +294,39 @@ class SharedMonumentsViewModelTest {
 
         assertNull(viewModel.uiState.value.error)
         assertEquals(listOf("grace/g1"), viewModel.uiState.value.cards.map { it.id })
+        assertTrue(viewModel.uiState.value.partialLoadError)
+      }
+
+  @Test
+  fun reportsAPartialLoadUntilClearedOrReloaded() =
+      runTest(dispatcher) {
+        coEvery { sharing.getSharedGuidesFrom("ada") } throws IllegalStateException("denied")
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.partialLoadError)
+
+        viewModel.clearPartialLoadError()
+        assertFalse(viewModel.uiState.value.partialLoadError)
+        assertEquals(listOf("grace/g1"), viewModel.uiState.value.cards.map { it.id })
+
+        shareFrom("ada", guide("a1", 100))
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.partialLoadError)
+        assertEquals(
+            setOf("ada/a1", "grace/g1"),
+            viewModel.uiState.value.cards.map { it.id }.toSet(),
+        )
+      }
+
+  @Test
+  fun aCompleteLoadIsNotReportedAsPartial() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.partialLoadError)
       }
 
   @Test
@@ -306,6 +340,8 @@ class SharedMonumentsViewModelTest {
 
         assertEquals(failure, viewModel.uiState.value.error)
         assertTrue(viewModel.uiState.value.cards.isEmpty())
+        // A load that failed as a whole is an error, not a partial load.
+        assertFalse(viewModel.uiState.value.partialLoadError)
       }
 
   @Test

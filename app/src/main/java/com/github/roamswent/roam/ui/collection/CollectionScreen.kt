@@ -159,7 +159,9 @@ import kotlinx.coroutines.launch
  *
  * Unliking a guide while only favourites are shown hides its card, so a snackbar offers to undo it
  * through [onRestoreFavorite]. A [SavedGuidesUiState.favoriteError] is shown in the same snackbar,
- * then reported through [onFavoriteErrorShown] so it is not shown again.
+ * then reported through [onFavoriteErrorShown] so it is not shown again. A
+ * [SavedGuidesUiState.achievementError] is shown and reported through [onAchievementErrorShown] the
+ * same way.
  */
 @Composable
 fun CollectionScreen(
@@ -177,6 +179,7 @@ fun CollectionScreen(
     onToggleWishlist: ((Guide) -> Unit)? = null,
     onRestoreFavorite: (String) -> Unit = {},
     onFavoriteErrorShown: () -> Unit = {},
+    onAchievementErrorShown: () -> Unit = {},
     onShowFavoritesOnlyChange: (Boolean) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     title: String? = null,
@@ -221,6 +224,7 @@ fun CollectionScreen(
   val wishlistRefreshErrorMessage = stringResource(R.string.collection_wishlist_guide_refresh_error)
   val wishlistAddedMessage = stringResource(R.string.collection_wishlist_added)
   val wishlistRemovedMessage = stringResource(R.string.collection_wishlist_removed)
+  val achievementErrorMessage = stringResource(R.string.achievements_update_error)
 
   // Showing a message replaces the current one, so taps never queue up stale snackbars.
   fun showMessage(message: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
@@ -236,6 +240,13 @@ fun CollectionScreen(
       showMessage(errorMessage)
       // Cleared at once so the error is not shown again after a rotation or a tab switch.
       onFavoriteErrorShown()
+    }
+  }
+
+  LaunchedEffect(state.achievementError) {
+    if (state.achievementError != null) {
+      showMessage(achievementErrorMessage)
+      onAchievementErrorShown()
     }
   }
 

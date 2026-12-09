@@ -1683,6 +1683,8 @@ class LoadingViewModelTest {
 
         assertTrue(event.await() is LoadingNavigationEvent.NavigateToMonumentDetail)
         assertEquals(failure, viewModel.verifiedMonumentError.value)
+        viewModel.clearVerifiedMonumentError()
+        assertNull(viewModel.verifiedMonumentError.value)
         assertNull(viewModel.saveError.value)
         assertEquals(LoadingUiState.Loading, viewModel.uiState.value)
         assertEquals(GUIDE_ID, savedGuides.guides.value.single().id)

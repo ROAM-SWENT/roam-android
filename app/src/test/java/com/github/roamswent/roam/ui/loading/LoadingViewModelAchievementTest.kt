@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.loading
 
@@ -158,6 +159,9 @@ class LoadingViewModelAchievementTest {
         )
         assertNull(viewModel.sharingError.value)
         assertSame(shareEvalFailure, viewModel.achievementError.value)
+
+        viewModel.clearAchievementError()
+        assertNull(viewModel.achievementError.value)
 
         viewModel.clearAchievementFeedback()
         assertNull(viewModel.achievementError.value)

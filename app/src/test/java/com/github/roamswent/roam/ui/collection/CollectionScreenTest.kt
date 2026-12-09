@@ -1295,6 +1295,23 @@ class CollectionScreenTest {
   }
 
   @Test
+  fun achievementErrorIsShownOnceAndReported() {
+    var reported = 0
+    setScreen(
+        SavedGuidesUiState(
+            guides = listOf(olderGuide),
+            achievementError = IllegalStateException("offline"),
+        ),
+        onAchievementErrorShown = { reported++ },
+    )
+
+    composeTestRule
+        .onNodeWithText("Couldn’t update your achievements. They’ll be checked again later.")
+        .assertIsDisplayed()
+    assertEquals(1, reported)
+  }
+
+  @Test
   fun deleteErrorIsShownAndReported() {
     var reported = 0
     setScreen(
@@ -1532,6 +1549,7 @@ class CollectionScreenTest {
       onToggleFavorite: (String) -> Unit = {},
       onRestoreFavorite: (String) -> Unit = {},
       onFavoriteErrorShown: () -> Unit = {},
+      onAchievementErrorShown: () -> Unit = {},
       onShowFavoritesOnlyChange: (Boolean) -> Unit = {},
       onSearchQueryChange: (String) -> Unit = {},
       onOpenSharing: () -> Unit = {},
@@ -1556,6 +1574,7 @@ class CollectionScreenTest {
             onToggleFavorite = onToggleFavorite,
             onRestoreFavorite = onRestoreFavorite,
             onFavoriteErrorShown = onFavoriteErrorShown,
+            onAchievementErrorShown = onAchievementErrorShown,
             onShowFavoritesOnlyChange = onShowFavoritesOnlyChange,
             onSearchQueryChange = onSearchQueryChange,
             onOpenSharing = onOpenSharing,

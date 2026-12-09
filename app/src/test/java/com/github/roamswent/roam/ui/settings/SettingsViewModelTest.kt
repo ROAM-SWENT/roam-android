@@ -2,6 +2,7 @@
  * Portions of this code were generated with the help of GitHub Copilot.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -979,6 +980,21 @@ class SettingsViewModelTest {
 
         assertFalse(viewModel.uiState.value.isAvatarSaving)
         assertEquals(R.string.settings_avatar_error_remove, viewModel.uiState.value.avatarErrorMsg)
+      }
+
+  @Test
+  fun clearAvatarError_removesTheShownError() =
+      runTest(dispatcher) {
+        whenever(publicProfileRepository.removeAvatar()).thenAnswer {
+          throw IllegalStateException("Remove failed")
+        }
+        val viewModel = newViewModel()
+        viewModel.removeAvatar()
+        advanceUntilIdle()
+
+        viewModel.clearAvatarError()
+
+        assertNull(viewModel.uiState.value.avatarErrorMsg)
       }
 
   @Test

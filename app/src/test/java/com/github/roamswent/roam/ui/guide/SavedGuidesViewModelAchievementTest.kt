@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.guide
 
@@ -102,6 +103,13 @@ class SavedGuidesViewModelAchievementTest {
             viewModel.uiState.value.newlyUnlockedAchievements,
         )
         coVerify(exactly = 3) { achievementEvaluator.evaluateAndUnlock() }
+
+        // Clearing the shown error keeps the unlocked achievements.
+        viewModel.clearAchievementError()
+        assertEquals(
+            listOf(firstDiscovery, firstShare),
+            viewModel.uiState.value.newlyUnlockedAchievements,
+        )
       }
 
   @Test
@@ -158,6 +166,9 @@ class SavedGuidesViewModelAchievementTest {
         )
         assertNull(viewModel.uiState.value.sharingError)
         assertSame(evalError, viewModel.uiState.value.achievementError)
+
+        viewModel.clearAchievementError()
+        assertNull(viewModel.uiState.value.achievementError)
 
         viewModel.clearAchievementFeedback()
         assertTrue(viewModel.uiState.value.newlyUnlockedAchievements.isEmpty())

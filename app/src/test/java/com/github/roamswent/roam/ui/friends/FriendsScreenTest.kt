@@ -317,6 +317,25 @@ class FriendsScreenTest {
   }
 
   @Test
+  fun messageClosesOnItsOwnAfterTheTimeout() {
+    var dismissals = 0
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(message = "Friend request sent.", onMessageDismiss = { dismissals++ })
+      }
+    }
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.onNodeWithText("Friend request sent.").assertIsDisplayed()
+
+    composeTestRule.mainClock.advanceTimeBy(FRIENDS_MESSAGE_TIMEOUT_MILLIS / 2)
+    assertEquals(0, dismissals)
+
+    composeTestRule.mainClock.advanceTimeBy(FRIENDS_MESSAGE_TIMEOUT_MILLIS)
+    assertEquals(1, dismissals)
+  }
+
+  @Test
   fun deletingFriendRequiresConfirmation() {
     val friend = FriendUser("friend-id", "Ada")
     val removedFriends = mutableListOf<FriendUser>()

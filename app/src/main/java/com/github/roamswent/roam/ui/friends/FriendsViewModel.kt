@@ -7,8 +7,10 @@
 
 package com.github.roamswent.roam.ui.friends
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementDefinition
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
@@ -63,6 +65,8 @@ data class FriendSearchResult(
  * @property blockedUsers Users blocked by the signed-in user, who can be unblocked. A blocked user
  *   whose profile cannot be loaded is shown with their UID as username.
  * @property blockedUids Raw UIDs blocked by the signed-in user, used to filter search results.
+ * @property message String resource of the confirmation of the last successful change, such as a
+ *   sent request, until [FriendsViewModel.clearMessage].
  * @property currentUserUid UID of the signed-in user, used to highlight their leaderboard entry.
  * @property newlyUnlockedAchievements Achievements newly unlocked after accepting a friend request.
  * @property achievementError Failure from the most recent non-blocking achievement evaluation, or
@@ -80,7 +84,7 @@ data class FriendsUiState(
     val isSearching: Boolean = false,
     val isMutating: Boolean = false,
     val error: Exception? = null,
-    val message: String? = null,
+    @param:StringRes val message: Int? = null,
     val leaderboard: List<LeaderboardEntry> = emptyList(),
     val leaderboardError: Exception? = null,
     val isLeaderboardLoading: Boolean = false,
@@ -210,42 +214,48 @@ class FriendsViewModel(
   }
 
   fun sendRequest(user: FriendUser) {
-    mutate("Friend request sent.", changesFriends = false) {
+    mutate(R.string.friends_request_sent, changesFriends = false) {
       friendRepository.sendFriendRequest(user.id)
     }
   }
 
   fun acceptRequest(request: FriendRequest) {
-    mutate("Friend request accepted.", changesFriends = true) {
+    mutate(R.string.friends_request_accepted, changesFriends = true) {
       friendRepository.acceptFriendRequest(request.id)
       launchAchievementEvaluation()
     }
   }
 
   fun rejectRequest(request: FriendRequest) {
-    mutate("Friend request declined.", changesFriends = false) {
+    mutate(R.string.friends_request_declined, changesFriends = false) {
       friendRepository.rejectFriendRequest(request.id)
     }
   }
 
   fun cancelRequest(request: FriendRequest) {
-    mutate("Friend request cancelled.", changesFriends = false) {
+    mutate(R.string.friends_request_cancelled, changesFriends = false) {
       friendRepository.cancelFriendRequest(request.id)
     }
   }
 
   fun removeFriend(friend: FriendUser) {
-    mutate("Friend removed.", changesFriends = true) { friendRepository.removeFriend(friend.id) }
+    mutate(R.string.friends_friend_removed, changesFriends = true) {
+      friendRepository.removeFriend(friend.id)
+    }
   }
 
   /** Blocks [user], which removes any friendship and follow and hides them from the lists. */
   fun blockUser(user: FriendUser) {
-    mutate("User blocked.", changesFriends = true) { friendRepository.blockUser(user.id) }
+    mutate(R.string.friends_user_blocked, changesFriends = true) {
+      friendRepository.blockUser(user.id)
+    }
   }
 
   /** Removes [user] from the blocklist. */
   fun unblockUser(user: FriendUser) {
-    mutate("User unblocked.", changesFriends = false) { friendRepository.unblockUser(user.id) }
+    mutate(R.string.friends_user_unblocked, changesFriends = false) {
+      friendRepository.unblockUser(user.id)
+    }
   }
 
   fun clearMessage() {
@@ -254,6 +264,14 @@ class FriendsViewModel(
 
   fun clearError() {
     _uiState.update { it.copy(error = null) }
+  }
+
+  /**
+   * Clears [FriendsUiState.achievementError] once the UI has shown it, keeping
+   * [FriendsUiState.newlyUnlockedAchievements].
+   */
+  fun clearAchievementError() {
+    _uiState.update { it.copy(achievementError = null) }
   }
 
   /**
@@ -289,7 +307,11 @@ class FriendsViewModel(
    * leaderboard changed: it is reloaded if shown, otherwise marked stale so that a load still
    * running is not kept on its next showing.
    */
-  private fun mutate(message: String, changesFriends: Boolean, operation: suspend () -> Unit) {
+  private fun mutate(
+      @StringRes message: Int,
+      changesFriends: Boolean,
+      operation: suspend () -> Unit,
+  ) {
     if (_uiState.value.isMutating) return
     _uiState.update { it.copy(isMutating = true, error = null, message = null) }
     viewModelScope.launch {

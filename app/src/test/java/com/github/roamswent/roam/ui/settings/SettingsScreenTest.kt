@@ -1131,6 +1131,7 @@ class SettingsScreenTest {
         context.getString(R.string.settings_avatar_error_update),
         ShadowToast.getTextOfLatestToast(),
     )
+    verify(viewModel).clearAvatarError()
   }
 
   @Test

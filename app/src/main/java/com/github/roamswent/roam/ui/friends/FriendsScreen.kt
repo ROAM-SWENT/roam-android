@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.resources.C
+import kotlinx.coroutines.delay
 
 /**
  * Renders friends, requests and the friends leaderboard exposed by [FriendsViewModel]. Screen
@@ -206,6 +208,20 @@ fun FriendsScreen(
     val visibleMessage = errorMessage ?: message
     if (visibleMessage != null) {
       val dismissLabel = stringResource(R.string.friends_dismiss_action)
+      val currentOnMessageDismiss by rememberUpdatedState(onMessageDismiss)
+      val accessibilityManager = LocalAccessibilityManager.current
+      LaunchedEffect(visibleMessage) {
+        // Closes on its own like a short Material snackbar, later if accessibility services ask.
+        delay(
+            accessibilityManager?.calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis = FRIENDS_MESSAGE_TIMEOUT_MILLIS,
+                containsIcons = false,
+                containsText = true,
+                containsControls = true,
+            ) ?: FRIENDS_MESSAGE_TIMEOUT_MILLIS
+        )
+        currentOnMessageDismiss()
+      }
       Snackbar(
           modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
           action = {
@@ -222,3 +238,6 @@ fun FriendsScreen(
 }
 
 private const val MAX_VISIBLE_REQUESTS = 1
+
+/** How long a message stays on screen, matching a short Material snackbar. */
+internal const val FRIENDS_MESSAGE_TIMEOUT_MILLIS = 4_000L

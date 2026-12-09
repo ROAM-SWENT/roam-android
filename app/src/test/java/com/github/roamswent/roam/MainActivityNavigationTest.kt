@@ -757,20 +757,25 @@ class MainActivityNavigationTest {
   }
 
   @Test
-  fun profileCheckFailureShowsRepositoryMessageToast() {
-    val failureMessage = "Unable to check profile"
+  fun profileCheckFailureShowsTranslatedToastOnceAcrossNavigation() {
+    val navController = arrayOfNulls<NavHostController>(1)
     val repository =
         TestPublicProfileRepository(
-            profileCheckFailure = IllegalStateException(failureMessage),
+            profileCheckFailure = IllegalStateException("Unable to check profile"),
         )
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
+        onNavControllerReady = { navController[0] = it },
     )
+    val expectedMessage = composeTestRule.activity.getString(R.string.register_profile_check_error)
+    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == expectedMessage }
+    val toastsShown = ShadowToast.shownToastCount()
 
-    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == failureMessage }
+    composeTestRule.runOnIdle { checkNotNull(navController[0]).navigate(Routes.SignUp) }
+    composeTestRule.waitForIdle()
 
-    assertEquals(failureMessage, ShadowToast.getTextOfLatestToast())
+    assertEquals(toastsShown, ShadowToast.shownToastCount())
   }
 
   @Test

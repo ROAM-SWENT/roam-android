@@ -82,6 +82,14 @@
     <string name="friends_unblock_user">Débloquer</string>
     <string name="friends_unblock_user_description">Débloquer %1$s</string>
     <string name="friends_dismiss_action">Fermer</string>
+    <string name="friends_request_sent">Demande d’ami envoyée.</string>
+    <string name="friends_request_accepted">Demande d’ami acceptée.</string>
+    <string name="friends_request_declined">Demande d’ami refusée.</string>
+    <string name="friends_request_cancelled">Demande d’ami annulée.</string>
+    <string name="friends_friend_removed">Ami retiré.</string>
+    <string name="friends_user_blocked">Utilisateur bloqué.</string>
+    <string name="friends_user_unblocked">Utilisateur débloqué.</string>
+    <string name="achievements_update_error">Impossible de mettre à jour vos succès. Ils seront vérifiés à nouveau plus tard.</string>
     <string name="friends_view_collection_description">Voir les monuments partagés par %1$s</string>
     <string name="friend_profile_title">Profil de %1$s</string>
     <string name="friend_profile_level">Niveau %1$d · %2$s</string>
@@ -474,6 +482,8 @@
     <string name="friends_shared_empty_message">Quand un ami partage un monument avec vous, il apparaît ici et sur votre carte Explorer.</string>
     <string name="friends_shared_error">Impossible de charger les monuments partagés. Tirez vers le bas pour réessayer.</string>
     <string name="friends_shared_wishlist_error">Impossible de mettre à jour vos envies. Réessayez.</string>
+    <string name="friends_shared_partial_error">Certains monuments partagés n’ont pas pu être chargés. Tirez vers le bas pour réessayer.</string>
+    <string name="scan_leaderboard_record_error">Cette visite n’a pas pu être ajoutée au classement.</string>
     <string name="friends_shared_page_description">Page %1$d sur %2$d</string>
     <string name="friends_shared_page_number">%1$d</string>
     <string name="friends_shared_previous_page">Page précédente</string>

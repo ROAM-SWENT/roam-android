@@ -292,7 +292,12 @@ fun SettingsScreen(
   }
 
   LaunchedEffect(uiState.avatarErrorMsg) {
-    avatarError?.let { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+    avatarError?.let { message ->
+      Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+      // Cleared once shown, so the same failure twice in a row is shown twice and a return to
+      // this screen does not show it again.
+      resolvedSettingsViewModel.clearAvatarError()
+    }
   }
 
   LaunchedEffect(Unit) { resolvedSettingsViewModel.loadProfile() }

@@ -96,11 +96,14 @@ data class MonumentDetailSharingState(
 /**
  * Shows a scrolling [guide] beneath a fixed [image]. The favourite heart is shown when [isFavorite]
  * is not null, that is once the guide is in the collection, and [showFavoriteError] shows a
- * snackbar that is reported back with [onFavoriteErrorShown]. The Explore switch is shown only when
- * [exploreOptIn] is not null, and reports changes with [onShowInExploreChange]. Otherwise, when
- * [exploreUnavailableReason] is not null, a message explains why the guide cannot be put on
- * Explore. [isGalleryImage] words both for a gallery photo, located by its own metadata, rather
- * than for a scan located where the user stands.
+ * snackbar that is reported back with [onFavoriteErrorShown]. [showAchievementError] and
+ * [showLeaderboardError] likewise show a snackbar when the achievements or the leaderboard could
+ * not be updated after the scan, reported back with [onAchievementErrorShown] and
+ * [onLeaderboardErrorShown]. The Explore switch is shown only when [exploreOptIn] is not null, and
+ * reports changes with [onShowInExploreChange]. Otherwise, when [exploreUnavailableReason] is not
+ * null, a message explains why the guide cannot be put on Explore. [isGalleryImage] words both for
+ * a gallery photo, located by its own metadata, rather than for a scan located where the user
+ * stands.
  */
 @Composable
 fun MonumentDetailScreen(
@@ -112,6 +115,10 @@ fun MonumentDetailScreen(
     onFavoriteClick: () -> Unit = {},
     showFavoriteError: Boolean = false,
     onFavoriteErrorShown: () -> Unit = {},
+    showAchievementError: Boolean = false,
+    onAchievementErrorShown: () -> Unit = {},
+    showLeaderboardError: Boolean = false,
+    onLeaderboardErrorShown: () -> Unit = {},
     exploreOptIn: ExploreOptInUiState? = null,
     onShowInExploreChange: (Boolean) -> Unit = {},
     exploreUnavailableReason: ExploreUnavailableReason? = null,
@@ -272,6 +279,8 @@ fun MonumentDetailScreen(
     val wishlistErrorMessage = stringResource(R.string.collection_wishlist_update_error)
     val wishlistAddedMessage = stringResource(R.string.collection_wishlist_added)
     val wishlistRemovedMessage = stringResource(R.string.collection_wishlist_removed)
+    val achievementErrorMessage = stringResource(R.string.achievements_update_error)
+    val leaderboardErrorMessage = stringResource(R.string.scan_leaderboard_record_error)
     val snackbarScope = rememberCoroutineScope()
     LaunchedEffect(wishlistSuccess) {
       wishlistSuccess?.let { success ->
@@ -316,6 +325,18 @@ fun MonumentDetailScreen(
       if (showSharingError) {
         snackbarHostState.showSnackbar(sharingErrorMessage)
         onSharingErrorShown()
+      }
+    }
+    LaunchedEffect(showAchievementError) {
+      if (showAchievementError) {
+        snackbarHostState.showSnackbar(achievementErrorMessage)
+        onAchievementErrorShown()
+      }
+    }
+    LaunchedEffect(showLeaderboardError) {
+      if (showLeaderboardError) {
+        snackbarHostState.showSnackbar(leaderboardErrorMessage)
+        onLeaderboardErrorShown()
       }
     }
     val ttsLanguageFallbackMessage = stringResource(R.string.monument_detail_tts_language_fallback)

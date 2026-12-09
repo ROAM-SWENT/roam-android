@@ -27,6 +27,7 @@ import com.github.roamswent.roam.appVersionName
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
 import com.github.roamswent.roam.data.ScanLocationSource
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
@@ -87,6 +88,7 @@ fun ScanReviewRoute(
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
     xpRepositoryOverride: XpRepository? = null,
+    achievementEvaluatorOverride: AchievementEvaluator? = null,
     onStartDiscovery: (() -> Unit) -> Unit = { proceed -> proceed() },
 ) {
   val context = LocalContext.current
@@ -151,12 +153,13 @@ fun ScanReviewRoute(
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
   val achievementEvaluator =
-      remember(savedGuideRepository, resolvedFriendRepository) {
-        DefaultAchievementEvaluatorProvider(
-                savedGuideRepository = savedGuideRepository,
-                friendRepository = resolvedFriendRepository,
-            )
-            .asLazyEvaluator()
+      remember(achievementEvaluatorOverride, savedGuideRepository, resolvedFriendRepository) {
+        achievementEvaluatorOverride
+            ?: DefaultAchievementEvaluatorProvider(
+                    savedGuideRepository = savedGuideRepository,
+                    friendRepository = resolvedFriendRepository,
+                )
+                .asLazyEvaluator()
       }
   val wishlistScanCleaner = remember { WishlistScanCleaner { FirestoreWishlistRepository() } }
   // Both view models capture it once, so it needs no key.
@@ -192,6 +195,8 @@ fun ScanReviewRoute(
   val saveError by loadingViewModel.saveError.collectAsState()
   val isFavorite by loadingViewModel.isFavorite.collectAsState()
   val favoriteError by loadingViewModel.favoriteError.collectAsState()
+  val achievementError by loadingViewModel.achievementError.collectAsState()
+  val verifiedMonumentError by loadingViewModel.verifiedMonumentError.collectAsState()
   val exploreOptIn by loadingViewModel.exploreOptIn.collectAsState()
   val exploreUnavailableReason by loadingViewModel.exploreUnavailableReason.collectAsState()
   val shareSettings by loadingViewModel.shareSettings.collectAsState()
@@ -297,6 +302,10 @@ fun ScanReviewRoute(
           onFavoriteClick = loadingViewModel::toggleFavorite,
           showFavoriteError = favoriteError != null,
           onFavoriteErrorShown = loadingViewModel::clearFavoriteError,
+          showAchievementError = achievementError != null,
+          onAchievementErrorShown = loadingViewModel::clearAchievementError,
+          showLeaderboardError = verifiedMonumentError != null,
+          onLeaderboardErrorShown = loadingViewModel::clearVerifiedMonumentError,
           // A gallery photo is checked against its own EXIF location, never the device's.
           exploreOptIn = exploreOptIn,
           exploreUnavailableReason = exploreUnavailableReason,

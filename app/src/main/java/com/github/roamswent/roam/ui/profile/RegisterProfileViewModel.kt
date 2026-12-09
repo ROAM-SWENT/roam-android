@@ -26,12 +26,18 @@ enum class ProfileRegistrationStatus {
   ERROR,
 }
 
-/** @property profile The profile found or registered, so Home can show it without reading it. */
+/**
+ * @property profile The profile found or registered, so Home can show it without reading it.
+ * @property showCheckError Whether the user still has to be told that the profile check failed.
+ *   Unlike [status], which stays [ProfileRegistrationStatus.ERROR], this is cleared by
+ *   [RegisterProfileViewModel.onCheckErrorShown] so the failure is reported once.
+ */
 data class RegisterProfileUiState(
     val status: ProfileRegistrationStatus = ProfileRegistrationStatus.UNKNOWN,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val profile: PublicProfile? = null,
+    val showCheckError: Boolean = false,
 )
 
 class RegisterProfileViewModel(
@@ -53,7 +59,12 @@ class RegisterProfileViewModel(
 
     activeProfileJob = viewModelScope.launch {
       _uiState.update {
-        it.copy(status = ProfileRegistrationStatus.CHECKING, isLoading = true, errorMessage = null)
+        it.copy(
+            status = ProfileRegistrationStatus.CHECKING,
+            isLoading = true,
+            errorMessage = null,
+            showCheckError = false,
+        )
       }
       try {
         privateProfileRepository
@@ -80,6 +91,7 @@ class RegisterProfileViewModel(
               status = ProfileRegistrationStatus.ERROR,
               isLoading = false,
               errorMessage = exception.localizedMessage,
+              showCheckError = true,
           )
         }
       }
@@ -115,6 +127,11 @@ class RegisterProfileViewModel(
         _uiState.update { it.copy(isLoading = false, errorMessage = exception.localizedMessage) }
       }
     }
+  }
+
+  /** Records that the UI has told the user the profile check failed. */
+  fun onCheckErrorShown() {
+    _uiState.update { it.copy(showCheckError = false) }
   }
 
   fun reset() {

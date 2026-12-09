@@ -5,6 +5,7 @@
 
 package com.github.roamswent.roam.ui.friends
 
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
@@ -153,7 +154,7 @@ class FriendsViewModelTest {
 
         viewModel.sendRequest(user)
         advanceUntilIdle()
-        assertEquals("Friend request sent.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_sent, viewModel.uiState.value.message)
         viewModel.acceptRequest(request)
         advanceUntilIdle()
         viewModel.rejectRequest(request)
@@ -561,7 +562,7 @@ class FriendsViewModelTest {
         viewModel.removeFriend(FriendUser("friend", "Friend"))
         advanceUntilIdle()
 
-        assertEquals("Friend removed.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_friend_removed, viewModel.uiState.value.message)
         assertFalse(viewModel.uiState.value.isMutating)
         assertTrue(viewModel.uiState.value.isLeaderboardLoading)
       }
@@ -629,7 +630,7 @@ class FriendsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(friendEntry, selfEntry), viewModel.uiState.value.leaderboard)
-        assertEquals("Friend request accepted.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_accepted, viewModel.uiState.value.message)
 
         coEvery { leaderboardRepository.getFriendsLeaderboard() } returns
             listOf(selfEntry.copy(rank = 1))
@@ -637,7 +638,7 @@ class FriendsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(selfEntry.copy(rank = 1)), viewModel.uiState.value.leaderboard)
-        assertEquals("Friend removed.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_friend_removed, viewModel.uiState.value.message)
         coVerify(exactly = 3) { leaderboardRepository.getFriendsLeaderboard() }
       }
 
@@ -705,7 +706,7 @@ class FriendsViewModelTest {
         viewModel.removeFriend(FriendUser("friend", "Friend"))
         advanceUntilIdle()
 
-        assertEquals("Friend removed.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_friend_removed, viewModel.uiState.value.message)
         assertNull(viewModel.uiState.value.error)
         assertEquals(failure, viewModel.uiState.value.leaderboardError)
         assertFalse(viewModel.uiState.value.isMutating)
@@ -998,7 +999,7 @@ class FriendsViewModelTest {
         coVerify { friendsRepository.blockUser("friend") }
         assertTrue(viewModel.uiState.value.friends.isEmpty())
         assertEquals(listOf("friend"), viewModel.uiState.value.blockedUsers.map { it.id })
-        assertEquals("User blocked.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_user_blocked, viewModel.uiState.value.message)
       }
 
   @Test
@@ -1017,7 +1018,7 @@ class FriendsViewModelTest {
 
         coVerify { friendsRepository.unblockUser("target") }
         assertTrue(viewModel.uiState.value.blockedUsers.isEmpty())
-        assertEquals("User unblocked.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_user_unblocked, viewModel.uiState.value.message)
       }
 
   @Test

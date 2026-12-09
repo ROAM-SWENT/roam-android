@@ -124,6 +124,12 @@ fun FriendsRoute(
           onToggleWishlist = { sharedViewModel?.toggleWishlist(it) },
           onReadGuide = { onSharedGuideClicked(it.ownerUid, it.guideId) },
       )
+  val successMessage = state.message?.let { stringResource(it) }
+  val achievementErrorMessage =
+      state.achievementError?.let { stringResource(R.string.achievements_update_error) }
+  val sharedPartialMessage =
+      if (sharedState.partialLoadError) stringResource(R.string.friends_shared_partial_error)
+      else null
   val wishlistErrorMessage =
       if (sharedState.wishlistError) stringResource(R.string.friends_shared_wishlist_error)
       else null
@@ -155,11 +161,15 @@ fun FriendsRoute(
       hasLoaded = state.hasLoaded,
       onRefresh = viewModel::refresh,
       errorMessage = state.error?.localizedMessage,
-      message = state.message ?: wishlistErrorMessage,
+      // One message is shown at a time, in this order; dismissing it shows the next one.
+      message =
+          successMessage ?: achievementErrorMessage ?: sharedPartialMessage ?: wishlistErrorMessage,
       onMessageDismiss = {
         when {
           state.error?.localizedMessage != null -> viewModel.clearError()
-          state.message != null -> viewModel.clearMessage()
+          successMessage != null -> viewModel.clearMessage()
+          achievementErrorMessage != null -> viewModel.clearAchievementError()
+          sharedPartialMessage != null -> sharedViewModel?.clearPartialLoadError()
           wishlistErrorMessage != null -> sharedViewModel?.clearWishlistError()
         }
       },
