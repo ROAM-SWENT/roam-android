@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
 import androidx.compose.foundation.layout.Box
@@ -81,10 +82,14 @@ fun SharedMonumentDetailRoute(
   when (val current = state) {
     is SharedGuideState.Loaded -> {
       val monumentGuide = remember(current.guide) { current.guide.toMonumentGuide() }
+      val ttsBinding = rememberGuideTtsBinding(monumentGuide)
       MonumentDetailScreen(
           image = rememberAsyncImagePainter(current.guide.photoBytes),
           guide = monumentGuide,
-          onBackClick = onBackClick,
+          onBackClick = {
+            ttsBinding.onStopClick()
+            onBackClick()
+          },
           modifier = modifier,
           showSharingControls = false,
           showBackArrow = showBackArrow,
@@ -97,6 +102,7 @@ fun SharedMonumentDetailRoute(
           onWishlistSuccessShown = wishlistViewModel::clearMutationSuccess,
           showWishlistLoadError = wishlistState.error != null,
           onWishlistRetry = wishlistViewModel::retryLoadingWishlist,
+          ttsBinding = ttsBinding,
       )
     }
     SharedGuideState.Loading ->
