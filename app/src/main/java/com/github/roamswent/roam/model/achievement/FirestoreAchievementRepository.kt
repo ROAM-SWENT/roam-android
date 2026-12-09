@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Mistral Vibe <noreply@mistral.ai>
 
 package com.github.roamswent.roam.model.achievement
 
@@ -62,16 +63,46 @@ class FirestoreAchievementRepository(
     }
 
     return withFirestoreErrors(achievementId = achievementId) {
-      val result =
-          functionsInstance
-              .getHttpsCallable(UNLOCK_ACHIEVEMENT_FUNCTION)
-              .call(mapOf(ACHIEVEMENT_ID_FIELD to achievementId))
-              .await()
-      when (val status = (result.data as? Map<*, *>)?.get(STATUS_FIELD) as? String) {
-        STATUS_ALREADY_UNLOCKED -> UnlockAchievementResult.ALREADY_UNLOCKED
-        STATUS_UNLOCKED -> UnlockAchievementResult.UNLOCKED
-        else -> throw IllegalStateException("Unexpected unlockAchievement response status: $status")
+      try {
+        callUnlockAchievement(achievementId)
+      } catch (exception: FirebaseFunctionsException) {
+        if (
+            exception.code != FirebaseFunctionsException.Code.UNAUTHENTICATED ||
+                auth.currentUser == null
+        ) {
+          throw exception
+        }
+        try {
+          auth.currentUser?.getIdToken(true)?.await()
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (_: Exception) {
+          throw exception
+        }
+        callUnlockAchievement(achievementId)
       }
+    }
+  }
+
+  /**
+   * Invokes the `unlockAchievement` callable Cloud Function for [achievementId] and parses its
+   * response status.
+   *
+   * @param achievementId The catalog identifier of the achievement to unlock.
+   * @return The [UnlockAchievementResult] reported by the Cloud Function.
+   * @throws FirebaseFunctionsException if the call fails or the server returns an error code.
+   * @throws IllegalStateException if the response carries an unexpected status.
+   */
+  private suspend fun callUnlockAchievement(achievementId: String): UnlockAchievementResult {
+    val result =
+        functionsInstance
+            .getHttpsCallable(UNLOCK_ACHIEVEMENT_FUNCTION)
+            .call(mapOf(ACHIEVEMENT_ID_FIELD to achievementId))
+            .await()
+    return when (val status = (result.data as? Map<*, *>)?.get(STATUS_FIELD) as? String) {
+      STATUS_ALREADY_UNLOCKED -> UnlockAchievementResult.ALREADY_UNLOCKED
+      STATUS_UNLOCKED -> UnlockAchievementResult.UNLOCKED
+      else -> throw IllegalStateException("Unexpected unlockAchievement response status: $status")
     }
   }
 
