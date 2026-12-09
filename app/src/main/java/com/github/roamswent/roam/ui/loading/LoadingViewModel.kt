@@ -234,8 +234,6 @@ class LoadingViewModel(
   /** XP and leaderboard read when the latest discovery started, before it could earn anything. */
   private var rewardSnapshot: Deferred<RewardSnapshot>? = null
   private var rewardTimeoutJob: Job? = null
-  /** Completed once the guide of the latest reward wait is saved. */
-  private var rewardSaveConfirmed = CompletableDeferred<Unit>()
   /** Identifies the latest reward wait, so a slower earlier scan cannot end the current one. */
   private var rewardWaitId = 0
 
@@ -425,8 +423,8 @@ class LoadingViewModel(
     // Results of requests made for a previous guide are now stale.
     confirmedLocationRequest = ++lastLocationRequest
     latestLocationRequestFailed = false
-    val rewardId = startRewardWait()
-    val saveConfirmed = rewardSaveConfirmed
+    val saveConfirmed = CompletableDeferred<Unit>()
+    val rewardId = startRewardWait(saveConfirmed)
     val snapshot = rewardSnapshot
     // One proximity check decides both the Explore offer and whether the visit is verified.
     val proximity = ProximityPolicy.check(guide.location, guide.monumentLocation)
@@ -482,10 +480,13 @@ class LoadingViewModel(
     endRewardWait(ScanRewardState.None)
   }
 
-  private fun startRewardWait(): Int {
+  /**
+   * Starts waiting for the reward of a new scan and returns its id. [saveConfirmed] completes once
+   * its guide is saved, which extends the wait past [SAVE_TIMEOUT_MILLIS].
+   */
+  private fun startRewardWait(saveConfirmed: Deferred<Unit>): Int {
     rewardTimeoutJob?.cancel()
     val id = ++rewardWaitId
-    val saveConfirmed = CompletableDeferred<Unit>().also { rewardSaveConfirmed = it }
     if (xpRepository == null) {
       _scanReward.value = ScanRewardState.None
       return id
