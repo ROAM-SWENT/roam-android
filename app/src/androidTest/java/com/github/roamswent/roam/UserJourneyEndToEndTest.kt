@@ -988,7 +988,7 @@ class UserJourneyEndToEndTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_scan_button).performClick()
     if (!hasPermission(Manifest.permission.CAMERA)) {
       acceptPermissionDialog()
-      assertPermissionGranted(Manifest.permission.CAMERA)
+      waitUntilPermissionGranted(Manifest.permission.CAMERA)
     }
 
     waitAndAssertDisplayed(C.Tag.scan_camera_screen)
@@ -1294,6 +1294,19 @@ class UserJourneyEndToEndTest {
     assertEquals(PackageManager.PERMISSION_GRANTED, permissionResult(permission))
   }
 
+  /**
+   * Waits until Android records [permission] as granted, then asserts it. The permission dialog
+   * applies the grant shortly after its button is tapped, so a check made right after the tap can
+   * still read it as denied.
+   */
+  private fun waitUntilPermissionGranted(permission: String) {
+    val deadline = SystemClock.uptimeMillis() + PERMISSION_GRANT_TIMEOUT_MS
+    while (!hasPermission(permission) && SystemClock.uptimeMillis() < deadline) {
+      SystemClock.sleep(SELECTOR_POLL_INTERVAL_MS)
+    }
+    assertPermissionGranted(permission)
+  }
+
   private fun hasPermission(permission: String): Boolean =
       permissionResult(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -1338,6 +1351,7 @@ class UserJourneyEndToEndTest {
     const val MAX_ERROR_DIALOGS_TO_DISMISS = 3
     const val ERROR_DIALOG_GONE_TIMEOUT_MS = 2_000L
     const val PERMISSION_DIALOG_TIMEOUT_MS = 10_000L
+    private const val PERMISSION_GRANT_TIMEOUT_MS = 5_000L
     private const val SELECTOR_POLL_INTERVAL_MS = 100L
     private const val POST_SIGN_IN_PROMPTS_TIMEOUT_MS = 20_000L
     private const val ALREADY_GRANTED_PROMPT_TIMEOUT_MS = 3_000L
