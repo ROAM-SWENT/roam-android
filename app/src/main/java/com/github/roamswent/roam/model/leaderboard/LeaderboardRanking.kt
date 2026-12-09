@@ -49,3 +49,27 @@ internal fun rankLeaderboard(
     )
   }
 }
+
+/**
+ * Re-ranks [entries] as if the user with [uid] had [level] and [verifiedMonumentCount], with the
+ * same ordering as [rankLeaderboard]. Used to preview where a scan moves the user among friends
+ * before the server has updated their XP. [entries] is returned unchanged when it has no [uid].
+ */
+internal fun projectLeaderboard(
+    entries: List<LeaderboardEntry>,
+    uid: String,
+    level: Int,
+    verifiedMonumentCount: Int,
+): List<LeaderboardEntry> {
+  if (entries.none { it.uid == uid }) return entries
+  val profiles = entries.map { entry ->
+    PublicProfile(
+        uid = entry.uid,
+        username = entry.username,
+        verifiedMonumentCount =
+            if (entry.uid == uid) verifiedMonumentCount else entry.verifiedMonumentCount,
+    )
+  }
+  val levels = entries.associate { it.uid to if (it.uid == uid) level else it.level }
+  return rankLeaderboard(profiles, levels)
+}
