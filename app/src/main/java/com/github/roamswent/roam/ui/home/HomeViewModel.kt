@@ -26,9 +26,8 @@ import kotlinx.coroutines.launch
  * public-profile repository is provided.
  *
  * @property repository The repository used to observe the currently signed-in user.
- * @param initialProfile The signed-in user's public profile, already read before Home opened. When
- *   it belongs to the current user, Home shows it at once and does not read it again until it is
- *   resumed a second time.
+ * @param initialProfile The signed-in user's public profile, already read by the profile check, so
+ *   Home shows it without reading it again. Ignored when it belongs to another user.
  */
 class HomeViewModel(
     private val repository: AuthRepository,
@@ -42,18 +41,10 @@ class HomeViewModel(
   val avatarBytes: StateFlow<ByteArray?> = _avatarBytes
   private val _isProfileLoaded = MutableStateFlow(false)
 
-  /**
-   * True once Home has the profile to show: given, cached, read, or known to be unavailable (no
-   * signed-in user, no public-profile repository, or a failed read). Home waits for it before it
-   * appears, so it never shows an empty username or picture first.
-   */
+  /** True once the profile is shown, or known to be unavailable, so Home can be drawn. */
   val isProfileLoaded: StateFlow<Boolean> = _isProfileLoaded
   private var currentUser: AuthenticatedUser? = repository.currentUser()
   private var profileJob: Job? = null
-  // The user whose profile was given at creation; it is fresh until that user changes.
-  private var initialProfileUid: String? = null
-  // The first resume only shows Home, so it does not need to read the given profile again.
-  private var skipNextResumeRefresh = false
 
   private data class CachedPublicProfile(
       val username: String,
@@ -61,35 +52,29 @@ class HomeViewModel(
   )
 
   init {
-    val signedInUid = currentUser?.uid
+    val signedInUser = currentUser
     val givenProfile = initialProfile?.takeIf {
-      publicProfileRepository != null && it.uid == signedInUid
+      publicProfileRepository != null && it.uid == signedInUser?.uid
     }
-    if (signedInUid != null && givenProfile != null) {
-      showProfile(signedInUid, givenProfile)
-      initialProfileUid = signedInUid
-      skipNextResumeRefresh = true
+    if (signedInUser != null && givenProfile != null) {
+      showProfile(signedInUser.uid, givenProfile)
     } else {
-      signedInUid?.let { uid ->
+      signedInUser?.uid?.let { uid ->
         profileCache[uid]?.let { cached ->
           _userName.value = cached.username
           _avatarBytes.value = cached.avatarBytes
           _isProfileLoaded.value = true
         }
       }
-      refreshUserName(currentUser)
+      refreshUserName(signedInUser)
     }
     viewModelScope.launch {
       repository.currentUserFlow().collect { user ->
         val userChanged = currentUser?.uid != user?.uid
         if (userChanged) {
           currentUser?.uid?.let { profileCache.remove(it) }
-          initialProfileUid = null
-          skipNextResumeRefresh = false
         }
         currentUser = user
-        // The same user's given profile is already shown, so it is not read again.
-        if (user != null && user.uid == initialProfileUid) return@collect
         if (userChanged && publicProfileRepository != null) {
           _userName.value = DEFAULT_USER_NAME
           _avatarBytes.value = null
@@ -102,10 +87,6 @@ class HomeViewModel(
 
   /** Refreshes the username when returning to the home screen from settings. */
   fun refreshUserName() {
-    if (skipNextResumeRefresh) {
-      skipNextResumeRefresh = false
-      return
-    }
     refreshUserName(currentUser)
   }
 
@@ -126,7 +107,7 @@ class HomeViewModel(
           } catch (exception: CancellationException) {
             throw exception
           } catch (_: Exception) {
-            // Home then shows its fallback greeting rather than waiting forever.
+            // Home then shows its fallback greeting instead of waiting forever.
             _isProfileLoaded.value = true
             return@launch
           }

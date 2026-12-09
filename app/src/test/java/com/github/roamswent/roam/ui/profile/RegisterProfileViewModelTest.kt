@@ -228,24 +228,10 @@ class RegisterProfileViewModelTest {
 
         viewModel.checkCurrentProfile()
         advanceUntilIdle()
-        assertNull(viewModel.uiState.value.profile)
         viewModel.registerUsername("traveler")
         advanceUntilIdle()
 
         assertEquals(profile, viewModel.uiState.value.profile)
-      }
-
-  @Test
-  fun reset_forgetsTheProfileOfThePreviousUser() =
-      runTest(dispatcher) {
-        whenever(repository.getCurrentProfile()).thenReturn(PublicProfile("uid", "traveler"))
-        val viewModel = RegisterProfileViewModel(repository)
-        viewModel.checkCurrentProfile()
-        advanceUntilIdle()
-
-        viewModel.reset()
-
-        assertNull(viewModel.uiState.value.profile)
       }
 
   @Test

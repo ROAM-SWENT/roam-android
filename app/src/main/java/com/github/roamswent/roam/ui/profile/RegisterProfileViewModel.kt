@@ -25,13 +25,7 @@ enum class ProfileRegistrationStatus {
   ERROR,
 }
 
-/**
- * State of the profile check and username registration.
- *
- * @property profile The public profile found or registered for the signed-in user, kept so Home can
- *   show it without reading it again; null until the status is
- *   [ProfileRegistrationStatus.REGISTERED].
- */
+/** @property profile The profile found or registered, so Home can show it without reading it. */
 data class RegisterProfileUiState(
     val status: ProfileRegistrationStatus = ProfileRegistrationStatus.UNKNOWN,
     val isLoading: Boolean = false,

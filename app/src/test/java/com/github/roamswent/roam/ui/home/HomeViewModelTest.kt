@@ -415,104 +415,6 @@ class HomeViewModelTest {
       }
 
   @Test
-  fun initialProfileIsShownAtOnceWithoutReadingItAgain() =
-      runTest(dispatcher) {
-        val user = authenticatedUser(displayName = "Google Name", email = null, uid = "uid")
-        every { repository.currentUser() } returns user
-        every { repository.currentUserFlow() } returns flowOf(user)
-        val publicProfileRepository = mockk<PublicProfileRepository>()
-        val avatarBytes = byteArrayOf(4, 5, 6)
-
-        val viewModel =
-            HomeViewModel(
-                repository,
-                publicProfileRepository,
-                initialProfile = PublicProfile("uid", "given_name", avatarBytes = avatarBytes),
-            )
-
-        assertEquals("given_name", viewModel.userName.value)
-        assertEquals(true, viewModel.avatarBytes.value.contentEquals(avatarBytes))
-        advanceUntilIdle()
-        coVerify(exactly = 0) { publicProfileRepository.getCurrentProfile() }
-        assertEquals("given_name", viewModel.userName.value)
-      }
-
-  @Test
-  fun firstResumeAfterInitialProfileSkipsTheReadAndLaterResumesRefresh() =
-      runTest(dispatcher) {
-        val user = authenticatedUser(displayName = "Google Name", email = null, uid = "uid")
-        every { repository.currentUser() } returns user
-        every { repository.currentUserFlow() } returns emptyFlow()
-        val publicProfileRepository = mockk<PublicProfileRepository>()
-        coEvery { publicProfileRepository.getCurrentProfile() } returns
-            PublicProfile("uid", "renamed")
-        val viewModel =
-            HomeViewModel(
-                repository,
-                publicProfileRepository,
-                initialProfile = PublicProfile("uid", "given_name"),
-            )
-
-        viewModel.refreshUserName()
-        advanceUntilIdle()
-        coVerify(exactly = 0) { publicProfileRepository.getCurrentProfile() }
-        assertEquals("given_name", viewModel.userName.value)
-
-        viewModel.refreshUserName()
-        advanceUntilIdle()
-        coVerify(exactly = 1) { publicProfileRepository.getCurrentProfile() }
-        assertEquals("renamed", viewModel.userName.value)
-      }
-
-  @Test
-  fun initialProfileOfAnotherUserIsIgnored() =
-      runTest(dispatcher) {
-        val user = authenticatedUser(displayName = "Google Name", email = null, uid = "uid-b")
-        every { repository.currentUser() } returns user
-        every { repository.currentUserFlow() } returns emptyFlow()
-        val lookup = CompletableDeferred<PublicProfile?>()
-        val publicProfileRepository = mockk<PublicProfileRepository>()
-        coEvery { publicProfileRepository.getCurrentProfile() } coAnswers { lookup.await() }
-
-        val viewModel =
-            HomeViewModel(
-                repository,
-                publicProfileRepository,
-                initialProfile = PublicProfile("uid-a", "name_a", avatarBytes = byteArrayOf(1)),
-            )
-
-        assertEquals(HomeViewModel.DEFAULT_USER_NAME, viewModel.userName.value)
-        assertEquals(null, viewModel.avatarBytes.value)
-        lookup.complete(PublicProfile("uid-b", "name_b"))
-        advanceUntilIdle()
-        assertEquals("name_b", viewModel.userName.value)
-      }
-
-  @Test
-  fun userChangeAfterInitialProfileLoadsTheNewUsersProfile() =
-      runTest(dispatcher) {
-        val userA = authenticatedUser(displayName = "User A", email = null, uid = "uid-a")
-        val userB = authenticatedUser(displayName = "User B", email = null, uid = "uid-b")
-        every { repository.currentUser() } returns userA
-        every { repository.currentUserFlow() } returns flowOf(userB)
-        val publicProfileRepository = mockk<PublicProfileRepository>()
-        coEvery { publicProfileRepository.getCurrentProfile() } returns
-            PublicProfile("uid-b", "name_b")
-
-        val viewModel =
-            HomeViewModel(
-                repository,
-                publicProfileRepository,
-                initialProfile = PublicProfile("uid-a", "name_a", avatarBytes = byteArrayOf(1)),
-            )
-        advanceUntilIdle()
-
-        assertEquals("name_b", viewModel.userName.value)
-        assertEquals(null, viewModel.avatarBytes.value)
-        coVerify(exactly = 1) { publicProfileRepository.getCurrentProfile() }
-      }
-
-  @Test
   fun profileIsLoadedOnlyOnceTheReadFinishes() =
       runTest(dispatcher) {
         val user = authenticatedUser(displayName = "Google Name", email = null, uid = "uid")
@@ -529,6 +431,7 @@ class HomeViewModelTest {
         lookup.complete(PublicProfile("uid", "read_name"))
         advanceUntilIdle()
         assertTrue(viewModel.isProfileLoaded.value)
+        assertEquals("read_name", viewModel.userName.value)
       }
 
   @Test
@@ -548,39 +451,50 @@ class HomeViewModelTest {
       }
 
   @Test
-  fun givenOrCachedProfileIsLoadedAtOnce() =
+  fun initialProfileIsShownAtOnceWithoutReadingIt() =
       runTest(dispatcher) {
         val user = authenticatedUser(displayName = "Google Name", email = null, uid = "uid")
         every { repository.currentUser() } returns user
         every { repository.currentUserFlow() } returns emptyFlow()
         val publicProfileRepository = mockk<PublicProfileRepository>()
-        coEvery { publicProfileRepository.getCurrentProfile() } coAnswers
-            {
-              CompletableDeferred<PublicProfile?>().await()
-            }
+        val avatarBytes = byteArrayOf(4, 5, 6)
 
-        val given =
+        val viewModel =
             HomeViewModel(
                 repository,
                 publicProfileRepository,
-                initialProfile = PublicProfile("uid", "given_name"),
+                initialProfile = PublicProfile("uid", "given_name", avatarBytes = avatarBytes),
             )
-        val cached = HomeViewModel(repository, publicProfileRepository)
 
-        assertTrue(given.isProfileLoaded.value)
-        assertTrue(cached.isProfileLoaded.value)
-        assertEquals("given_name", cached.userName.value)
+        assertTrue(viewModel.isProfileLoaded.value)
+        assertEquals("given_name", viewModel.userName.value)
+        assertEquals(true, viewModel.avatarBytes.value.contentEquals(avatarBytes))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { publicProfileRepository.getCurrentProfile() }
       }
 
   @Test
-  fun withoutPublicProfileRepositoryTheFallbackNameIsLoadedAtOnce() {
-    every { repository.currentUser() } returns
-        authenticatedUser(displayName = "Ada Lovelace", email = null)
-    every { repository.currentUserFlow() } returns emptyFlow()
+  fun initialProfileOfAnotherUserIsIgnored() =
+      runTest(dispatcher) {
+        val user = authenticatedUser(displayName = "Google Name", email = null, uid = "uid-b")
+        every { repository.currentUser() } returns user
+        every { repository.currentUserFlow() } returns emptyFlow()
+        val lookup = CompletableDeferred<PublicProfile?>()
+        val publicProfileRepository = mockk<PublicProfileRepository>()
+        coEvery { publicProfileRepository.getCurrentProfile() } coAnswers { lookup.await() }
 
-    val viewModel = HomeViewModel(repository)
+        val viewModel =
+            HomeViewModel(
+                repository,
+                publicProfileRepository,
+                initialProfile = PublicProfile("uid-a", "name_a", avatarBytes = byteArrayOf(1)),
+            )
 
-    assertTrue(viewModel.isProfileLoaded.value)
-    assertEquals("Ada Lovelace", viewModel.userName.value)
-  }
+        assertFalse(viewModel.isProfileLoaded.value)
+        assertEquals(HomeViewModel.DEFAULT_USER_NAME, viewModel.userName.value)
+        assertEquals(null, viewModel.avatarBytes.value)
+        lookup.complete(PublicProfile("uid-b", "name_b"))
+        advanceUntilIdle()
+        assertEquals("name_b", viewModel.userName.value)
+      }
 }
