@@ -134,6 +134,9 @@
     <string name="edit_showcase_search_collection">Search your collection</string>
     <string name="edit_showcase_selection_footer">%1$d of 3 selected · You can change these anytime</string>
     <string name="edit_showcase_drag_to_reorder">Drag to reorder your discoveries.</string>
+    <string name="edit_showcase_share_guides_title">Let friends read these guides</string>
+    <string name="edit_showcase_share_guides_on">Friends who see your showcase can open and read the full guide of each monument, even if you haven’t shared it with them.</string>
+    <string name="edit_showcase_share_guides_off">Friends only see the name, photo and city of each monument. Your guides stay private.</string>
     <string name="home_tab_explore">Explore</string>
     <string name="home_tab_collection">Collection</string>
     <string name="home_scan_unavailable">No camera detected on this device</string>

@@ -286,6 +286,13 @@ internal fun RoamApp(
   val publicProfileRepository = remember {
     testOverrides?.publicProfileRepository ?: FirestorePublicProfileRepository()
   }
+  // Shared by the friend profile and the showcased guide it opens; built on first use only.
+  val friendProfileRepository = remember {
+    lazy {
+      testOverrides?.friendProfileRepository
+          ?: FirestoreFriendProfileRepository(publicProfileRepository = publicProfileRepository)
+    }
+  }
   val authRepository: AuthRepository =
       remember(testOverrides) { testOverrides?.authRepository ?: AuthRepositoryFirebase() }
   val registerProfileViewModel: RegisterProfileViewModel = viewModel {
@@ -930,13 +937,7 @@ internal fun RoamApp(
         val friendProfileViewModel: FriendProfileViewModel = viewModel {
           FriendProfileViewModel(
               friendUid = friendUid,
-              repository =
-                  testOverrides?.friendProfileRepository
-                      ?: FirestoreFriendProfileRepository(
-                          publicProfileRepository = publicProfileRepository,
-                          monumentSharingRepository = monumentSharingRepository,
-                          locationNameResolver = AndroidLocationNameResolver(context),
-                      ),
+              repository = friendProfileRepository.value,
               wishlistRepository =
                   testOverrides?.wishlistRepository
                       ?: FirestoreWishlistRepository(
@@ -972,7 +973,7 @@ internal fun RoamApp(
                     )
                   },
               onReadGuide = { item ->
-                navController.navigate(Routes.sharedMonumentDetail(friendUid, item.id))
+                navController.navigate(Routes.showcasedGuide(friendUid, item.id))
               },
               onWishlistClick = { item -> friendProfileViewModel.toggleWishlist(item.id) },
               onBackClick = { navController.popBackStack() },
@@ -1053,6 +1054,26 @@ internal fun RoamApp(
               wishlistRepository = testOverrides?.wishlistRepository,
           )
         }
+      }
+      composable(
+          Routes.ShowcasedGuidePattern,
+          arguments =
+              listOf(
+                  navArgument(Routes.FriendUidArg) { type = NavType.StringType },
+                  navArgument(Routes.MonumentDetailGuideIdArg) { type = NavType.StringType },
+              ),
+      ) { backStackEntry ->
+        // A guide read from a friend's showcase, which may not be shared with the user.
+        SharedMonumentDetailRoute(
+            ownerUid = backStackEntry.arguments?.getString(Routes.FriendUidArg).orEmpty(),
+            guideId =
+                backStackEntry.arguments?.getString(Routes.MonumentDetailGuideIdArg).orEmpty(),
+            repository = monumentSharingRepository,
+            onBackClick = { navController.popBackStack() },
+            showBackArrow = true,
+            wishlistRepository = testOverrides?.wishlistRepository,
+            loadGuide = friendProfileRepository.value::getShowcasedGuide,
+        )
       }
 
       composable(Routes.Explore) {

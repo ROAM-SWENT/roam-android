@@ -991,7 +991,12 @@ class MainActivityNavigationTest {
 
           override suspend fun getSelectedMonumentIds() = emptyList<String>()
 
-          override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
+          override suspend fun isSharingGuides() = false
+
+          override suspend fun saveSelectedMonumentIds(
+              monumentIds: List<String>,
+              shareGuides: Boolean,
+          ) = Unit
         }
     showAuthenticatedHome(
         onNavControllerReady = { navController = it },
@@ -2569,6 +2574,17 @@ class MainActivityNavigationTest {
                               )
                           ),
                   )
+
+              override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide =
+                  Guide(
+                      id = guideId,
+                      photoBytes = byteArrayOf(),
+                      monumentName = "Louvre",
+                      confidence = 1.0,
+                      history = "History",
+                      facts = emptyList(),
+                      culture = "Culture",
+                  )
             },
         wishlistRepository = FakeWishlistRepository(),
     )
@@ -2587,10 +2603,13 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
 
+    // The guide comes from the friend's showcase, not from monument sharing.
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
-      navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+      navController[0]?.currentDestination?.route == Routes.ShowcasedGuidePattern
     }
+    waitAndAssertDisplayed(C.Tag.monument_detail_title)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Louvre")
     composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
     waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()

@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -154,6 +155,44 @@ class EditShowcaseViewModelTest {
   }
 
   @Test
+  fun shareGuides_isLoadedAndSavedWithTheSelection() = runTest {
+    val repository =
+        FakeShowcaseRepository(
+            monuments = monuments(1),
+            selectedIds = listOf("m1"),
+            sharesGuides = true,
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.shareGuides)
+
+    viewModel.setShareGuides(false)
+    assertFalse(viewModel.uiState.value.shareGuides)
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(false, repository.savedShareGuides)
+    assertEquals(listOf("m1"), repository.savedIds)
+  }
+
+  @Test
+  fun setShareGuides_isIgnoredWhileSaving() = runTest {
+    val saveGate = CompletableDeferred<Unit>()
+    val repository = FakeShowcaseRepository(monuments = monuments(1), saveGate = saveGate)
+    val viewModel = EditShowcaseViewModel(repository)
+    advanceUntilIdle()
+
+    viewModel.save()
+    runCurrent()
+    viewModel.setShareGuides(true)
+
+    assertFalse(viewModel.uiState.value.shareGuides)
+    saveGate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(false, repository.savedShareGuides)
+  }
+
+  @Test
   fun load_reportsRepositoryError() = runTest {
     val viewModel =
         EditShowcaseViewModel(
@@ -249,8 +288,10 @@ class EditShowcaseViewModelTest {
       private val loadException: Exception? = null,
       private val saveException: Exception? = null,
       private val saveGate: CompletableDeferred<Unit>? = null,
+      private val sharesGuides: Boolean = false,
   ) : ShowcaseRepository {
     var savedIds: List<String> = emptyList()
+    var savedShareGuides: Boolean? = null
     var saveCalls = 0
 
     override suspend fun getAvailableMonuments(): List<ShowcaseMonument> {
@@ -261,11 +302,14 @@ class EditShowcaseViewModelTest {
 
     override suspend fun getSelectedMonumentIds(): List<String> = selectedIds
 
-    override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
+    override suspend fun isSharingGuides(): Boolean = sharesGuides
+
+    override suspend fun saveSelectedMonumentIds(monumentIds: List<String>, shareGuides: Boolean) {
       saveCalls++
       saveException?.let { throw it }
       saveGate?.await()
       savedIds = monumentIds
+      savedShareGuides = shareGuides
     }
   }
 }

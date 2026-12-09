@@ -70,6 +70,32 @@ service cloud.firestore {
             && entry.wikidataId.size() <= 261));
     }
 
+    function showcaseSelection(uid) {
+      return /databases/$(database)/documents/publicProfiles/$(uid)/showcase/selection;
+    }
+
+    // Whether the showcase of uid, as it will be once the request is applied, lets the people who
+    // see it read the guide guideId.
+    function showcaseSharesGuideAfter(uid, guideId) {
+      let selection = getAfter(showcaseSelection(uid)).data;
+      return selection.get('shareGuides', false) == true && guideId in selection.showcase;
+    }
+
+    // A showcased guide is a copy of the guide's text. It never carries the guide's location,
+    // favourite flag or sharing state, nor its photo: the showcase thumbnail stands in for it.
+    function validShowcasedGuide(data) {
+      return data.keys().hasAll(['monumentName', 'confidence', 'history', 'facts', 'culture'])
+        && data.keys().hasOnly([
+          'monumentName', 'confidence', 'history', 'facts', 'culture', 'sections',
+          'interestCount', 'overview', 'timeline', 'discoveryDate', 'wikidataId', 'language'
+        ])
+        && data.monumentName is string
+        && data.history is string
+        && data.facts is list
+        && data.culture is string
+        && validOptionalWikidataId(data);
+    }
+
     function validShowcaseMetadata(metadata) {
       return metadata is list
         && metadata.size() <= 3
@@ -348,13 +374,31 @@ service cloud.firestore {
         && request.auth.uid == uid
         && showcaseId == 'selection'
         && request.resource.data.keys().hasAll(['showcase'])
-        && request.resource.data.keys().hasOnly(['showcase', 'showcaseMetadata'])
+        && request.resource.data.keys().hasOnly(['showcase', 'showcaseMetadata', 'shareGuides'])
         && validShowcase(request.resource.data.showcase)
         && (!('showcaseMetadata' in request.resource.data)
-          || validShowcaseMetadata(request.resource.data.showcaseMetadata));
+          || validShowcaseMetadata(request.resource.data.showcaseMetadata))
+        && (!('shareGuides' in request.resource.data)
+          || request.resource.data.shareGuides is bool);
       allow delete: if request.auth != null
         && request.auth.uid == uid
         && showcaseId == 'selection';
+    }
+
+    // Copies of the showcased guides, readable by whoever sees the showcase while it shares them.
+    // Monument sharing plays no part. A copy can only be written for a guide that the showcase
+    // shares once the write is applied; the owner can always delete one.
+    match /publicProfiles/{uid}/showcase/selection/guides/{guideId} {
+      allow get: if canReadProfileShowcase(uid)
+        && get(showcaseSelection(uid)).data.get('shareGuides', false) == true
+        && guideId in get(showcaseSelection(uid)).data.showcase;
+      allow list: if false;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && showcaseSharesGuideAfter(uid, guideId)
+        && validShowcasedGuide(request.resource.data);
+      allow delete: if request.auth != null
+        && request.auth.uid == uid;
     }
 
     match /usernameClaims/{usernameLower} {
