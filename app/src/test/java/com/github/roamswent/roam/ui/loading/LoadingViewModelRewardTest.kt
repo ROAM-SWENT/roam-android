@@ -20,9 +20,11 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
 import com.github.roamswent.roam.model.xp.UserXp
 import com.github.roamswent.roam.model.xp.XpRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
@@ -220,6 +222,45 @@ class LoadingViewModelRewardTest {
 
         advanceTimeBy(2)
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+      }
+
+  @Test
+  fun verifiedVisitIsRecordedWhileTheAchievementsAreEvaluated() =
+      runTest(dispatcher) {
+        val record = CompletableDeferred<Unit>()
+        leaderboard.recordGate = record
+        val evaluation = CompletableDeferred<AchievementEvaluationResult>()
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { evaluation.await() }
+        val viewModel = createViewModel()
+
+        runCurrent()
+        // Both calls are in flight at once: neither waits for the other to finish.
+        assertEquals(1, leaderboard.recorded.size)
+        coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+
+        evaluation.complete(AchievementEvaluationResult(listOf(firstDiscovery), emptyList()))
+        runCurrent()
+        assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
+
+        record.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(120L, (viewModel.scanReward.value as ScanRewardState.Ready).reward.xpGained)
+      }
+
+  @Test
+  fun slowWishlistCleanupDoesNotDelayTheReward() =
+      runTest(dispatcher) {
+        val cleaner = mockk<WishlistScanCleaner>()
+        coEvery { cleaner.removeScanned(any(), any()) } coAnswers
+            {
+              CompletableDeferred<Int>().await()
+            }
+        val viewModel = createViewModel(wishlistScanCleaner = cleaner)
+
+        runCurrent()
+
+        coVerify(exactly = 1) { cleaner.removeScanned(any(), any()) }
+        assertEquals(20L, (viewModel.scanReward.value as ScanRewardState.Ready).reward.xpGained)
       }
 
   @Test
@@ -470,6 +511,7 @@ class LoadingViewModelRewardTest {
       savedGuideRepository: SavedGuideRepository = FakeSavedGuideRepository(),
       currentUserUid: String? = null,
       withXp: Boolean = true,
+      wishlistScanCleaner: WishlistScanCleaner? = null,
   ): LoadingViewModel =
       LoadingViewModel(
               repository = guideRepository,
@@ -484,6 +526,7 @@ class LoadingViewModelRewardTest {
               achievementEvaluator = achievementEvaluator,
               xpRepository = if (withXp) xpRepository else null,
               currentUserUid = { currentUserUid },
+              wishlistScanCleaner = wishlistScanCleaner,
           )
           .also { it.startDiscovery() }
 
@@ -514,10 +557,13 @@ class LoadingViewModelRewardTest {
     var result: VerifiedMonumentResult = VerifiedMonumentResult.Counted(1)
     var entries: List<LeaderboardEntry> = emptyList()
     var readFails = false
+    /** When set, recording waits for it, so a test can hold the call in flight. */
+    var recordGate: CompletableDeferred<Unit>? = null
     val recorded = mutableListOf<MonumentKey>()
 
     override suspend fun recordVerifiedMonument(monument: MonumentKey): VerifiedMonumentResult {
       recorded += monument
+      recordGate?.await()
       return result
     }
 

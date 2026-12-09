@@ -400,10 +400,11 @@ class LoadingViewModel(
    * before the save is confirmed, which only happens once back online.
    *
    * A verified visit is recorded only after the save is confirmed, in the same coroutine, so a
-   * failed save never counts. If the user leaves the screen before that confirmation, the guide is
-   * still saved but the visit is not counted: briefly online, while Firestore acknowledges the
-   * write, and for as long as the device stays offline, as the confirmation waits for the
-   * connection.
+   * failed save never counts. It is recorded while the achievements are evaluated, and the wishlist
+   * is cleaned up alongside, so neither delays the reward. If the user leaves the screen before
+   * that confirmation, the guide is still saved but the visit is not counted: briefly online, while
+   * Firestore acknowledges the write, and for as long as the device stays offline, as the
+   * confirmation waits for the connection.
    */
   private fun saveToCollection(guide: MonumentGuide) {
     val discoveryDate = clock()
@@ -465,10 +466,12 @@ class LoadingViewModel(
           }
       if (saved) {
         saveConfirmed.complete(Unit)
-        val verified = verifiedMonument?.let { recordVerifiedMonument(it) }
-        removeFromWishlist(guide)
+        // The wishlist plays no part in the reward, so the reward does not wait for it.
+        launch { removeFromWishlist(guide) }
+        // The visit and the achievements do not depend on each other, so both run at once.
+        val verified = async { verifiedMonument?.let { recordVerifiedMonument(it) } }
         val unlocked = evaluateAchievements()
-        publishReward(rewardId, snapshot, verified, unlocked)
+        publishReward(rewardId, snapshot, verified.await(), unlocked)
       } else if (rewardId == rewardWaitId) {
         endRewardWait(ScanRewardState.None)
       }
