@@ -115,7 +115,7 @@ class FakeLocationProvider : LocationProvider {
 
   override suspend fun currentCoordinates(): Coordinates? {
     callCount.incrementAndGet()
-    return Coordinates(48.85837, 2.29448)
+    return DEVICE_LOCATION
   }
 }
 

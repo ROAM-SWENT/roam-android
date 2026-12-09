@@ -126,9 +126,9 @@ class UserJourneyEndToEndTest : RoamEndToEndTest() {
                 ScriptedGeminiClient(
                     failFirstCall = false,
                     cancelSecondCall = false,
-                    // Every reply places its monument within 1 km of the fake device position
-                    // (48.85837, 2.29448), so the Explore switch is offered for each scan. The
-                    // Louvre and Arc de Triomphe positions are test values, not their real ones.
+                    // Every reply places its monument within 1 km of [DEVICE_LOCATION], so the
+                    // Explore switch is offered for each scan. The Louvre and Arc de Triomphe
+                    // positions are test values, not their real ones.
                     guideReplies =
                         listOf(
                             """{"monumentName":"Eiffel Tower","confidence":0.92,"history":"Built in 1889.","facts":["It grew taller in summer."],"culture":"A symbol of Paris.","language":"en","monumentLatitude":48.8584,"monumentLongitude":2.2945}""",
@@ -206,7 +206,7 @@ class UserJourneyEndToEndTest : RoamEndToEndTest() {
     composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_show_in_explore).performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      savedGuides.guides.singleOrNull()?.location == Coordinates(48.85837, 2.29448)
+      savedGuides.guides.singleOrNull()?.location == DEVICE_LOCATION
     }
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_back_button).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
