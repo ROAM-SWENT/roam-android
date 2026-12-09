@@ -60,6 +60,31 @@ class GuideFirestoreMapperTest {
   }
 
   @Test
+  fun monumentLocationRoundTripsIndependentlyOfTheScanLocation() {
+    val withLandmark = guide.copy(location = null, monumentLocation = Coordinates(48.85826, 2.2945))
+
+    val restored =
+        GuideFirestoreMapper.fromFields(guide.id, GuideFirestoreMapper.toFields(withLandmark))
+
+    assertEquals(withLandmark, restored)
+    assertEquals(withLandmark.hashCode(), restored.hashCode())
+    assertNull(restored.location)
+    assertNotEquals(withLandmark, withLandmark.copy(monumentLocation = null))
+  }
+
+  @Test
+  fun missingOrMalformedMonumentLocationIsReadAsNullWithoutFailingTheGuide() {
+    val fields = GuideFirestoreMapper.toFields(guide.copy(monumentLocation = Coordinates(1.0, 2.0)))
+    val key = GuideFirestoreMapper.MONUMENT_LOCATION_FIELD
+
+    for (legacy in listOf(fields - key, fields + (key to mapOf("latitude" to 91)))) {
+      val restored = GuideFirestoreMapper.fromFields(guide.id, legacy)
+      assertNull(restored.monumentLocation)
+      assertEquals(guide.location, restored.location)
+    }
+  }
+
+  @Test
   fun fromFieldsSupportsLegacyGuidesWithoutLocationOrDiscoveryDate() {
     val fields = GuideFirestoreMapper.toFields(guide).toMutableMap()
     fields.remove("location")

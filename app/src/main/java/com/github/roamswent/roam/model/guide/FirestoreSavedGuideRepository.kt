@@ -12,6 +12,7 @@ import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
@@ -40,6 +41,10 @@ class FirestoreSavedGuideRepository(
     return savedGuide
   }
 
+  /**
+   * Deletes the saved guide and any showcased copy in one transaction, also removing [guideId] from
+   * the showcase selection and its display metadata.
+   */
   override suspend fun removeGuide(guideId: String) {
     val ownerUid = currentUid()
     val guideDocument = savedGuidesCollection().document(guideId)
@@ -48,6 +53,10 @@ class FirestoreSavedGuideRepository(
         .runTransaction { transaction ->
           val selectionSnapshot = transaction.get(selectionDocument)
           transaction.delete(guideDocument)
+          // A showcase that shared the guide keeps a copy of it: delete it with the guide.
+          transaction.delete(
+              selectionDocument.collection(ShowcasedGuides.COLLECTION).document(guideId)
+          )
           if (selectionSnapshot.exists()) {
             val originalSelectedIds = selectionSnapshot.get(SHOWCASE_FIELD).asStringList()
             val originalMetadata = selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList()
@@ -192,6 +201,7 @@ class FirestoreSavedGuideRepository(
 internal object GuideFirestoreMapper {
   const val FAVORITE_FIELD = "isFavorite"
   const val LOCATION_FIELD = "location"
+  const val MONUMENT_LOCATION_FIELD = "monumentLocation"
   const val SHARE_AUDIENCE_FIELD = "shareAudience"
   const val SHARED_WITH_UIDS_FIELD = "sharedWithUids"
   const val DISMISSED_BY_UIDS_FIELD = "dismissedByUids"
@@ -217,6 +227,7 @@ internal object GuideFirestoreMapper {
       put("timeline", guide.timeline.map { mapOf("year" to it.year, "event" to it.event) })
     }
     guide.location?.let { put(LOCATION_FIELD, locationFields(it)) }
+    guide.monumentLocation?.let { put(MONUMENT_LOCATION_FIELD, locationFields(it)) }
     guide.discoveryDate?.let { put("discoveryDate", it) }
     guide.wikidataId?.let { put(WIKIDATA_ID_FIELD, it) }
     guide.language?.trim()?.takeIf { it.isNotEmpty() }?.let { put(LANGUAGE_FIELD, it) }
@@ -232,6 +243,14 @@ internal object GuideFirestoreMapper {
     }
   }
 
+  /**
+   * Rebuilds guide [id] from Firestore fields, applying legacy defaults for optional metadata.
+   * Invalid Wikidata IDs are treated as absent. Invalid optional section and timeline entries are
+   * skipped.
+   *
+   * @throws IllegalStateException If a required field or the stored location cannot be decoded.
+   * @throws IllegalArgumentException If decoded coordinates are outside their valid ranges.
+   */
   fun fromFields(id: String, fields: Map<String, Any>): Guide {
     val rawAudience = fields[SHARE_AUDIENCE_FIELD]
     val audience =
@@ -266,6 +285,9 @@ internal object GuideFirestoreMapper {
         timeline = optionalTimeline(fields["timeline"]),
         interestCount = (fields["interestCount"] as? Number)?.toInt() ?: 0,
         location = optionalCoordinates(fields[LOCATION_FIELD]),
+        // A malformed monument position only hides the guide map, so it never fails the read.
+        monumentLocation =
+            runCatching { optionalCoordinates(fields[MONUMENT_LOCATION_FIELD]) }.getOrNull(),
         discoveryDate = (fields["discoveryDate"] as? Number)?.toLong(),
         // Guides saved before favourites existed have no flag, so they are not favourites.
         isFavorite = fields[FAVORITE_FIELD] as? Boolean ?: false,

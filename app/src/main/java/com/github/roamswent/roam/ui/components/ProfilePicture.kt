@@ -18,9 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -30,6 +32,32 @@ import com.github.roamswent.roam.ui.theme.HomeAccentGreen
 import com.github.roamswent.roam.ui.theme.OnBrand
 import kotlin.math.roundToInt
 
+private class AvatarBytesKey(val bytes: ByteArray?) {
+  override fun equals(other: Any?): Boolean =
+      other is AvatarBytesKey &&
+          (bytes?.contentEquals(other.bytes ?: return false) ?: (other.bytes == null))
+
+  override fun hashCode(): Int = bytes?.contentHashCode() ?: 0
+}
+
+/**
+ * Safely decodes [avatarBytes] into an [ImageBitmap], returning `null` when the bytes are null,
+ * empty, or cannot be decoded into a valid image.
+ *
+ * @param avatarBytes Encoded image bytes, or `null` when no custom avatar is set.
+ * @return The decoded [ImageBitmap], or `null` to signal fallback to the user's initial.
+ */
+internal fun decodeProfileBitmap(avatarBytes: ByteArray?): ImageBitmap? {
+  if (avatarBytes == null || avatarBytes.isEmpty()) return null
+  return try {
+    BitmapFactory.decodeByteArray(avatarBytes, 0, avatarBytes.size)?.asImageBitmap()
+  } catch (_: IllegalArgumentException) {
+    null
+  } catch (_: OutOfMemoryError) {
+    null
+  }
+}
+
 @Composable
 internal fun ProfilePicture(
     name: String,
@@ -38,28 +66,22 @@ internal fun ProfilePicture(
     textStyle: TextStyle = MaterialTheme.typography.titleMedium,
     onClick: (() -> Unit)? = null,
 ) {
-  val clickableModifier = onClick?.let { modifier.clickable(onClick = it) } ?: modifier
+  val avatar = remember(AvatarBytesKey(avatarBytes)) { decodeProfileBitmap(avatarBytes) }
+  val pictureModifier =
+      modifier.clip(CircleShape).background(HomeAccentGreen).let { clippedModifier ->
+        onClick?.let { clippedModifier.clickable(onClick = it) } ?: clippedModifier
+      }
   Box(
-      modifier = clickableModifier.clip(CircleShape).background(HomeAccentGreen),
+      modifier = pictureModifier,
       contentAlignment = Alignment.Center,
   ) {
-    if (avatarBytes != null) {
-      val avatar = BitmapFactory.decodeByteArray(avatarBytes, 0, avatarBytes.size)
-      if (avatar != null) {
-        androidx.compose.foundation.Image(
-            bitmap = avatar.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(CircleShape),
-        )
-      } else {
-        Text(
-            text = profilePictureInitial(name),
-            color = OnBrand,
-            style = textStyle,
-            fontWeight = FontWeight.Bold,
-        )
-      }
+    if (avatar != null) {
+      androidx.compose.foundation.Image(
+          bitmap = avatar,
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().clip(CircleShape),
+      )
     } else {
       Text(
           text = profilePictureInitial(name),

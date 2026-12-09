@@ -70,6 +70,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
@@ -286,6 +287,13 @@ internal fun RoamApp(
   val publicProfileRepository = remember {
     testOverrides?.publicProfileRepository ?: FirestorePublicProfileRepository()
   }
+  // Shared by the friend profile and the showcased guide it opens; built on first use only.
+  val friendProfileRepository = remember {
+    lazy {
+      testOverrides?.friendProfileRepository
+          ?: FirestoreFriendProfileRepository(publicProfileRepository = publicProfileRepository)
+    }
+  }
   val authRepository: AuthRepository =
       remember(testOverrides) { testOverrides?.authRepository ?: AuthRepositoryFirebase() }
   val registerProfileViewModel: RegisterProfileViewModel = viewModel {
@@ -297,6 +305,17 @@ internal fun RoamApp(
   }
   val profileUiState by registerProfileViewModel.uiState.collectAsStateWithLifecycle()
   val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
+  val homeViewModel: HomeViewModel = viewModel {
+    HomeViewModel(
+        repository = authRepository,
+        publicProfileRepository = publicProfileRepository,
+        initialProfile = profileUiState.profile,
+    )
+  }
+  LaunchedEffect(profileUiState.profile) {
+    profileUiState.profile?.let(homeViewModel::seedInitialProfile)
+  }
+  RefreshProfileOnResume(homeViewModel)
   var pendingNotificationNavigation by remember { mutableStateOf(notificationNavigationOnLaunch) }
   LaunchedEffect(notificationNavigationEvents) {
     notificationNavigationEvents.collect { pendingNotificationNavigation = it }
@@ -560,6 +579,15 @@ internal fun RoamApp(
     if (offlineAction == null) navigate() else runOfflineAction(offlineAction, navigate)
   }
   val onProfileClicked = { navController.navigate(Routes.Settings) { launchSingleTop = true } }
+  val openMonumentInExplore: (Coordinates) -> Unit = { location ->
+    navController.navigate(Routes.Explore) { launchSingleTop = true }
+    navController.currentBackStackEntry
+        ?.savedStateHandle
+        ?.set(
+            Routes.ExploreMonumentLocation,
+            doubleArrayOf(location.latitude, location.longitude),
+        )
+  }
 
   // Screens apply their own status bar inset, so the top inset stays 0 and
   // containerColor covers the status bar strip.
@@ -665,13 +693,6 @@ internal fun RoamApp(
         OnboardingRoute(onboardingViewModel, onFinished = { navController.popBackStack() })
       }
       composable(Routes.Home) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-              initialProfile = profileUiState.profile,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
         val recentScansViewModel: RecentScansViewModel = viewModel {
@@ -681,7 +702,6 @@ internal fun RoamApp(
         val isProfileLoaded by homeViewModel.isProfileLoaded.collectAsState()
         // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
         LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
-        RefreshProfileOnResume(homeViewModel)
         // HomeScreen and the dock apply their own status/nav bar insets, so the
         // scaffold only contributes the ScreenBackground behind the status bar.
         Scaffold(
@@ -765,6 +785,8 @@ internal fun RoamApp(
               },
               isGalleryImage = backStackEntry.arguments?.getBoolean("gallery") ?: false,
               fromCollection = backStackEntry.arguments?.getBoolean("fromCollection") ?: false,
+              isOnline = isOnline,
+              onOpenInExplore = openMonumentInExplore,
           )
         }
       }
@@ -806,15 +828,8 @@ internal fun RoamApp(
       }
 
       composable(Routes.Collection) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        RefreshProfileOnResume(homeViewModel)
         val dockClearance = dockContentClearance()
         val onGalleryImagePicked: (Uri?) -> Unit = { uri ->
           uri?.let {
@@ -864,20 +879,15 @@ internal fun RoamApp(
               publicProfileRepository = publicProfileRepository,
               monumentSharingProvider = monumentSharingProvider,
               achievementEvaluator = overrides.achievementEvaluator,
+              isOnline = isOnline,
+              onOpenInExplore = openMonumentInExplore,
           )
         }
       }
 
       composable(Routes.Friends) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        RefreshProfileOnResume(homeViewModel)
         val dockClearance = dockContentClearance()
         DockedScaffold(containerColor = dockedScreenBackground) { innerPadding ->
           FriendsRoute(
@@ -930,13 +940,7 @@ internal fun RoamApp(
         val friendProfileViewModel: FriendProfileViewModel = viewModel {
           FriendProfileViewModel(
               friendUid = friendUid,
-              repository =
-                  testOverrides?.friendProfileRepository
-                      ?: FirestoreFriendProfileRepository(
-                          publicProfileRepository = publicProfileRepository,
-                          monumentSharingRepository = monumentSharingRepository,
-                          locationNameResolver = AndroidLocationNameResolver(context),
-                      ),
+              repository = friendProfileRepository.value,
               wishlistRepository =
                   testOverrides?.wishlistRepository
                       ?: FirestoreWishlistRepository(
@@ -950,10 +954,13 @@ internal fun RoamApp(
           FriendProfileScreen(
               friendName = friendProfileState.profile?.profile?.username ?: friendName,
               avatarBytes =
-                  friendProfileState.profile?.profile?.avatarBytes
-                      ?: navController.previousBackStackEntry
-                          ?.savedStateHandle
-                          ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey),
+                  if (friendProfileState.profile != null) {
+                    friendProfileState.profile?.profile?.avatarBytes
+                  } else {
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey)
+                  },
               stats =
                   FriendProfileStats(
                       monumentsScanned =
@@ -972,7 +979,7 @@ internal fun RoamApp(
                     )
                   },
               onReadGuide = { item ->
-                navController.navigate(Routes.sharedMonumentDetail(friendUid, item.id))
+                navController.navigate(Routes.showcasedGuide(friendUid, item.id))
               },
               onWishlistClick = { item -> friendProfileViewModel.toggleWishlist(item.id) },
               onBackClick = { navController.popBackStack() },
@@ -1054,17 +1061,35 @@ internal fun RoamApp(
           )
         }
       }
+      composable(
+          Routes.ShowcasedGuidePattern,
+          arguments =
+              listOf(
+                  navArgument(Routes.FriendUidArg) { type = NavType.StringType },
+                  navArgument(Routes.MonumentDetailGuideIdArg) { type = NavType.StringType },
+              ),
+      ) { backStackEntry ->
+        // A guide read from a friend's showcase, which may not be shared with the user.
+        SharedMonumentDetailRoute(
+            ownerUid = backStackEntry.arguments?.getString(Routes.FriendUidArg).orEmpty(),
+            guideId =
+                backStackEntry.arguments?.getString(Routes.MonumentDetailGuideIdArg).orEmpty(),
+            repository = monumentSharingRepository,
+            onBackClick = { navController.popBackStack() },
+            showBackArrow = true,
+            wishlistRepository = testOverrides?.wishlistRepository,
+            loadGuide = friendProfileRepository.value::getShowcasedGuide,
+        )
+      }
 
-      composable(Routes.Explore) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
-        }
+      composable(Routes.Explore) { entry ->
+        val position by
+            entry.savedStateHandle
+                .getStateFlow<DoubleArray?>(Routes.ExploreMonumentLocation, null)
+                .collectAsState()
+        val monumentLocation = position?.let { Coordinates(it[0], it[1]) }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        RefreshProfileOnResume(homeViewModel)
         val exploreViewModel: ExploreViewModel = viewModel {
           val filterPreferences =
               authUiState.user
@@ -1125,6 +1150,7 @@ internal fun RoamApp(
                 onPersonalMonumentClick = { guideId ->
                   navController.navigate(Routes.monumentDetail(guideId))
                 },
+                monumentLocation = monumentLocation,
             )
           }
         }

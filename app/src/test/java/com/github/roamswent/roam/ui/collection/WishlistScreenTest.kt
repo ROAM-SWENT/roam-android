@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.ui.collection
 
 import android.graphics.Color
@@ -845,6 +846,112 @@ class WishlistScreenTest {
     selectWishlist()
     composeTestRule.waitUntil(5_000) { requests.containsAll(listOf(photoUrl, avatarUrl)) }
     composeTestRule.onNodeWithTag(C.Tag.collection_wishlist_photo, true).assertExists()
+  }
+
+  /** Encodes a small PNG so the friend avatar decodes into an image instead of an initial. */
+  private fun pngAvatarBytes(): ByteArray {
+    val bitmap =
+        android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+    val out = java.io.ByteArrayOutputStream()
+    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+    bitmap.recycle()
+    return out.toByteArray()
+  }
+
+  @Test
+  fun friendAvatarBytesRenderTheProfilePictureWithoutCoilRequestForTheUrl() {
+    val requests = CopyOnWriteArrayList<Any>()
+    Coil.setImageLoader(
+        ImageLoader.Builder(ApplicationProvider.getApplicationContext())
+            .components {
+              add(
+                  Interceptor { chain ->
+                    requests.add(chain.request.data)
+                    awaitCancellation()
+                  }
+              )
+            }
+            .build()
+    )
+    val photoUrl = "https://example.com/monument.jpg"
+    val avatarUrl = "https://example.com/avatar.jpg"
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionScreen(
+            state = SavedGuidesUiState(),
+            wishlistState =
+                WishlistUiState(
+                    listOf(
+                        monument.copy(
+                            photoUrl = photoUrl,
+                            scannedBy =
+                                listOf(
+                                    WishlistFriend("Ada", avatarUrl, avatarBytes = pngAvatarBytes())
+                                ),
+                        )
+                    )
+                ),
+        )
+      }
+    }
+    selectWishlist()
+
+    // The monument photo is requested, proving the interceptor records requests...
+    composeTestRule.waitUntil(5_000) { requests.contains(photoUrl) }
+    // ...but the friend's avatar URL is never requested because the avatar bytes are shown
+    // directly by ProfilePicture.
+    assertTrue(requests.none { it == avatarUrl })
+    composeTestRule.onNodeWithText("Scanned by Ada").assertIsDisplayed()
+    composeTestRule.onNodeWithText("A").assertDoesNotExist()
+  }
+
+  @Test
+  fun friendWithoutAvatarBytesOrUrlShowsInitialWithoutCoilRequest() {
+    val requests = CopyOnWriteArrayList<Any>()
+    Coil.setImageLoader(
+        ImageLoader.Builder(ApplicationProvider.getApplicationContext())
+            .components {
+              add(
+                  Interceptor { chain ->
+                    requests.add(chain.request.data)
+                    awaitCancellation()
+                  }
+              )
+            }
+            .build()
+    )
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionScreen(
+            state = SavedGuidesUiState(),
+            wishlistState =
+                WishlistUiState(
+                    listOf(
+                        monument.copy(
+                            scannedBy =
+                                // One friend without any avatar URL, one with a blank URL.
+                                listOf(WishlistFriend("Ada"), WishlistFriend("Grace", ""))
+                        )
+                    )
+                ),
+        )
+      }
+    }
+    selectWishlist()
+
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.collection_wishlist_avatar, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.waitForIdle()
+
+    // No avatar bytes and a null or blank avatar URL: both friends' initials are shown and Coil
+    // is not asked for anything (the monument has no photo URL either).
+    composeTestRule.onNodeWithText("A").assertIsDisplayed()
+    composeTestRule.onNodeWithText("G").assertIsDisplayed()
+    assertTrue(requests.isEmpty())
   }
 
   @Test

@@ -112,6 +112,19 @@ class GuideMappingTest {
   }
 
   @Test
+  fun monumentLocationSurvivesSavingAndMappingBack() {
+    val landmark = Coordinates(48.85826, 2.29450)
+    val withLandmark = monumentGuide.copy(monumentLocation = landmark)
+
+    val saved = withLandmark.toSavedGuide("guide-id", byteArrayOf(1), 0L, location = null)
+
+    // The monument's position is kept even though the guide is not put on Explore.
+    assertEquals(landmark, saved.monumentLocation)
+    assertNull(saved.location)
+    assertEquals(landmark, saved.toMonumentGuide().monumentLocation)
+  }
+
+  @Test
   fun wikidataIdSurvivesSavingAndMappingBack() {
     val withQid = monumentGuide.copy(wikidataId = "Q243")
 

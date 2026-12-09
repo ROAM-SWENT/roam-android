@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Mistral Vibe <noreply@mistral.ai>
 
 package com.github.roamswent.roam.model.achievement
 
@@ -148,12 +149,16 @@ fun interface AchievementEvaluatorProvider {
  * @param savedGuideRepository Repository providing the signed-in user's saved guides.
  * @param friendRepository Repository providing the signed-in user's accepted friendships.
  * @param cityResolver Strategy resolving distinct cities from saved guides.
+ * @param clock Supplies the wall-clock time in milliseconds used to timestamp achievements the
+ *   Cloud Function confirmed as unlocked but that a follow-up Firestore read may still miss due to
+ *   stale local cache.
  */
 class DefaultAchievementEvaluator(
     private val achievementRepository: AchievementRepository,
     private val savedGuideRepository: SavedGuideRepository,
     private val friendRepository: FriendRepository,
     private val cityResolver: CityResolver = NoOpCityResolver,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : AchievementEvaluator {
 
   override suspend fun warmUp() = achievementRepository.warmUp()
@@ -171,22 +176,46 @@ class DefaultAchievementEvaluator(
               snapshot.countFor(def.condition.metric) >= def.condition.targetCount
         }
     val newlyUnlocked = mutableListOf<AchievementDefinition>()
+    val confirmedUnlockedIds = mutableSetOf<String>()
+    var firstFailure: AchievementRepositoryException.FirestoreFailure? = null
     for (definition in candidates) {
       val result =
           try {
             achievementRepository.unlockAchievement(definition.id)
           } catch (_: AchievementRepositoryException.RequirementsNotMet) {
             continue
+          } catch (exception: AchievementRepositoryException.FirestoreFailure) {
+            if (firstFailure == null) {
+              firstFailure = exception
+            }
+            continue
           }
+      confirmedUnlockedIds += definition.id
       if (result == UnlockAchievementResult.UNLOCKED) {
         newlyUnlocked += definition
       }
     }
     val finalUnlockedById =
-        if (candidates.isNotEmpty()) {
-          achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
-        } else {
-          initialUnlockedById
+        when {
+          confirmedUnlockedIds.isNotEmpty() -> {
+            val refreshedUnlockedById =
+                try {
+                  achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
+                } catch (cancellation: CancellationException) {
+                  throw cancellation
+                } catch (_: AchievementRepositoryException.FirestoreFailure) {
+                  initialUnlockedById
+                }
+            val mergedUnlockedById = initialUnlockedById + refreshedUnlockedById
+            mergedUnlockedById +
+                confirmedUnlockedIds
+                    .filterNot { it in mergedUnlockedById }
+                    .associate { id ->
+                      id to UnlockedAchievement(achievementId = id, unlockedAtMillis = clock())
+                    }
+          }
+          firstFailure != null -> throw firstFailure
+          else -> initialUnlockedById
         }
     return AchievementEvaluationResult(
         newlyUnlocked = newlyUnlocked,

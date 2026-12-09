@@ -1,8 +1,10 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Portions of this code were generated with the help of GitHub Copilot.
  * Portions of this code were adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -96,6 +98,12 @@ class SettingsViewModel(
     _uiState.update { it.copy(accountDeletionErrorMsg = null) }
   }
 
+  /**
+   * Requests account deletion via the password provider when linked, or obtains a Google credential
+   * using [context] and [credentialManager]. [currentPassword] is required for the password path.
+   * Success clears local interests and pending achievement evaluation, then publishes signed-out
+   * state. Failures are exposed as localized feedback.
+   */
   fun deleteAccount(
       context: Context,
       credentialManager: CredentialManager,
@@ -433,7 +441,13 @@ class SettingsViewModel(
       try {
         val updatedProfile = repository.renameUsername(username.trim())
         _uiState.update {
-          it.copy(publicProfile = updatedProfile, isUsernameSaving = false, usernameErrorMsg = null)
+          it.copy(
+              // Merge only the username so a concurrent avatar edit is not overwritten.
+              publicProfile =
+                  it.publicProfile?.copy(username = updatedProfile.username) ?: updatedProfile,
+              isUsernameSaving = false,
+              usernameErrorMsg = null,
+          )
         }
       } catch (exception: CancellationException) {
         throw exception
@@ -463,7 +477,10 @@ class SettingsViewModel(
         val updatedProfile = repository.uploadAvatar(imageBytes)
         _uiState.update {
           it.copy(
-              publicProfile = updatedProfile,
+              // Merge only the avatar so a concurrent username edit is not overwritten.
+              publicProfile =
+                  it.publicProfile?.copy(avatarBytes = updatedProfile.avatarBytes)
+                      ?: updatedProfile,
               isAvatarSaving = false,
               avatarErrorMsg = null,
           )
@@ -495,7 +512,8 @@ class SettingsViewModel(
         val updatedProfile = repository.removeAvatar()
         _uiState.update {
           it.copy(
-              publicProfile = updatedProfile,
+              // Merge only the avatar so a concurrent username edit is not overwritten.
+              publicProfile = it.publicProfile?.copy(avatarBytes = null) ?: updatedProfile,
               isAvatarSaving = false,
               avatarErrorMsg = null,
           )

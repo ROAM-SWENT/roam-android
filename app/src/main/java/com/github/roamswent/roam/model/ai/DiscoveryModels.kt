@@ -48,8 +48,8 @@ data class DiscoveryRequest(
  * - [location] is the observed position, where the user was when the pipeline resolved it for the
  *   prompt, or null if it was unavailable. It is the only position ever pinned on Explore.
  * - [monumentLocation] is where the monument itself stands, according to the AI, or null when it
- *   gave no trustworthy position. It is only used to check the observed position is near the
- *   monument, and is never stored.
+ *   gave no trustworthy position. It anchors the guide map and the proximity check, and is saved
+ *   with the guide so the map also shows on saved guides. It is never pinned on Explore.
  *
  * [photo] is the downscaled JPEG the pipeline sent to the AI, so callers can store it without
  * preparing it again.

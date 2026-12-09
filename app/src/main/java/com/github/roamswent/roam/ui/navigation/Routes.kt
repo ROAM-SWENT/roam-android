@@ -18,6 +18,8 @@ object Routes {
   const val OnboardingReplay = "onboarding_replay"
   const val Home = "home"
   const val Explore = "explore"
+  /** Saved-state key holding the monument position, as a latitude/longitude pair, to open. */
+  internal const val ExploreMonumentLocation = "exploreMonumentLocation"
   const val Scan = "scan"
   const val ScanReview = "scan_review"
   const val Settings = "settings"
@@ -63,4 +65,11 @@ object Routes {
   /** Route that opens the monument [guideId] shared by [friendUid]. */
   fun sharedMonumentDetail(friendUid: String, guideId: String): String =
       "$SharedMonumentDetail/${Uri.encode(friendUid)}/${Uri.encode(guideId)}"
+
+  const val ShowcasedGuide = "showcased_guide"
+  const val ShowcasedGuidePattern = "$ShowcasedGuide/{$FriendUidArg}/{$MonumentDetailGuideIdArg}"
+
+  /** Route that opens the guide [guideId] that [friendUid] shows in their showcase. */
+  fun showcasedGuide(friendUid: String, guideId: String): String =
+      "$ShowcasedGuide/${Uri.encode(friendUid)}/${Uri.encode(guideId)}"
 }
