@@ -1,6 +1,8 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -46,26 +48,36 @@ class AuthRepositoryFirebase(
     functions ?: FirebaseFunctions.getInstance(auth.app, "europe-west1")
   }
 
-  override suspend fun signUpWithEmail(email: String, password: String): Result<FirebaseUser> =
+  private fun FirebaseUser.toAuthenticatedUser(): AuthenticatedUser =
+      AuthenticatedUser(
+          uid = uid,
+          displayName = displayName,
+          email = email,
+          isEmailVerified = isEmailVerified,
+          hasEmailPasswordProvider =
+              providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID },
+      )
+
+  override suspend fun signUpWithEmail(email: String, password: String): Result<AuthenticatedUser> =
       try {
         val user =
             auth.createUserWithEmailAndPassword(email, password).await().user
                 ?: return Result.failure(
                     IllegalStateException("Sign-up failed: Could not retrieve user information")
                 )
-        Result.success(user)
+        Result.success(user.toAuthenticatedUser())
       } catch (e: Exception) {
         Result.failure(mapEmailAuthError("Sign-up", e))
       }
 
-  override suspend fun signInWithEmail(email: String, password: String): Result<FirebaseUser> =
+  override suspend fun signInWithEmail(email: String, password: String): Result<AuthenticatedUser> =
       try {
         val user =
             auth.signInWithEmailAndPassword(email, password).await().user
                 ?: return Result.failure(
                     IllegalStateException("Sign-in failed: Could not retrieve user information")
                 )
-        Result.success(user)
+        Result.success(user.toAuthenticatedUser())
       } catch (e: Exception) {
         Result.failure(mapEmailAuthError("Sign-in", e))
       }
@@ -312,6 +324,10 @@ class AuthRepositoryFirebase(
 
   override suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
 
+  /**
+   * Refreshes the signed-in user from Firebase before reading the verification flag. A missing
+   * session or a reload exception is returned as a failed [Result].
+   */
   override suspend fun reloadEmailVerificationStatus(): Result<Boolean> =
       try {
         val user =
@@ -348,7 +364,7 @@ class AuthRepositoryFirebase(
     return IllegalStateException("$operation failed: $message")
   }
 
-  override suspend fun signInWithGoogle(credential: Credential): Result<FirebaseUser> {
+  override suspend fun signInWithGoogle(credential: Credential): Result<AuthenticatedUser> {
     return try {
       if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val idToken = helper.extractIdTokenCredential(credential.data).idToken
@@ -361,7 +377,7 @@ class AuthRepositoryFirebase(
                     IllegalStateException("Login failed : Could not retrieve user information")
                 )
 
-        return Result.success(user)
+        return Result.success(user.toAuthenticatedUser())
       } else {
         return Result.failure(
             IllegalStateException("Login failed: Credential is not of type Google ID")
@@ -375,16 +391,23 @@ class AuthRepositoryFirebase(
   }
 
   /** Returns the currently signed-in user, or null when signed out. */
-  override fun currentUser(): FirebaseUser? {
-    return auth.currentUser
+  override fun currentUser(): AuthenticatedUser? {
+    return auth.currentUser?.toAuthenticatedUser()
   }
 
   override fun hasPasswordProvider(): Boolean =
       auth.currentUser?.providerData?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
 
   /** Emits the currently signed-in user (or null when signed out) on every auth state change. */
-  override fun currentUserFlow(): Flow<FirebaseUser?> = callbackFlow {
-    val listener = FirebaseAuth.AuthStateListener { auth -> trySend(auth.currentUser) }
+  /**
+   * Wraps Firebase's auth-state listener in a cold flow. Each collector receives the current user
+   * and subsequent auth-state callbacks, with null for signed-out state. Closing the flow removes
+   * the listener.
+   */
+  override fun currentUserFlow(): Flow<AuthenticatedUser?> = callbackFlow {
+    val listener = FirebaseAuth.AuthStateListener { auth ->
+      trySend(auth.currentUser?.toAuthenticatedUser())
+    }
     auth.addAuthStateListener(listener)
     awaitClose { auth.removeAuthStateListener(listener) }
   }

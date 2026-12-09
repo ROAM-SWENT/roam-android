@@ -1,5 +1,6 @@
 /*
  * Portions of this code were generated with the help of GitHub Copilot.
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.profile
@@ -81,9 +82,9 @@ class ProfileRepositoryFirebase(
   }
 
   companion object {
-    const val PROVIDER_GOOGLE = "Google"
-    const val PROVIDER_EMAIL = "Email"
-    const val PROVIDER_ACCOUNT = "Account"
+    const val PROVIDER_GOOGLE = UserProfile.PROVIDER_GOOGLE
+    const val PROVIDER_EMAIL = UserProfile.PROVIDER_EMAIL
+    const val PROVIDER_ACCOUNT = UserProfile.PROVIDER_ACCOUNT
     const val PRIVATE_USERS_COLLECTION = "users"
     const val EMAIL_FIELD = "email"
     const val REGISTRATION_TIMESTAMP_FIELD = "registrationTimestamp"

@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 
 package com.github.roamswent.roam.model.guide
 
@@ -11,6 +12,7 @@ import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
@@ -39,8 +41,39 @@ class FirestoreSavedGuideRepository(
     return savedGuide
   }
 
+  /**
+   * Deletes the saved guide and any showcased copy in one transaction, also removing [guideId] from
+   * the showcase selection and its display metadata.
+   */
   override suspend fun removeGuide(guideId: String) {
-    savedGuidesCollection().document(guideId).delete().await()
+    val ownerUid = currentUid()
+    val guideDocument = savedGuidesCollection().document(guideId)
+    val selectionDocument = showcaseSelectionDocument(ownerUid)
+    firestore
+        .runTransaction { transaction ->
+          val selectionSnapshot = transaction.get(selectionDocument)
+          transaction.delete(guideDocument)
+          // A showcase that shared the guide keeps a copy of it: delete it with the guide.
+          transaction.delete(
+              selectionDocument.collection(ShowcasedGuides.COLLECTION).document(guideId)
+          )
+          if (selectionSnapshot.exists()) {
+            val originalSelectedIds = selectionSnapshot.get(SHOWCASE_FIELD).asStringList()
+            val originalMetadata = selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList()
+            val selectedIds = originalSelectedIds.filterNot { it == guideId }
+            val metadata = originalMetadata.filterNot { it[METADATA_ID_FIELD] == guideId }
+            if (selectedIds != originalSelectedIds || metadata != originalMetadata) {
+              transaction.update(
+                  selectionDocument,
+                  mapOf(
+                      SHOWCASE_FIELD to selectedIds,
+                      SHOWCASE_METADATA_FIELD to metadata,
+                  ),
+              )
+            }
+          }
+        }
+        .await()
   }
 
   override suspend fun setFavorite(guideId: String, isFavorite: Boolean) {
@@ -130,18 +163,38 @@ class FirestoreSavedGuideRepository(
   private fun savedGuidesCollection() =
       firestore
           .collection(USERS_COLLECTION)
-          .document(
-              checkNotNull(auth.currentUser) {
-                    "A signed-in user is required to access saved guides"
-                  }
-                  .uid
-          )
+          .document(currentUid())
           .collection(SAVED_GUIDES_COLLECTION)
+
+  private fun currentUid(): String =
+      checkNotNull(auth.currentUser) { "A signed-in user is required to access saved guides" }.uid
+
+  private fun showcaseSelectionDocument(ownerUid: String) =
+      firestore
+          .collection(PUBLIC_PROFILES_COLLECTION)
+          .document(ownerUid)
+          .collection(SHOWCASE_COLLECTION)
+          .document(SHOWCASE_DOCUMENT)
+
+  private fun Any?.asStringList(): List<String> =
+      (this as? List<*>)?.filterIsInstance<String>().orEmpty()
+
+  private fun Any?.asMetadataList(): List<Map<String, Any?>> =
+      (this as? List<*>)
+          ?.mapNotNull { it as? Map<*, *> }
+          ?.map { entry -> entry.entries.associate { (key, value) -> key.toString() to value } }
+          .orEmpty()
 
   private companion object {
     const val USERS_COLLECTION = "users"
     const val SAVED_GUIDES_COLLECTION = "savedGuides"
     const val DISCOVERY_DATE_FIELD = "discoveryDate"
+    const val PUBLIC_PROFILES_COLLECTION = "publicProfiles"
+    const val SHOWCASE_COLLECTION = "showcase"
+    const val SHOWCASE_DOCUMENT = "selection"
+    const val SHOWCASE_FIELD = "showcase"
+    const val SHOWCASE_METADATA_FIELD = "showcaseMetadata"
+    const val METADATA_ID_FIELD = "id"
   }
 }
 
@@ -154,6 +207,7 @@ internal object GuideFirestoreMapper {
   const val SHARED_AT_FIELD = "sharedAt"
   const val SHARING_ELIGIBILITY_FIELD = "sharingEligibility"
   const val WIKIDATA_ID_FIELD = "wikidataId"
+  const val LANGUAGE_FIELD = "language"
 
   fun locationFields(location: Coordinates): Map<String, Double> =
       mapOf("latitude" to location.latitude, "longitude" to location.longitude)
@@ -174,6 +228,7 @@ internal object GuideFirestoreMapper {
     guide.location?.let { put(LOCATION_FIELD, locationFields(it)) }
     guide.discoveryDate?.let { put("discoveryDate", it) }
     guide.wikidataId?.let { put(WIKIDATA_ID_FIELD, it) }
+    guide.language?.trim()?.takeIf { it.isNotEmpty() }?.let { put(LANGUAGE_FIELD, it) }
     put(FAVORITE_FIELD, guide.isFavorite)
     put(SHARE_AUDIENCE_FIELD, guide.shareSettings.audience.name)
     guide.shareSettings.sharedAtMillis?.let { put(SHARED_AT_FIELD, Timestamp(Date(it))) }
@@ -186,6 +241,14 @@ internal object GuideFirestoreMapper {
     }
   }
 
+  /**
+   * Rebuilds guide [id] from Firestore fields, applying legacy defaults for optional metadata.
+   * Invalid Wikidata IDs are treated as absent. Invalid optional section and timeline entries are
+   * skipped.
+   *
+   * @throws IllegalStateException If a required field or the stored location cannot be decoded.
+   * @throws IllegalArgumentException If decoded coordinates are outside their valid ranges.
+   */
   fun fromFields(id: String, fields: Map<String, Any>): Guide {
     val rawAudience = fields[SHARE_AUDIENCE_FIELD]
     val audience =
@@ -234,6 +297,8 @@ internal object GuideFirestoreMapper {
         // Unlike a broken location, a missing, malformed or non-string QID never makes the guide
         // unreadable: it is optional, so it is read as null.
         wikidataId = WikidataId.parseOrNull(fields[WIKIDATA_ID_FIELD]),
+        // A missing, blank or non-string language on a legacy document is read as null.
+        language = (fields[LANGUAGE_FIELD] as? String)?.trim()?.takeIf { it.isNotEmpty() },
     )
   }
 

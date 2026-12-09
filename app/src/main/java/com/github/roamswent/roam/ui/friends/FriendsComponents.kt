@@ -5,19 +5,16 @@
 
 package com.github.roamswent.roam.ui.friends
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -36,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,9 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,8 +65,15 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.LeaderboardRow
+import com.github.roamswent.roam.ui.components.PillTab
+import com.github.roamswent.roam.ui.components.PillTabSelector
 import com.github.roamswent.roam.ui.components.ProfileBubble
 import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
+import com.github.roamswent.roam.ui.components.UserCardRow
+import com.github.roamswent.roam.ui.components.cardBackgroundColor
+import com.github.roamswent.roam.ui.components.textPrimaryColor
 import com.github.roamswent.roam.ui.theme.HomeAccentGreen
 import com.github.roamswent.roam.ui.theme.LoadingTextPrimary
 import com.github.roamswent.roam.ui.theme.OnBrand
@@ -99,6 +99,9 @@ internal fun FriendsContent(
     onFriendClicked: (FriendUser) -> Unit,
     onFriendCollectionClicked: (FriendUser) -> Unit,
     onRemoveFriend: (FriendUser) -> Unit,
+    blockedUsers: List<FriendUser>,
+    onBlockUser: (FriendUser) -> Unit,
+    onUnblockUser: (FriendUser) -> Unit,
     onAcceptRequest: (FriendRequest) -> Unit,
     onRejectRequest: (FriendRequest) -> Unit,
     isMutating: Boolean,
@@ -202,8 +205,9 @@ internal fun FriendsContent(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-              CircularProgressIndicator(
-                  modifier = Modifier.semantics { testTag = C.Tag.friends_initial_loading }
+              RoamLoadingIndicator(
+                  message = stringResource(R.string.loading_friends),
+                  testTag = C.Tag.friends_initial_loading,
               )
             }
           } else {
@@ -219,8 +223,26 @@ internal fun FriendsContent(
                     onClick = { onFriendClicked(friend) },
                     onViewCollection = { onFriendCollectionClicked(friend) },
                     onRemove = { onRemoveFriend(friend) },
+                    onBlock = { onBlockUser(friend) },
                     enabled = !isMutating,
                 )
+              }
+              if (blockedUsers.isNotEmpty()) {
+                item(key = "blocked-title") {
+                  Text(
+                      text = stringResource(R.string.friends_blocked_users_title),
+                      style = MaterialTheme.typography.titleMedium,
+                      color = textPrimaryColor(),
+                      modifier = Modifier.padding(top = 8.dp),
+                  )
+                }
+                items(blockedUsers, key = { "blocked-${it.id}" }) { user ->
+                  BlockedUserRow(
+                      user = user,
+                      onUnblock = { onUnblockUser(user) },
+                      enabled = !isMutating,
+                  )
+                }
               }
             }
           }
@@ -239,28 +261,28 @@ internal enum class FriendsTab {
 
 @Composable
 private fun FriendsTabSelector(selectedTab: FriendsTab, onTabSelected: (FriendsTab) -> Unit) {
-  val tabs =
-      listOf(
-          Triple(FriendsTab.Friends, R.string.friends_tab_friends, C.Tag.friends_tab_friends),
-          Triple(FriendsTab.Shared, R.string.friends_tab_shared, C.Tag.friends_tab_shared),
-          Triple(
-              FriendsTab.Leaderboard,
-              R.string.friends_tab_leaderboard,
-              C.Tag.friends_tab_leaderboard,
+  PillTabSelector(
+      tabs =
+          listOf(
+              PillTab(
+                  FriendsTab.Friends,
+                  stringResource(R.string.friends_tab_friends),
+                  C.Tag.friends_tab_friends,
+              ),
+              PillTab(
+                  FriendsTab.Shared,
+                  stringResource(R.string.friends_tab_shared),
+                  C.Tag.friends_tab_shared,
+              ),
+              PillTab(
+                  FriendsTab.Leaderboard,
+                  stringResource(R.string.friends_tab_leaderboard),
+                  C.Tag.friends_tab_leaderboard,
+              ),
           ),
-      )
-  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-    tabs.forEachIndexed { index, (tab, labelRes, tag) ->
-      SegmentedButton(
-          selected = selectedTab == tab,
-          onClick = { onTabSelected(tab) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-          modifier = Modifier.semantics { testTag = tag },
-      ) {
-        Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    }
-  }
+      selected = selectedTab,
+      onSelected = onTabSelected,
+  )
 }
 
 /**
@@ -279,8 +301,9 @@ private fun LeaderboardList(
 ) {
   if (isInitialLoading) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-      CircularProgressIndicator(
-          modifier = Modifier.semantics { testTag = C.Tag.friends_initial_loading }
+      RoamLoadingIndicator(
+          message = stringResource(R.string.loading_leaderboard),
+          testTag = C.Tag.friends_initial_loading,
       )
     }
     return
@@ -298,64 +321,6 @@ private fun LeaderboardList(
     }
     if (!hasFriends && !(hasError && entries.isEmpty())) {
       item(key = LEADERBOARD_EMPTY_KEY) { LeaderboardEmptyState(onAddFriendsClicked) }
-    }
-  }
-}
-
-@Composable
-private fun LeaderboardRow(entry: LeaderboardEntry, isCurrentUser: Boolean) {
-  val rankDescription = stringResource(R.string.friends_leaderboard_rank_description, entry.rank)
-  Surface(
-      modifier =
-          Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-            testTag =
-                if (isCurrentUser) C.Tag.friends_leaderboard_current_user_row
-                else C.Tag.friends_leaderboard_row
-          },
-      shape = RoundedCornerShape(16.dp),
-      color = cardBackgroundColor(),
-      border = if (isCurrentUser) BorderStroke(2.dp, MaterialTheme.accentIcon) else null,
-  ) {
-    // LeaderboardEntry carries no avatar yet, so the row shows the username's initial.
-    UserCardRow(
-        username = entry.username,
-        avatarBytes = null,
-        leading = {
-          Text(
-              text = stringResource(R.string.friends_leaderboard_rank, entry.rank),
-              modifier =
-                  Modifier.widthIn(min = 36.dp).semantics { contentDescription = rankDescription },
-              color = MaterialTheme.accentIcon,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-          )
-        },
-    ) {
-      if (isCurrentUser) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.accentContainer,
-            contentColor = MaterialTheme.onAccentContainer,
-        ) {
-          Text(
-              text = stringResource(R.string.friends_leaderboard_you),
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Bold,
-          )
-        }
-      }
-      Text(
-          text =
-              pluralStringResource(
-                  R.plurals.friends_leaderboard_monument_count,
-                  entry.verifiedMonumentCount,
-                  entry.verifiedMonumentCount,
-              ),
-          color = MaterialTheme.secondaryText,
-          style = MaterialTheme.typography.bodyMedium,
-      )
     }
   }
 }
@@ -417,37 +382,6 @@ private fun LeaderboardErrorNotice() {
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         style = MaterialTheme.typography.bodyMedium,
     )
-  }
-}
-
-/** Avatar and username of a user card, between optional [leading] and [trailing] content. */
-@Composable
-private fun UserCardRow(
-    username: String,
-    avatarBytes: ByteArray?,
-    leading: @Composable RowScope.() -> Unit = {},
-    trailing: @Composable RowScope.() -> Unit = {},
-) {
-  Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    leading()
-    ProfilePicture(
-        name = username,
-        avatarBytes = avatarBytes,
-        modifier = Modifier.size(52.dp),
-    )
-    Text(
-        text = username,
-        modifier = Modifier.weight(1f),
-        color = textPrimaryColor(),
-        style = MaterialTheme.typography.titleMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-    trailing()
   }
 }
 
@@ -620,15 +554,45 @@ internal fun FriendsSearchField(
 }
 
 @Composable
+private fun BlockedUserRow(user: FriendUser, onUnblock: () -> Unit, enabled: Boolean) {
+  val unblockDescription = stringResource(R.string.friends_unblock_user_description, user.username)
+  Surface(
+      modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friends_blocked_row },
+      shape = RoundedCornerShape(16.dp),
+      color = cardBackgroundColor(),
+  ) {
+    UserCardRow(username = user.username, avatarBytes = user.avatarBytes) {
+      TextButton(
+          onClick = onUnblock,
+          enabled = enabled,
+          modifier =
+              Modifier.semantics {
+                contentDescription = unblockDescription
+                testTag = C.Tag.friends_unblock_user
+              },
+      ) {
+        Text(stringResource(R.string.friends_unblock_user))
+      }
+    }
+  }
+}
+
+@Composable
 private fun FriendRow(
     friend: FriendUser,
     onClick: () -> Unit,
     onViewCollection: () -> Unit,
     onRemove: () -> Unit,
+    onBlock: () -> Unit,
     enabled: Boolean,
 ) {
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showRemoveConfirmation by remember { mutableStateOf(false) }
+  var showBlockConfirmation by remember { mutableStateOf(false) }
+  val blockLabel = stringResource(R.string.friends_block_user)
+  val blockConfirmationTitle = stringResource(R.string.friends_block_confirmation_title)
+  val blockConfirmationMessage =
+      stringResource(R.string.friends_block_confirmation_message, friend.username)
   val moreOptionsDescription =
       stringResource(R.string.friends_more_options_description, friend.username)
   val viewCollectionDescription =
@@ -693,10 +657,48 @@ private fun FriendRow(
                 },
                 modifier = Modifier.semantics { testTag = C.Tag.friends_remove_friend },
             )
+            DropdownMenuItem(
+                text = { Text(blockLabel) },
+                onClick = {
+                  isMenuExpanded = false
+                  showBlockConfirmation = true
+                },
+                enabled = enabled,
+                leadingIcon = {
+                  Icon(
+                      imageVector = Icons.Default.Block,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.error,
+                  )
+                },
+                modifier = Modifier.semantics { testTag = C.Tag.friends_block_user },
+            )
           }
         }
       }
     }
+  }
+
+  if (showBlockConfirmation) {
+    AlertDialog(
+        onDismissRequest = { showBlockConfirmation = false },
+        title = { Text(blockConfirmationTitle) },
+        text = { Text(blockConfirmationMessage) },
+        confirmButton = {
+          TextButton(
+              onClick = {
+                showBlockConfirmation = false
+                onBlock()
+              },
+              enabled = enabled,
+          ) {
+            Text(blockLabel, color = MaterialTheme.colorScheme.error)
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showBlockConfirmation = false }) { Text(cancelLabel) }
+        },
+    )
   }
 
   if (showRemoveConfirmation) {
@@ -725,15 +727,6 @@ private fun FriendRow(
 @Composable
 internal fun screenBackgroundColor() =
     if (MaterialTheme.isDark) MaterialTheme.colorScheme.background else ScreenBackground
-
-@Composable
-internal fun cardBackgroundColor() =
-    if (MaterialTheme.isDark) MaterialTheme.colorScheme.surfaceVariant
-    else MaterialTheme.colorScheme.surface
-
-@Composable
-internal fun textPrimaryColor() =
-    if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurface else LoadingTextPrimary
 
 private const val LEADERBOARD_ERROR_KEY = "leaderboard_error"
 private const val LEADERBOARD_EMPTY_KEY = "leaderboard_empty"

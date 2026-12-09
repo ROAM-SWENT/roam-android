@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -20,6 +21,8 @@ data class EditShowcaseUiState(
     val monuments: List<ShowcaseMonument> = emptyList(),
     val searchQuery: String = "",
     val selectedMonumentIds: List<String> = emptyList(),
+    /** Whether the people who see the showcase can read its guides. */
+    val shareGuides: Boolean = false,
     val isSaving: Boolean = false,
     val saveCompleted: Boolean = false,
     val loadingError: Exception? = null,
@@ -61,11 +64,13 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
                 .distinct()
                 .filter(availableIds::contains)
                 .take(MAX_SHOWCASE_SIZE)
+        val shareGuides = repository.isSharingGuides()
         _uiState.value =
             EditShowcaseUiState(
                 isLoading = false,
                 monuments = monuments,
                 selectedMonumentIds = selectedIds,
+                shareGuides = shareGuides,
             )
       } catch (exception: CancellationException) {
         throw exception
@@ -97,6 +102,17 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
                 saveCompleted = false,
             )
       }
+    }
+  }
+
+  /**
+   * Chooses whether the people who see the showcase can read all its guides. Applies on save.
+   *
+   * @param enabled true to let them read the guides, false to show only their summary.
+   */
+  fun setShareGuides(enabled: Boolean) {
+    _uiState.update { state ->
+      if (state.isSaving) state else state.copy(shareGuides = enabled, saveCompleted = false)
     }
   }
 
@@ -134,10 +150,11 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     val state = _uiState.value
     if (state.isLoading || state.isSaving || state.loadingError != null) return
     val selectedIds = state.selectedMonumentIds
+    val shareGuides = state.shareGuides
     _uiState.update { it.copy(isSaving = true, saveError = null, saveCompleted = false) }
     viewModelScope.launch {
       try {
-        repository.saveSelectedMonumentIds(selectedIds)
+        repository.saveSelectedMonumentIds(selectedIds, shareGuides)
         _uiState.update { it.copy(isSaving = false, saveCompleted = true) }
       } catch (exception: CancellationException) {
         throw exception

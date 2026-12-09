@@ -1,7 +1,9 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Portions of this code were generated with the help of GitHub Copilot.
  * Portions of this code were adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -18,21 +20,18 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
-import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
+import com.github.roamswent.roam.model.achievement.PendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.authentication.AccountDeletionException
 import com.github.roamswent.roam.model.authentication.AccountDeletionFailureReason
 import com.github.roamswent.roam.model.authentication.AuthRepository
-import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.authentication.PasswordChangeException
 import com.github.roamswent.roam.model.authentication.PasswordChangeFailureReason
 import com.github.roamswent.roam.model.authentication.PasswordPolicy
 import com.github.roamswent.roam.model.authentication.PasswordSetupException
 import com.github.roamswent.roam.model.authentication.PasswordSetupFailureReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
-import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
-import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -68,12 +67,12 @@ data class SettingsUIState(
 )
 
 class SettingsViewModel(
-    private val authRepository: AuthRepository = AuthRepositoryFirebase(),
-    private val profileRepository: ProfileRepository = ProfileRepositoryFirebase(),
+    private val authRepository: AuthRepository,
+    private val profileRepository: ProfileRepository,
     private val userInterestsRepository: UserInterestsRepository,
     private val publicProfileRepository: PublicProfileRepository? = null,
-    private val notificationInstallationRepository: NotificationInstallationRepository =
-        FirestoreNotificationInstallationRepository(),
+    private val notificationInstallationRepository: NotificationInstallationRepository,
+    private val pendingAchievementEvaluationStore: PendingAchievementEvaluationStore,
 ) : ViewModel() {
 
   private val _uiState =
@@ -98,6 +97,12 @@ class SettingsViewModel(
     _uiState.update { it.copy(accountDeletionErrorMsg = null) }
   }
 
+  /**
+   * Requests account deletion via the password provider when linked, or obtains a Google credential
+   * using [context] and [credentialManager]. [currentPassword] is required for the password path.
+   * Success clears local interests and pending achievement evaluation, then publishes signed-out
+   * state. Failures are exposed as localized feedback.
+   */
   fun deleteAccount(
       context: Context,
       credentialManager: CredentialManager,
@@ -131,7 +136,7 @@ class SettingsViewModel(
         result.fold(
             onSuccess = {
               userInterestsRepository.clear()
-              SharedPreferencesPendingAchievementEvaluationStore(context).clearPending()
+              pendingAchievementEvaluationStore.clearPending()
               _uiState.update { it.copy(isAccountDeleting = false, signedOut = true) }
               try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())

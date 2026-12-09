@@ -5,9 +5,10 @@ import com.github.roamswent.roam.model.location.Coordinates
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class ExploreFriendPinTest {
+/** Verifies scan matching, stable anchors, and avatar overflow in Explore groups. */
+class ExploreMonumentPinTest {
   @Test
-  fun onlyMatchingWikidataIdsGroupScans() {
+  fun distinctWikidataIdsStaySeparateWhenLegacyScanIsAmbiguous() {
     val groups =
         listOf(
                 shares("alice", pin("a", "Clock tower", 0.0, "Q1")),
@@ -16,7 +17,7 @@ class ExploreFriendPinTest {
                 shares("dora", pin("d", "Clock tower", 0.0, null)),
                 shares("emma"),
             )
-            .groupFriendPins()
+            .groupMonumentPins()
 
     assertEquals(
         setOf(setOf("a", "b"), setOf("c"), setOf("d")),
@@ -40,7 +41,7 @@ class ExploreFriendPinTest {
         )
 
     for (friends in orderings) {
-      val groups = friends.groupFriendPins()
+      val groups = friends.groupMonumentPins()
       assertEquals(
           listOf(listOf("a", "b"), listOf("c")),
           groups.map { group -> group.pins.map { it.monument.guideId } },
@@ -50,7 +51,7 @@ class ExploreFriendPinTest {
   }
 
   @Test
-  fun unidentifiedScansMatchByNormalizedNameAndDistanceFromTheAnchor() {
+  fun legacyScansJoinKnownGroupByNormalizedNameWithoutChaining() {
     val groups =
         listOf(
                 shares("alice", pin("a", "Caf\u00e9 clock tower", 0.0, null)),
@@ -59,10 +60,10 @@ class ExploreFriendPinTest {
                 shares("dora", pin("d", "Town hall", 0.0, null)),
                 shares("emma", pin("e", "Caf\u00e9 clock tower", 0.0, "Q1")),
             )
-            .groupFriendPins()
+            .groupMonumentPins()
 
     assertEquals(
-        listOf(listOf("a", "b"), listOf("d"), listOf("e"), listOf("c")),
+        listOf(listOf("a", "e", "b"), listOf("d"), listOf("c")),
         groups.map { group -> group.pins.map { it.monument.guideId } },
     )
   }
@@ -76,7 +77,7 @@ class ExploreFriendPinTest {
                 shares("bob", pin("b", "Tower", 0.0)),
                 shares("alice", pin("a2", "Tower", 0.0), pin("a", "Tower", 0.0)),
             )
-            .groupFriendPins()
+            .groupMonumentPins()
             .single()
 
     assertEquals(listOf("alice", "bob", "cora"), group.visibleOwnerUids)
@@ -84,6 +85,24 @@ class ExploreFriendPinTest {
     assertEquals(1, group.additionalOwnerCount)
     assertEquals(setOf("a", "a2", "b", "c", "d"), group.pins.map { it.monument.guideId }.toSet())
   }
+
+  @Test
+  fun mixedLegacyStackMatchesFromThePersonalAnchorWithoutChaining() {
+    val personal = pin("mine", "Clock tower", 0.0, null)
+    val inner = pin("near", " CLOCK TOWER ", latitudeAtDistance(-49.0), null)
+    val outer = pin("far", "Clock Tower", latitudeAtDistance(-51.0), null)
+    val groups =
+        listOf(shares("alice", inner), shares("bob", outer))
+            .groupMonumentPins(personal = listOf(personal))
+
+    assertEquals(listOf("mine", "near"), groups.first().pins.map { it.monument.guideId })
+    assertEquals(personal.coordinates, groups.first().first.monument.coordinates)
+    assertEquals(outer, groups.last().first.monument)
+    assertEquals(2, groups.size)
+  }
+
+  private fun latitudeAtDistance(metres: Double): Double =
+      Math.toDegrees(metres / Coordinates.EARTH_RADIUS_METERS)
 
   private fun pin(guideId: String, name: String, latitude: Double, wikidataId: String? = "Q1") =
       ExploreMonument(guideId, name, Coordinates(latitude, 0.0), wikidataId = wikidataId)

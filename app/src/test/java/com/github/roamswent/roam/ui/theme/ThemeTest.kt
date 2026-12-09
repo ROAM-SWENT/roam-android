@@ -1,9 +1,12 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.theme
 
 import android.view.View
 import android.view.Window
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +15,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.core.view.WindowCompat
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -54,5 +58,18 @@ class ThemeTest {
               .isAppearanceLightStatusBars
       )
     }
+  }
+
+  @Test
+  fun themeDisablesStretchOverscrollSoContentNeverDeforms() {
+    var factory: OverscrollFactory? = null
+    composeTestRule.setContent {
+      SampleAppTheme(dynamicColor = false) {
+        val current = LocalOverscrollFactory.current
+        SideEffect { factory = current }
+      }
+    }
+
+    composeTestRule.runOnIdle { assertNull(factory) }
   }
 }

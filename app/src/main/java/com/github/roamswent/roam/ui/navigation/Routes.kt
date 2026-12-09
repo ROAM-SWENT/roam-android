@@ -15,6 +15,7 @@ object Routes {
   const val EmailVerification = "email_verification"
   const val RegisterProfile = "register_profile"
   const val Onboarding = "onboarding"
+  const val OnboardingReplay = "onboarding_replay"
   const val Home = "home"
   const val Explore = "explore"
   const val Scan = "scan"
@@ -62,4 +63,11 @@ object Routes {
   /** Route that opens the monument [guideId] shared by [friendUid]. */
   fun sharedMonumentDetail(friendUid: String, guideId: String): String =
       "$SharedMonumentDetail/${Uri.encode(friendUid)}/${Uri.encode(guideId)}"
+
+  const val ShowcasedGuide = "showcased_guide"
+  const val ShowcasedGuidePattern = "$ShowcasedGuide/{$FriendUidArg}/{$MonumentDetailGuideIdArg}"
+
+  /** Route that opens the guide [guideId] that [friendUid] shows in their showcase. */
+  fun showcasedGuide(friendUid: String, guideId: String): String =
+      "$ShowcasedGuide/${Uri.encode(friendUid)}/${Uri.encode(guideId)}"
 }

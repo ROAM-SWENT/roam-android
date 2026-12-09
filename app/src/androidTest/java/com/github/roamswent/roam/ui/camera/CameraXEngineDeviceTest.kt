@@ -1,3 +1,5 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
 package com.github.roamswent.roam.ui.camera
 
 import android.Manifest
@@ -74,7 +76,8 @@ class CameraXEngineDeviceTest {
   }
 
   private fun waitUntil(condition: () -> Boolean): Boolean {
-    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+    // Starting the camera can take several seconds on an emulator, especially the first time.
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
     while (System.nanoTime() < deadline) {
       if (condition()) return true
       Thread.sleep(50)

@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
 import android.graphics.Bitmap
@@ -48,6 +49,9 @@ import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.tts.TtsEngineState
+import com.github.roamswent.roam.model.tts.TtsError
+import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
 import com.github.roamswent.roam.ui.collection.WishlistMutationSuccess
@@ -1033,5 +1037,128 @@ class MonumentDetailScreenTest {
     composeTestRule
         .onNodeWithTag(C.Tag.monument_detail_show_in_explore_error, useUnmergedTree = true)
         .assertTextEquals("Could not update Explore. Try again.")
+  }
+
+  @Test
+  fun ttsControlsAreHiddenWhenStateIsNullAndShownWhenProvided() {
+    var ttsBinding by mutableStateOf<GuideTtsBinding?>(null)
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            ttsBinding = ttsBinding,
+        )
+      }
+    }
+
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_play_button).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_pause_button).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_stop_button).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_tts_loading).assertCountEquals(0)
+
+    composeTestRule.runOnIdle {
+      ttsBinding = GuideTtsBinding(state = TtsEngineState(TtsPlaybackState.IDLE))
+    }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_play_button).assertIsDisplayed()
+  }
+
+  @Test
+  fun ttsErrorDialogRendersAllErrorsAndWiresOpenSettingsAndDismiss() {
+    var ttsError by mutableStateOf<TtsError?>(TtsError.LANGUAGE_UNSUPPORTED)
+    var errorShownCalls = 0
+    var openSettingsCalls = 0
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            ttsBinding =
+                GuideTtsBinding(
+                    state = TtsEngineState(TtsPlaybackState.IDLE, error = ttsError),
+                    onErrorShown = { errorShownCalls++ },
+                    onOpenTtsSettings = { openSettingsCalls++ },
+                ),
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_tts_missing_voice_dialog)
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(
+            "The voice for this guide's language isn't installed on your device. Connect to the internet or download it in your text-to-speech settings."
+        )
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Open settings").performClick()
+    assertEquals(1, errorShownCalls)
+    assertEquals(1, openSettingsCalls)
+
+    composeTestRule.runOnIdle { ttsError = TtsError.SYNTHESIS_ERROR }
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_tts_missing_voice_dialog)
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(
+            "Audio playback couldn't start. Connect to the internet or download the voice pack in your text-to-speech settings."
+        )
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    assertEquals(2, errorShownCalls)
+    assertEquals(1, openSettingsCalls)
+
+    composeTestRule.runOnIdle { ttsError = TtsError.INIT_FAILED }
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_tts_missing_voice_dialog)
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(
+            "Text-to-speech isn't available on this device. Check your text-to-speech settings."
+        )
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun ttsLanguageFallbackWhilePlayingShowsSnackbarInsteadOfModalDialog() {
+    var ttsError by mutableStateOf<TtsError?>(TtsError.LANGUAGE_UNSUPPORTED)
+    var errorShownCalls = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            ttsBinding =
+                GuideTtsBinding(
+                    state =
+                        TtsEngineState(
+                            playbackState = TtsPlaybackState.PLAYING,
+                            error = ttsError,
+                        ),
+                    onErrorShown = {
+                      errorShownCalls++
+                      ttsError = null
+                    },
+                ),
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.monument_detail_tts_missing_voice_dialog)
+        .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText("Voice for this guide's language isn't installed; using default voice.")
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_pause_button).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_tts_stop_button).assertIsDisplayed()
+
+    composeTestRule.mainClock.advanceTimeBy(10_000)
+    composeTestRule.waitForIdle()
+    assertEquals(1, errorShownCalls)
   }
 }

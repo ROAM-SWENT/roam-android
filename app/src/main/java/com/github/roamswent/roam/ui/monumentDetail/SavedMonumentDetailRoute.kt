@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
@@ -44,12 +44,14 @@ import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionSharingViewModel
 import com.github.roamswent.roam.ui.collection.GuideSharingDialog
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.guide.SavedGuidesViewModel
 
 /**
  * Shows the guide saved under [guideId] in [MonumentDetailScreen], with a spinner while it loads,
  * and a message when it cannot be loaded or no longer exists. The guide is loaded once, when the
- * ViewModel is created, so it is not reloaded on recomposition or configuration changes.
+ * ViewModel is created, so it is not reloaded on recomposition or configuration changes. Without an
+ * [achievementEvaluator], achievements are evaluated against Firestore, created on first use.
  */
 @Composable
 fun SavedMonumentDetailRoute(
@@ -60,6 +62,7 @@ fun SavedMonumentDetailRoute(
     friendRepository: FriendRepository? = null,
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
+    achievementEvaluator: AchievementEvaluator? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -71,7 +74,7 @@ fun SavedMonumentDetailRoute(
       remember(monumentSharingProvider) {
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
-  val resolvedAchievementEvaluator =
+  val defaultAchievementEvaluator =
       remember(repository, resolvedFriendRepository) {
         DefaultAchievementEvaluatorProvider(
                 savedGuideRepository = repository,
@@ -79,6 +82,7 @@ fun SavedMonumentDetailRoute(
             )
             .asLazyEvaluator()
       }
+  val resolvedAchievementEvaluator = achievementEvaluator ?: defaultAchievementEvaluator
   val viewModel: SavedGuidesViewModel = viewModel {
     SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator).also {
       it.loadGuide(guideId)
@@ -100,6 +104,7 @@ fun SavedMonumentDetailRoute(
         }
       }
       val monumentGuide = remember(guide) { guide.toMonumentGuide() }
+      val ttsBinding = rememberGuideTtsBinding(monumentGuide)
       val recipients =
           when (guide.shareSettings.audience) {
             ShareAudience.ALL_FRIENDS,
@@ -111,7 +116,10 @@ fun SavedMonumentDetailRoute(
       MonumentDetailScreen(
           image = rememberAsyncImagePainter(guide.photoBytes),
           guide = monumentGuide,
-          onBackClick = onBackClick,
+          onBackClick = {
+            ttsBinding.onStopClick()
+            onBackClick()
+          },
           modifier = modifier,
           sharingState =
               MonumentDetailSharingState(
@@ -126,6 +134,7 @@ fun SavedMonumentDetailRoute(
           },
           showSharingError = state.sharingError != null,
           onSharingErrorShown = viewModel::clearSharingError,
+          ttsBinding = ttsBinding,
       )
       if (isShareDialogOpen) {
         GuideSharingDialog(
@@ -147,7 +156,10 @@ fun SavedMonumentDetailRoute(
     }
     state.isLoadingGuide ->
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(Modifier.testTag(C.Tag.saved_monument_detail_loading))
+          RoamLoadingIndicator(
+              message = stringResource(R.string.loading_guide),
+              testTag = C.Tag.saved_monument_detail_loading,
+          )
         }
     state.guideError != null ->
         SavedMonumentDetailMessage(

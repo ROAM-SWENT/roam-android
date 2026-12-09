@@ -1,4 +1,5 @@
 # Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+# Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 name: Roam CI
 
 on:
@@ -32,14 +33,12 @@ jobs:
             21
             17
 
-      - name: Retrieve gradle cache
-        uses: actions/cache@v4
+      # Restores the newest matching Gradle cache even when build files change, and
+      # never saves configuration-cache entries, so a broken one cannot persist.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            .gradle/configuration-cache
-          key: gradle-${{ runner.os }}-quality-${{ hashFiles('**/*.gradle*', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
+          cache-provider: basic
 
       - name: Grant execute permission for gradlew
         run: |
@@ -88,14 +87,12 @@ jobs:
             21
             17
 
-      - name: Retrieve gradle cache
-        uses: actions/cache@v4
+      # Restores the newest matching Gradle cache even when build files change, and
+      # never saves configuration-cache entries, so a broken one cannot persist.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            .gradle/configuration-cache
-          key: gradle-${{ runner.os }}-build-${{ hashFiles('**/*.gradle*', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
+          cache-provider: basic
 
       - name: Decode secrets
         env:
@@ -118,6 +115,15 @@ jobs:
         run: |
           ./gradlew assembleDebug --parallel --build-cache --configuration-cache
 
+      # Signed with the committed debug keystore, so Google Sign-In works on it.
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: roam-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
   tests:
     name: Tests
     runs-on: ubuntu-latest
@@ -137,14 +143,12 @@ jobs:
             21
             17
 
-      - name: Retrieve Gradle cache
-        uses: actions/cache@v4
+      # Restores the newest matching Gradle cache even when build files change, and
+      # never saves configuration-cache entries, so a broken one cannot persist.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            .gradle/configuration-cache
-          key: gradle-${{ runner.os }}-tests-${{ hashFiles('**/*.gradle*', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
+          cache-provider: basic
 
       - name: Decode secrets
         env:
@@ -220,13 +224,22 @@ jobs:
             echo "Warning: Firestore rules file not found in firebase/firestore."
           fi
 
+      - name: Cloud Functions tests
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+
+          npm --prefix functions ci
+          npm --prefix functions test
+          npm --prefix functions run test:integration
+
       - name: Start Firebase emulators
         run: |
           if [ -e "firebase.json" ] && jq -e '.emulators' firebase.json >/dev/null; then
             echo "Starting Firebase emulators for instrumentation tests..."
             export JAVA_HOME="$JAVA_HOME_21_X64"
             export PATH="$JAVA_HOME/bin:$PATH"
-            firebase emulators:start --only auth,firestore --project demo-project &
+            firebase emulators:start --only auth,firestore --project demo-roam-rules &
             echo "Firebase emulators started"
           else
             echo "Firebase emulators not configured, skipping emulator startup..."
@@ -235,6 +248,65 @@ jobs:
       - name: Run unit tests
         run: |
           ./gradlew testDebugUnitTest --parallel --build-cache --configuration-cache
+
+      - name: Wait for Firebase emulators
+        run: |
+          if [ -e "firebase.json" ] && jq -e '.emulators' firebase.json >/dev/null; then
+            for port in 9099 8080; do
+              timeout 120 bash -c "until curl -s localhost:$port >/dev/null; do sleep 2; done"
+            done
+          fi
+
+      # Compile the app and test APKs before the emulator boots. Compiling while
+      # the cold emulator runs starves it, and its launcher then hits an ANR whose
+      # dialog covers the app under test (#451).
+      - name: Build instrumented test APKs
+        run: |
+          ./gradlew assembleDebug assembleDebugAndroidTest --parallel --build-cache
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Instrumented and end-to-end tests (androidTest). The emulator reaches the
+      # Firebase emulators through 10.0.2.2, or 127.0.0.1 with adb reverse.
+      - name: Run instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          # A real phone size: the default AVD screen is too small for the sign-in
+          # screen, and the camera test needs an emulated back camera.
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          # Hides system ANR dialogs, then runs the tests and saves diagnostics if
+          # they fail. See the script for details.
+          script: bash .github/scripts/run-instrumented-tests.sh
+
+      - name: Upload emulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-diagnostics
+          path: emulator-diagnostics/
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
 
       - name: Generate coverage report
         run: |
@@ -249,3 +321,41 @@ jobs:
           else
             echo "::warning::SONAR_TOKEN not set, skipping SonarCloud"
           fi
+
+  # On every push to main where all checks pass, publish the APK as the
+  # rolling "latest-main" pre-release so anyone can install it without
+  # signing in to GitHub.
+  publish-apk:
+    name: Publish APK
+    needs: [quality, build, tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-apk
+      cancel-in-progress: true
+
+    steps:
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: roam-debug-apk
+          path: apk
+
+      - name: Publish latest-main release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APK="roam-debug-${SHORT_SHA}.apk"
+          mv apk/*.apk "$APK"
+
+          # Recreate the release so its tag points at this commit.
+          gh release delete latest-main --cleanup-tag --yes || true
+          gh release create latest-main "$APK" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Latest main build (${SHORT_SHA})" \
+            --notes "Debug APK built automatically from ${GITHUB_SHA} on main."

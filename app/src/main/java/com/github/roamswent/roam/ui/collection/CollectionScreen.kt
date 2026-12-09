@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -123,6 +124,7 @@ import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfileBubble
 import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.friends.FriendsSearchField
 import com.github.roamswent.roam.ui.friends.filterByUsernameQuery
 import com.github.roamswent.roam.ui.guide.SavedGuidesUiState
@@ -152,8 +154,8 @@ import kotlinx.coroutines.launch
 /**
  * Shows the user's saved guides as a two-column grid of cards, newest first. Guides already loaded
  * stay visible while the collection reloads or fails to refresh. Each card has a heart that calls
- * [onToggleFavorite], a delete button that calls [onDeleteGuide], and the All/Favourites chips call
- * [onShowFavoritesOnlyChange].
+ * [onToggleFavorite], a delete button that asks for confirmation and then calls [onDeleteGuide],
+ * and the All/Favourites chips call [onShowFavoritesOnlyChange].
  *
  * Unliking a guide while only favourites are shown hides its card, so a snackbar offers to undo it
  * through [onRestoreFavorite]. A [SavedGuidesUiState.favoriteError] is shown in the same snackbar,
@@ -332,14 +334,19 @@ fun CollectionScreen(
             testTag = C.Tag.collection_profile_button,
         )
       }
-      if (
-          state.guides.isNotEmpty() ||
-              (!readOnly && (showWishlist || wishlistState.monuments.isNotEmpty()))
-      ) {
+      if (!readOnly || state.guides.isNotEmpty()) {
         CollectionSearchBar(
             query = state.searchQuery,
             onQueryChange = onSearchQueryChange,
-            readOnly = readOnly,
+            hint =
+                stringResource(
+                    when {
+                      readOnly -> R.string.friend_collection_search_hint
+                      showWishlist -> R.string.collection_search_hint_wishlist
+                      state.showFavoritesOnly -> R.string.collection_search_hint_favorites
+                      else -> R.string.collection_search_hint
+                    }
+                ),
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
         )
       }
@@ -360,6 +367,13 @@ fun CollectionScreen(
               modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
           )
           CollectionGalleryButton(onPickFromGallery)
+        }
+        if (state.showFavoritesOnly && !showWishlist) {
+          CollectionInfoBanner(
+              text = stringResource(R.string.collection_favorites_info),
+              tag = C.Tag.collection_favorites_info,
+              modifier = Modifier.padding(bottom = 12.dp),
+          )
         }
       }
       if (state.guides.isNotEmpty() && state.guidesError != null && onRetryGuides != null) {
@@ -433,7 +447,7 @@ fun CollectionScreen(
 private fun CollectionSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    readOnly: Boolean = false,
+    hint: String,
     modifier: Modifier = Modifier,
 ) {
   val isDark = MaterialTheme.isDark
@@ -447,16 +461,7 @@ private fun CollectionSearchBar(
       modifier = modifier.fillMaxWidth().semantics { testTag = C.Tag.collection_search_bar },
       singleLine = true,
       textStyle = MaterialTheme.typography.bodyMedium,
-      placeholder = {
-        Text(
-            text =
-                stringResource(
-                    if (readOnly) R.string.friend_collection_search_hint
-                    else R.string.collection_search_hint
-                ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-      },
+      placeholder = { Text(text = hint, style = MaterialTheme.typography.bodyMedium) },
       leadingIcon = {
         Icon(
             imageVector = Icons.Default.Search,
@@ -602,6 +607,34 @@ private fun CollectionFilterChip(
   )
 }
 
+/** A short explanation of what the selected collection filter shows. */
+@Composable
+private fun CollectionInfoBanner(text: String, tag: String, modifier: Modifier = Modifier) {
+  Row(
+      modifier =
+          modifier
+              .fillMaxWidth()
+              .padding(horizontal = 20.dp)
+              .background(MaterialTheme.guideCalloutContainer, RoundedCornerShape(12.dp))
+              .padding(12.dp)
+              .semantics { testTag = tag },
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Icon(
+        imageVector = Icons.Outlined.Info,
+        contentDescription = null,
+        tint = MaterialTheme.accentIcon,
+        modifier = Modifier.size(20.dp),
+    )
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.secondaryText,
+    )
+  }
+}
+
 @Composable
 private fun WishlistContent(
     wishlistState: WishlistUiState,
@@ -617,28 +650,10 @@ private fun WishlistContent(
     matchesText(listOf(monument.name, monument.locationLabel()).joinToString(" "), query)
   }
   Column {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .background(MaterialTheme.guideCalloutContainer, RoundedCornerShape(12.dp))
-                .padding(12.dp)
-                .semantics { testTag = C.Tag.collection_wishlist_info },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Icon(
-          imageVector = Icons.Outlined.Info,
-          contentDescription = null,
-          tint = MaterialTheme.accentIcon,
-          modifier = Modifier.size(20.dp),
-      )
-      Text(
-          text = stringResource(R.string.collection_wishlist_info),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.secondaryText,
-      )
-    }
+    CollectionInfoBanner(
+        text = stringResource(R.string.collection_wishlist_info),
+        tag = C.Tag.collection_wishlist_info,
+    )
     if (monuments.isNotEmpty() && wishlistState.error != null) WishlistRetryError(onRetry)
     if (
         monuments.isNotEmpty() &&
@@ -674,14 +689,7 @@ private fun WishlistContent(
           if (query.isNotBlank()) C.Tag.collection_search_no_matches
           else C.Tag.collection_wishlist_empty
       ) {
-        if (query.isNotBlank()) CollectionSearchNoMatches()
-        else
-            Text(
-                text = stringResource(R.string.collection_wishlist_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.secondaryText,
-                textAlign = TextAlign.Center,
-            )
+        if (query.isNotBlank()) CollectionSearchNoMatches() else WishlistEmpty()
       }
     } else {
       LazyColumn(
@@ -1022,6 +1030,7 @@ private fun GuideCard(
     onSetShareAudience: (ShareAudience, Set<String>) -> Unit,
 ) {
   var isShareDialogOpen by remember(guide.id) { mutableStateOf(false) }
+  var isDeleteDialogOpen by remember(guide.id) { mutableStateOf(false) }
   Card(
       onClick = onClick,
       shape = RoundedCornerShape(16.dp),
@@ -1044,7 +1053,7 @@ private fun GuideCard(
       }
       if (!readOnly) {
         DeleteButton(
-            onClick = onDelete,
+            onClick = { isDeleteDialogOpen = true },
             enabled = !isDeleting,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
         )
@@ -1119,6 +1128,53 @@ private fun GuideCard(
         },
     )
   }
+  if (!readOnly && isDeleteDialogOpen) {
+    DeleteGuideDialog(
+        monumentName = guide.monumentName,
+        onConfirm = {
+          isDeleteDialogOpen = false
+          onDelete()
+        },
+        onDismiss = { isDeleteDialogOpen = false },
+    )
+  }
+}
+
+/**
+ * Asks the user to confirm before [monumentName]'s guide is deleted, as the account deletion dialog
+ * does. [onConfirm] deletes the guide; cancelling or dismissing the dialog calls [onDismiss] and
+ * keeps it.
+ */
+@Composable
+internal fun DeleteGuideDialog(
+    monumentName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      modifier = Modifier.semantics { testTag = C.Tag.collection_delete_dialog },
+      title = { Text(stringResource(R.string.collection_delete_confirmation_title)) },
+      text = {
+        Text(stringResource(R.string.collection_delete_confirmation_message, monumentName))
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.semantics { testTag = C.Tag.collection_delete_confirm },
+        ) {
+          Text(stringResource(R.string.collection_delete), color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.semantics { testTag = C.Tag.collection_delete_cancel },
+        ) {
+          Text(stringResource(R.string.collection_delete_cancel))
+        }
+      },
+  )
 }
 
 @Composable
@@ -1608,9 +1664,9 @@ private fun PhotoPlaceholder(modifier: Modifier, tag: String) {
 @Composable
 private fun CollectionLoading() {
   Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-    CircularProgressIndicator(
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.semantics { testTag = C.Tag.collection_loading },
+    RoamLoadingIndicator(
+        message = stringResource(R.string.loading_collection),
+        testTag = C.Tag.collection_loading,
     )
   }
 }
@@ -1683,6 +1739,37 @@ private fun FavoritesEmpty() {
   )
   Text(
       text = stringResource(R.string.collection_favorites_empty_subtitle),
+      style = MaterialTheme.typography.bodySmall,
+      color =
+          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
+          else LoadingTextSecondary,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.padding(top = 4.dp),
+  )
+}
+
+/** The empty wishlist: a bookmark, like the heart of the empty favourites, and a short hint. */
+@Composable
+private fun WishlistEmpty() {
+  Icon(
+      imageVector = Icons.Outlined.BookmarkBorder,
+      contentDescription = null,
+      tint =
+          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
+          else CollectionPlaceholderIcon,
+      modifier = Modifier.size(56.dp).semantics { testTag = C.Tag.collection_wishlist_empty_icon },
+  )
+  Text(
+      text = stringResource(R.string.collection_wishlist_empty),
+      style = MaterialTheme.typography.titleSmall,
+      fontWeight = FontWeight.Bold,
+      color =
+          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onBackground else LoadingTextPrimary,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.padding(top = 16.dp),
+  )
+  Text(
+      text = stringResource(R.string.collection_wishlist_empty_subtitle),
       style = MaterialTheme.typography.bodySmall,
       color =
           if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant

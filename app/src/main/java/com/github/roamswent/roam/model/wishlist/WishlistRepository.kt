@@ -71,9 +71,14 @@ interface WishlistRepository {
    * Returns the public profiles of accepted friends who have wishlisted [monumentKey].
    *
    * @param monumentKey The canonical monument key to check across accepted friends.
-   * @return Profiles of accepted friends who wishlisted [monumentKey].
+   * @param alternateKeys Other keys (such as legacy coordinate keys) the same monument may have
+   *   been saved under; a friend matches if any of the keys is wishlisted.
+   * @return Profiles of accepted friends who wishlisted [monumentKey] or any alternate key.
    */
-  suspend fun getFriendsWhoWishlisted(monumentKey: String): List<PublicProfile>
+  suspend fun getFriendsWhoWishlisted(
+      monumentKey: String,
+      alternateKeys: Set<String> = emptySet(),
+  ): List<PublicProfile>
 
   /**
    * Returns the public profiles of users in [candidateUids] (such as friends, followed public
@@ -82,11 +87,14 @@ interface WishlistRepository {
    *
    * @param monumentKey The canonical monument key to check.
    * @param candidateUids The set of user UIDs to inspect.
-   * @return Profiles of accessible users in [candidateUids] who wishlisted [monumentKey].
+   * @param alternateKeys Other keys the same monument may have been saved under.
+   * @return Profiles of accessible users in [candidateUids] who wishlisted [monumentKey] or any
+   *   alternate key.
    */
   suspend fun getUsersWhoWishlisted(
       monumentKey: String,
       candidateUids: Set<String>,
+      alternateKeys: Set<String> = emptySet(),
   ): List<PublicProfile>
 }
 

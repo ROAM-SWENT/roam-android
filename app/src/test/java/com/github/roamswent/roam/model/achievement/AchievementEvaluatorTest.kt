@@ -346,8 +346,62 @@ class AchievementEvaluatorTest {
   }
 
   @Test
+  fun evaluateAndUnlock_skipsIneligibleCandidateAndStillUnlocksEarlierAndSubsequentCandidates() =
+      runTest {
+        val achievementRepo = mockk<AchievementRepository>()
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } returns listOf(guide("g1", "Eiffel Tower"))
+        coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+        coEvery { achievementRepo.getUnlockedAchievements() } returnsMany
+            listOf(
+                emptyList(),
+                listOf(
+                    UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 1_000L),
+                    UnlockedAchievement(AchievementCatalog.ID_FIRST_FRIEND, 2_000L),
+                ),
+            )
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } returns
+            UnlockAchievementResult.UNLOCKED
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) } throws
+            AchievementRepositoryException.RequirementsNotMet(AchievementCatalog.ID_CITIES_3)
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND) } returns
+            UnlockAchievementResult.UNLOCKED
+
+        val evaluator =
+            DefaultAchievementEvaluator(
+                achievementRepo,
+                savedGuideRepo,
+                friendRepo,
+                cityResolver = CityResolver { setOf("paris", "rome", "london") },
+            )
+        val result = evaluator.evaluateAndUnlock()
+        val unlockedIds = result.progress.filter { it.isUnlocked }.map { it.definition.id }
+
+        assertEquals(
+            listOf(AchievementCatalog.ID_FIRST_DISCOVERY, AchievementCatalog.ID_FIRST_FRIEND),
+            result.newlyUnlocked.map { it.id },
+        )
+        assertEquals(
+            listOf(AchievementCatalog.ID_FIRST_DISCOVERY, AchievementCatalog.ID_FIRST_FRIEND),
+            unlockedIds,
+        )
+        val citiesProgress =
+            result.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        assertFalse(citiesProgress.isUnlocked)
+        assertNull(citiesProgress.unlockedAtMillis)
+        coVerify(exactly = 1) {
+          achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY)
+          achievementRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3)
+          achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND)
+        }
+      }
+
+  @Test
   fun evaluateAndUnlock_propagatesDependencyErrorsAndCancellationUntouched() = runTest {
     val boom = IllegalStateException("boom")
+    val firestoreFailure = AchievementRepositoryException.FirestoreFailure(boom)
+    val unauthenticated = AchievementRepositoryException.UnauthenticatedUser()
     val cancel = CancellationException("cancelled")
 
     suspend fun runWith(
@@ -386,6 +440,8 @@ class AchievementEvaluatorTest {
     assertSame(boom, runWith(cityBlock = { throw boom }))
     assertSame(boom, runWith(unlockedBlock = { throw boom }))
     assertSame(boom, runWith(unlockBlock = { throw boom }))
+    assertSame(firestoreFailure, runWith(unlockBlock = { throw firestoreFailure }))
+    assertSame(unauthenticated, runWith(unlockBlock = { throw unauthenticated }))
     assertSame(cancel, runWith(unlockBlock = { throw cancel }))
   }
 

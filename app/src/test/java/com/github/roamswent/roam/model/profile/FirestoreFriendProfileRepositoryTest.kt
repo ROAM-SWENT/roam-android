@@ -1,0 +1,536 @@
+/*
+ * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ */
+
+package com.github.roamswent.roam.model.profile
+
+import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.showcase.ShowcasedGuides
+import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FirestoreFriendProfileRepositoryTest {
+  @Test
+  fun showcaseEntryComparesPhotoBytesByContent() {
+    val first = FriendShowcaseEntry("id", "Name", "", photoBytes = byteArrayOf(1, 2))
+    val same = FriendShowcaseEntry("id", "Name", "", photoBytes = byteArrayOf(1, 2))
+    val different = FriendShowcaseEntry("id", "Name", "", photoBytes = byteArrayOf(1, 3))
+
+    assertEquals(first, same)
+    assertEquals(first.hashCode(), same.hashCode())
+    assertTrue(first != different)
+  }
+
+  @Test
+  fun showcaseEntryEqualityIncludesEveryFieldAndNullablePhotos() {
+    val entry =
+        FriendShowcaseEntry(
+            id = "id",
+            title = "Name",
+            location = "Paris",
+            photoReference = "photo",
+            photoBytes = byteArrayOf(1, 2),
+            wishlistKey = "Q243",
+            isWishlisted = true,
+            isPrivate = true,
+        )
+    val equal = entry.copy(photoBytes = byteArrayOf(1, 2))
+    val different =
+        listOf(
+            entry.copy(id = "other"),
+            entry.copy(title = "Other"),
+            entry.copy(location = "Other"),
+            entry.copy(photoReference = null),
+            entry.copy(photoReference = "other"),
+            entry.copy(photoBytes = null),
+            entry.copy(photoBytes = byteArrayOf(1, 3)),
+            entry.copy(wishlistKey = "Q1"),
+            entry.copy(isWishlisted = false),
+            entry.copy(isPrivate = false),
+        )
+
+    assertEquals(entry, entry)
+    assertNotEquals(entry, null)
+    assertNotEquals(entry, "not a showcase entry")
+    assertEquals(entry, equal)
+    assertEquals(entry.hashCode(), equal.hashCode())
+    different.forEach {
+      assertNotEquals(entry, it)
+      assertNotEquals(it, entry)
+    }
+
+    val withoutPhoto = entry.copy(photoReference = null, photoBytes = null)
+    val sameWithoutPhoto = withoutPhoto.copy()
+    assertEquals(withoutPhoto, sameWithoutPhoto)
+    assertEquals(withoutPhoto.hashCode(), sameWithoutPhoto.hashCode())
+  }
+
+  @Test
+  fun loadsProfileAndShowcasedGuideCopiesInStoredOrder() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val guide = guide("guide-1")
+    coEvery { profileRepository.getProfile("friend-1") } returns
+        PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7)
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("guide-1", "guide-2", "guide-3", "ignored")
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(
+            mapOf(
+                "id" to "guide-1",
+                "title" to "Tower",
+                "location" to "Geneva, Switzerland",
+                "photoReference" to "photo-reference",
+                "photo" to Blob.fromBytes(THUMBNAIL),
+            ),
+        )
+
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            document = document,
+            copies = listOf(guide, guide.copy(id = "guide-3")),
+        )
+
+    val result = checkNotNull(repository.getFriendProfile("friend-1"))
+    assertEquals(PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7), result.profile)
+    assertEquals(
+        listOf(
+            // The copy has no photo: the entry keeps the showcase thumbnail.
+            FriendShowcaseEntry(
+                "guide-1",
+                "Tower",
+                "Geneva, Switzerland",
+                photoReference = "photo-reference",
+                photoBytes = THUMBNAIL,
+                wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", guide),
+            ),
+            // The copy has no coordinates, and the city comes only from the metadata.
+            FriendShowcaseEntry(
+                "guide-3",
+                "Tower",
+                "",
+                wishlistKey =
+                    WishlistMonumentKey.forSharedGuide("friend-1", guide.copy(id = "guide-3")),
+            ),
+        ),
+        result.showcase,
+    )
+    verify(exactly = 1) { document.get() }
+  }
+
+  @Test
+  fun showcaseThatDoesNotShareItsGuidesShowsOnlyPrivateEntries() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("guide-1")
+    every { snapshot.getBoolean("shareGuides") } returns null
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva"))
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                    copies = listOf(guide("guide-1")),
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertTrue(result.showcase.single().isPrivate)
+    // A leftover copy is never read while the showcase does not share its guides.
+    verify(exactly = 0) { document.collection("guides") }
+  }
+
+  @Test
+  fun getShowcasedGuideReadsTheCopyWithTheShowcaseThumbnail() = runTest {
+    val guide = guide("guide-1").copy(wikidataId = "Q243", overview = "Overview")
+    val other = guide("guide-2")
+    val repository =
+        repository(
+            document =
+                selectionWithMetadata(
+                    mapOf(
+                        "id" to "guide-1",
+                        "title" to "Tower",
+                        "location" to "",
+                        "photo" to Blob.fromBytes(THUMBNAIL),
+                    )
+                ),
+            copies = listOf(guide, other),
+        )
+
+    val copy = checkNotNull(repository.getShowcasedGuide("friend-1", "guide-1"))
+    // A guide whose entry has no thumbnail has no photo.
+    val withoutThumbnail = checkNotNull(repository.getShowcasedGuide("friend-1", "guide-2"))
+
+    assertEquals(guide.copy(location = null, photoBytes = THUMBNAIL), copy)
+    assertTrue(copy.photoBytes.contentEquals(THUMBNAIL))
+    assertTrue(withoutThumbnail.photoBytes.isEmpty())
+    assertNull(repository.getShowcasedGuide("friend-1", "missing"))
+  }
+
+  @Test
+  fun refusedCopyIsShownAsAPrivateEntry() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("guide-1")
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva"))
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            document = document,
+            copyFailure = FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        )
+
+    // The owner stopped sharing between the showcase read and the copy read.
+    assertTrue(checkNotNull(repository.getFriendProfile("friend-1")).showcase.single().isPrivate)
+    assertNull(repository.getShowcasedGuide("friend-1", "guide-1"))
+  }
+
+  @Test
+  fun otherCopyReadFailuresAreReported() = runTest {
+    val repository =
+        repository(
+            document = selectionWithMetadata(),
+            copyFailure = FirebaseFirestoreException.Code.UNAVAILABLE,
+        )
+    var failed = false
+    try {
+      repository.getShowcasedGuide("friend-1", "guide-1")
+    } catch (_: FirebaseFirestoreException) {
+      failed = true
+    }
+    assertTrue(failed)
+  }
+
+  @Test
+  fun getShowcasedGuideRequiresAnAuthenticatedUser() = runTest {
+    val auth = mockk<FirebaseAuth>()
+    every { auth.currentUser } returns null
+    var failed = false
+    try {
+      repository(auth = auth).getShowcasedGuide("friend-1", "guide-1")
+    } catch (_: IllegalStateException) {
+      failed = true
+    }
+    assertTrue(failed)
+  }
+
+  @Test
+  fun missingProfileReturnsNullWithoutReadingShowcase() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    coEvery { profileRepository.getProfile("friend-1") } returns null
+
+    assertNull(
+        repository(profileRepository = profileRepository, document = document)
+            .getFriendProfile("friend-1")
+    )
+    verify(exactly = 0) { document.get() }
+  }
+
+  @Test
+  fun keepsInaccessibleShowcaseEntriesUsingPublishedMetadata() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val photo = byteArrayOf(4, 5)
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("private-guide")
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(
+            mapOf(
+                "id" to "private-guide",
+                "title" to "Statue of Liberty",
+                "location" to "New York, United States",
+                "photo" to Blob.fromBytes(photo),
+            )
+        )
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(1, result.showcase.size)
+    assertEquals("Statue of Liberty", result.showcase.single().title)
+    assertEquals("New York, United States", result.showcase.single().location)
+    assertTrue(result.showcase.single().isPrivate)
+    assertEquals("ref_friend-1~private-guide", result.showcase.single().wishlistKey)
+    assertTrue(result.showcase.single().photoBytes?.contentEquals(photo) == true)
+  }
+
+  @Test
+  fun sharedAndPrivateGuideUseTheSameWikidataWishlistKey() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val guide =
+        Guide(
+            id = "guide-1",
+            photoBytes = byteArrayOf(),
+            monumentName = "Tower",
+            confidence = 1.0,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            location = Coordinates(46.2, 6.1),
+            wikidataId = "Q243",
+        )
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf(guide.id)
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(
+            mapOf("id" to guide.id, "title" to "Tower", "location" to "", "wikidataId" to "Q243")
+        )
+
+    val shared =
+        checkNotNull(
+                repository(
+                        profileRepository = profileRepository,
+                        document = document,
+                        copies = listOf(guide),
+                    )
+                    .getFriendProfile("friend-1")
+            )
+            .showcase
+            .single()
+    val private =
+        checkNotNull(
+                repository(profileRepository = profileRepository, document = document)
+                    .getFriendProfile("friend-1")
+            )
+            .showcase
+            .single()
+
+    assertEquals("Q243", shared.wishlistKey)
+    assertEquals(shared.wishlistKey, private.wishlistKey)
+    assertTrue(private.isPrivate)
+  }
+
+  @Test
+  fun malformedShowcaseValuesAreIgnoredAndAuthenticationIsRequired() = runTest {
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf(42, null, "guide-1")
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns null
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            document = document,
+        )
+    assertTrue(repository.getFriendProfile("friend-1")?.showcase?.isEmpty() == true)
+
+    val auth = mockk<FirebaseAuth>()
+    every { auth.currentUser } returns null
+    val unauthenticated =
+        repository(profileRepository = profileRepository, document = document, auth = auth)
+    var failed = false
+    try {
+      unauthenticated.getFriendProfile("friend-1")
+    } catch (_: IllegalStateException) {
+      failed = true
+    }
+    assertTrue(failed)
+  }
+
+  @Test
+  fun malformedMetadataValuesAreIgnoredAndByteArrayPhotosAreAccepted() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    val photo = byteArrayOf(6, 7)
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns listOf("private-guide")
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(
+            42,
+            mapOf("title" to "Missing id", "location" to ""),
+            mapOf("id" to "missing-title", "location" to ""),
+            mapOf("id" to "missing-location", "title" to "Missing location"),
+            mapOf(
+                "id" to "private-guide",
+                "title" to "Private guide",
+                "location" to "Paris, France",
+                "photoReference" to "photo-reference",
+                "photo" to photo,
+            ),
+            mapOf(
+                "id" to "unsupported-photo",
+                "title" to "Unsupported photo",
+                "location" to "",
+                "photo" to 42,
+            ),
+        )
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(1, result.showcase.size)
+    assertEquals("Private guide", result.showcase.single().title)
+    assertTrue(result.showcase.single().photoBytes?.contentEquals(photo) == true)
+    assertEquals("photo-reference", result.showcase.single().photoReference)
+  }
+
+  @Test
+  fun nonListShowcaseValuesAreTreatedAsEmpty() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns "not-a-list"
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns null
+
+    val result =
+        checkNotNull(
+            repository(profileRepository = profileRepository, document = document)
+                .getFriendProfile("friend-1")
+        )
+
+    assertTrue(result.showcase.isEmpty())
+  }
+
+  @Test
+  fun permissionDeniedShowcaseReadReturnsProfileWithoutShowcase() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns
+        Tasks.forException(
+            FirebaseFirestoreException(
+                "Denied",
+                FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            )
+        )
+
+    val result =
+        checkNotNull(
+            repository(profileRepository = profileRepository, document = document)
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(PublicProfile("friend-1", "Alice"), result.profile)
+    assertTrue(result.showcase.isEmpty())
+  }
+
+  private fun repository(
+      profileRepository: PublicProfileRepository = mockk(),
+      document: DocumentReference = mockk(),
+      copies: List<Guide> = emptyList(),
+      copyFailure: FirebaseFirestoreException.Code? = null,
+      auth: FirebaseAuth = authenticatedAuth(),
+  ): FirestoreFriendProfileRepository {
+    val firestore = mockk<FirebaseFirestore>()
+    val collection = mockk<CollectionReference>()
+    val profileDocument = mockk<DocumentReference>()
+    val showcaseCollection = mockk<CollectionReference>()
+    val guidesCollection = mockk<CollectionReference>()
+    every { firestore.collection("publicProfiles") } returns collection
+    every { collection.document("friend-1") } returns profileDocument
+    every { profileDocument.collection("showcase") } returns showcaseCollection
+    every { showcaseCollection.document("selection") } returns document
+    every { document.collection("guides") } returns guidesCollection
+    every { guidesCollection.document(any()) } answers
+        {
+          val id = firstArg<String>()
+          val copy = mockk<DocumentSnapshot>()
+          every { copy.id } returns id
+          every { copy.data } returns
+              copies.find { it.id == id }?.let { ShowcasedGuides.toFields(it) }
+          val result =
+              copyFailure?.let { Tasks.forException(FirebaseFirestoreException("Refused", it)) }
+                  ?: Tasks.forResult(copy)
+          mockk<DocumentReference> { every { get() } returns result }
+        }
+    return FirestoreFriendProfileRepository(
+        publicProfileRepository = profileRepository,
+        firestore = firestore,
+        auth = auth,
+    )
+  }
+
+  /** A showcase selection whose entries have the given [metadata]. */
+  private fun selectionWithMetadata(vararg metadata: Map<String, Any>): DocumentReference {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcaseMetadata") } returns metadata.toList()
+    return mockk { every { get() } returns Tasks.forResult(snapshot) }
+  }
+
+  private fun guide(id: String): Guide =
+      Guide(
+          id = id,
+          photoBytes = byteArrayOf(1),
+          monumentName = "Tower",
+          confidence = 1.0,
+          history = "",
+          facts = emptyList(),
+          culture = "",
+          location = Coordinates(46.2, 6.1),
+      )
+
+  private fun authenticatedAuth(): FirebaseAuth {
+    val auth = mockk<FirebaseAuth>()
+    val user = mockk<FirebaseUser>()
+    every { auth.currentUser } returns user
+    return auth
+  }
+
+  private companion object {
+    val THUMBNAIL = byteArrayOf(9, 8, 7)
+  }
+}

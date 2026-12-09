@@ -1,9 +1,10 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
 import com.github.roamswent.roam.R
@@ -25,6 +27,7 @@ import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.WishlistViewModel
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import kotlinx.coroutines.CancellationException
 
 private sealed interface SharedGuideState {
@@ -37,7 +40,10 @@ private sealed interface SharedGuideState {
   data class Loaded(val guide: Guide) : SharedGuideState
 }
 
-/** Shows the monument [guideId] that [ownerUid] shares with the user. */
+/**
+ * Shows the monument [guideId] of [ownerUid]. By default it is a guide [ownerUid] shares with the
+ * user, read from [repository]; [loadGuide] reads it from elsewhere, such as their showcase.
+ */
 @Composable
 fun SharedMonumentDetailRoute(
     ownerUid: String,
@@ -47,6 +53,8 @@ fun SharedMonumentDetailRoute(
     modifier: Modifier = Modifier,
     showBackArrow: Boolean = false,
     wishlistRepository: WishlistRepository? = null,
+    loadGuide: suspend (ownerUid: String, guideId: String) -> Guide? =
+        repository::getSharedGuideFrom,
 ) {
   val resolvedWishlistRepository =
       remember(wishlistRepository) { wishlistRepository ?: FirestoreWishlistRepository() }
@@ -55,19 +63,19 @@ fun SharedMonumentDetailRoute(
   }
   val wishlistState by wishlistViewModel.uiState.collectAsState()
   LaunchedEffect(wishlistViewModel) { wishlistViewModel.loadWishlistEntries() }
-  var attempt by remember(ownerUid, guideId, repository) { mutableIntStateOf(0) }
+  var attempt by remember(ownerUid, guideId, loadGuide) { mutableIntStateOf(0) }
   val state by
       produceState<SharedGuideState>(
           SharedGuideState.Loading,
           ownerUid,
           guideId,
-          repository,
+          loadGuide,
           attempt,
       ) {
         value = SharedGuideState.Loading
         value =
             try {
-              repository.getSharedGuideFrom(ownerUid, guideId)?.let { SharedGuideState.Loaded(it) }
+              loadGuide(ownerUid, guideId)?.let { SharedGuideState.Loaded(it) }
                   ?: SharedGuideState.Missing
             } catch (exception: CancellationException) {
               throw exception
@@ -79,10 +87,14 @@ fun SharedMonumentDetailRoute(
   when (val current = state) {
     is SharedGuideState.Loaded -> {
       val monumentGuide = remember(current.guide) { current.guide.toMonumentGuide() }
+      val ttsBinding = rememberGuideTtsBinding(monumentGuide)
       MonumentDetailScreen(
           image = rememberAsyncImagePainter(current.guide.photoBytes),
           guide = monumentGuide,
-          onBackClick = onBackClick,
+          onBackClick = {
+            ttsBinding.onStopClick()
+            onBackClick()
+          },
           modifier = modifier,
           showSharingControls = false,
           showBackArrow = showBackArrow,
@@ -95,11 +107,15 @@ fun SharedMonumentDetailRoute(
           onWishlistSuccessShown = wishlistViewModel::clearMutationSuccess,
           showWishlistLoadError = wishlistState.error != null,
           onWishlistRetry = wishlistViewModel::retryLoadingWishlist,
+          ttsBinding = ttsBinding,
       )
     }
     SharedGuideState.Loading ->
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(Modifier.testTag(C.Tag.shared_monument_detail_loading))
+          RoamLoadingIndicator(
+              message = stringResource(R.string.loading_guide),
+              testTag = C.Tag.shared_monument_detail_loading,
+          )
         }
     SharedGuideState.Error ->
         SavedMonumentDetailMessage(

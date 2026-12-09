@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -18,7 +19,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.UserProfile
@@ -33,6 +36,8 @@ import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -195,8 +200,47 @@ class ProfileTabsScreenTest {
         onEditShowcaseClick = { editClicks++ },
     )
 
-    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.profile_showcase_edit).performScrollTo().performClick()
     assertEquals(1, editClicks)
+  }
+
+  @Test
+  fun settingsScreen_showsActivityAndForwardsMonumentClick() {
+    val today = LocalDate.now()
+    val guide =
+        Guide(
+            id = "guide-1",
+            photoBytes = ByteArray(0),
+            monumentName = "Zytglogge",
+            confidence = 0.9,
+            history = "History",
+            facts = emptyList(),
+            culture = "Culture",
+            discoveryDate = System.currentTimeMillis(),
+        )
+    val overviewViewModel = mock<ProfileOverviewViewModel>()
+    whenever(overviewViewModel.uiState)
+        .thenReturn(
+            MutableStateFlow(
+                ProfileOverviewUiState(
+                    hasLoaded = true,
+                    activity = ActivityCalendar.from(listOf(guide), today, ZoneId.systemDefault()),
+                )
+            )
+        )
+    val clicked = mutableListOf<String>()
+
+    renderProfileScreen(
+        profileOverviewViewModel = overviewViewModel,
+        onMonumentClick = { clicked += it },
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_activity_card).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_activity_day_prefix + today).performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.profile_activity_sheet_item_prefix + "guide-1")
+        .performClick()
+    assertEquals(listOf("guide-1"), clicked)
   }
 
   @Test
@@ -361,6 +405,7 @@ class ProfileTabsScreenTest {
       darkTheme: Boolean = false,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
       onEditShowcaseClick: () -> Unit = {},
+      onMonumentClick: (String) -> Unit = {},
   ) {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState).thenReturn(MutableStateFlow(state))
@@ -387,6 +432,7 @@ class ProfileTabsScreenTest {
               cameraPermissionController = cameraController,
               locationPermissionController = locationController,
               onEditShowcaseClick = onEditShowcaseClick,
+              onMonumentClick = onMonumentClick,
           )
         } else {
           SettingsScreen(
@@ -396,6 +442,7 @@ class ProfileTabsScreenTest {
               locationPermissionController = locationController,
               initialTab = initialTab,
               onEditShowcaseClick = onEditShowcaseClick,
+              onMonumentClick = onMonumentClick,
           )
         }
       }

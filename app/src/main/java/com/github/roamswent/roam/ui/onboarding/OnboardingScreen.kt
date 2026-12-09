@@ -5,8 +5,10 @@
 package com.github.roamswent.roam.ui.onboarding
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,15 +27,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,12 +40,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,7 +56,6 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.accentIcon
-import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.guideEyebrow
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.screenBackground
@@ -67,37 +63,37 @@ import com.github.roamswent.roam.ui.theme.secondaryText
 
 /** One onboarding slide, presenting a main feature of Roam. */
 enum class OnboardingPage(
-    val icon: ImageVector,
+    @DrawableRes val illustration: Int,
     @StringRes val eyebrow: Int,
     @StringRes val title: Int,
     @StringRes val body: Int,
 ) {
   SCAN(
-      Icons.Outlined.PhotoCamera,
+      R.drawable.onboarding_scan,
       R.string.onboarding_scan_eyebrow,
       R.string.onboarding_scan_title,
       R.string.onboarding_scan_body,
   ),
   GUIDE(
-      Icons.Outlined.AutoAwesome,
+      R.drawable.onboarding_guide,
       R.string.onboarding_guide_eyebrow,
       R.string.onboarding_guide_title,
       R.string.onboarding_guide_body,
   ),
   COLLECTION(
-      Icons.Outlined.CollectionsBookmark,
+      R.drawable.onboarding_collection,
       R.string.onboarding_collection_eyebrow,
       R.string.onboarding_collection_title,
       R.string.onboarding_collection_body,
   ),
   EXPLORE(
-      Icons.Outlined.Map,
+      R.drawable.onboarding_explore,
       R.string.onboarding_explore_eyebrow,
       R.string.onboarding_explore_title,
       R.string.onboarding_explore_body,
   ),
   FRIENDS(
-      Icons.Outlined.Groups,
+      R.drawable.onboarding_friends,
       R.string.onboarding_friends_eyebrow,
       R.string.onboarding_friends_title,
       R.string.onboarding_friends_body,
@@ -213,25 +209,18 @@ private fun OnboardingSlide(page: OnboardingPage) {
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
-        modifier =
-            Modifier.weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(32.dp))
-                .background(MaterialTheme.guideCalloutContainer),
+        modifier = Modifier.weight(1f).fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
-      Box(
+      Image(
+          painter = painterResource(page.illustration),
+          contentDescription = null,
+          contentScale = ContentScale.Fit,
           modifier =
-              Modifier.size(128.dp).clip(CircleShape).background(MaterialTheme.screenBackground),
-          contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-            imageVector = page.icon,
-            contentDescription = null,
-            tint = MaterialTheme.accentIcon,
-            modifier = Modifier.size(64.dp),
-        )
-      }
+              Modifier.fillMaxSize().semantics {
+                testTag = C.Tag.onboarding_illustration_prefix + page.name.lowercase()
+              },
+      )
     }
     Spacer(Modifier.height(28.dp))
     Text(

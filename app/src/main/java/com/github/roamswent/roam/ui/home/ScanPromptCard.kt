@@ -49,7 +49,7 @@ fun ScanPromptCard(
               .clip(RoundedCornerShape(20.dp))
               .background(HomeAccentGreen)
               .clickable { onPromptClick() }
-              .semantics { testTag = C.Tag.home_scan_card },
+              .semantics { testTag = C.Tag.home_presentation_card },
   ) {
     Column(modifier = Modifier.padding(20.dp).fillMaxWidth(0.82f)) {
       Text(
@@ -57,15 +57,15 @@ fun ScanPromptCard(
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.Bold,
           color = OnBrand,
-          modifier = Modifier.semantics { testTag = C.Tag.home_scan_card_title },
+          modifier = Modifier.semantics { testTag = C.Tag.home_presentation_card_title },
       )
       Spacer(modifier = Modifier.height(8.dp))
       Text(
           text = stringResource(R.string.home_scan_card_body),
-          style = MaterialTheme.typography.labelMedium,
+          style = MaterialTheme.typography.bodyLarge,
           fontWeight = FontWeight.Normal,
           color = OnBrand.copy(alpha = 0.85f),
-          modifier = Modifier.semantics { testTag = C.Tag.home_scan_card_body },
+          modifier = Modifier.semantics { testTag = C.Tag.home_presentation_card_body },
       )
     }
     Icon(
@@ -74,7 +74,7 @@ fun ScanPromptCard(
         tint = OnBrand.copy(alpha = 0.12f),
         modifier =
             Modifier.align(Alignment.BottomEnd).size(84.dp).offset(x = 8.dp, y = 10.dp).semantics {
-              testTag = C.Tag.home_scan_card_icon
+              testTag = C.Tag.home_presentation_card_icon
             },
     )
   }

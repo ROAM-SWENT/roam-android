@@ -49,6 +49,61 @@ service cloud.firestore {
         ));
     }
 
+    function validShowcaseMetadataEntry(entry) {
+      return entry is map
+        && entry.keys().hasOnly(['id', 'title', 'location', 'photoReference', 'photo', 'wikidataId'])
+        && entry.keys().hasAll(['id', 'title', 'location'])
+        && entry.id is string
+        && entry.id.size() >= 1
+        && entry.id.size() <= 128
+        && entry.title is string
+        && entry.title.size() >= 1
+        && entry.title.size() <= 256
+        && entry.location is string
+        && entry.location.size() <= 256
+        && (!('photoReference' in entry)
+          || (entry.photoReference is string && entry.photoReference.size() <= 2048))
+        && (!('photo' in entry)
+          || (entry.photo is bytes && entry.photo.size() <= 204800))
+        && (!('wikidataId' in entry)
+          || (entry.wikidataId is string && entry.wikidataId.matches('^Q[1-9][0-9]*$')
+            && entry.wikidataId.size() <= 261));
+    }
+
+    function showcaseSelection(uid) {
+      return /databases/$(database)/documents/publicProfiles/$(uid)/showcase/selection;
+    }
+
+    // Whether the showcase of uid, as it will be once the request is applied, lets the people who
+    // see it read the guide guideId.
+    function showcaseSharesGuideAfter(uid, guideId) {
+      let selection = getAfter(showcaseSelection(uid)).data;
+      return selection.get('shareGuides', false) == true && guideId in selection.showcase;
+    }
+
+    // A showcased guide is a copy of the guide's text. It never carries the guide's location,
+    // favourite flag or sharing state, nor its photo: the showcase thumbnail stands in for it.
+    function validShowcasedGuide(data) {
+      return data.keys().hasAll(['monumentName', 'confidence', 'history', 'facts', 'culture'])
+        && data.keys().hasOnly([
+          'monumentName', 'confidence', 'history', 'facts', 'culture', 'sections',
+          'interestCount', 'overview', 'timeline', 'discoveryDate', 'wikidataId', 'language'
+        ])
+        && data.monumentName is string
+        && data.history is string
+        && data.facts is list
+        && data.culture is string
+        && validOptionalWikidataId(data);
+    }
+
+    function validShowcaseMetadata(metadata) {
+      return metadata is list
+        && metadata.size() <= 3
+        && (metadata.size() < 1 || validShowcaseMetadataEntry(metadata[0]))
+        && (metadata.size() < 2 || validShowcaseMetadataEntry(metadata[1]))
+        && (metadata.size() < 3 || validShowcaseMetadataEntry(metadata[2]));
+    }
+
     function validProfileWrite(uid) {
       return request.resource.data.keys().hasAll(['uid', 'username', 'usernameLower'])
         && request.resource.data.keys().hasOnly([
@@ -319,11 +374,31 @@ service cloud.firestore {
         && request.auth.uid == uid
         && showcaseId == 'selection'
         && request.resource.data.keys().hasAll(['showcase'])
-        && request.resource.data.keys().hasOnly(['showcase'])
-        && validShowcase(request.resource.data.showcase);
+        && request.resource.data.keys().hasOnly(['showcase', 'showcaseMetadata', 'shareGuides'])
+        && validShowcase(request.resource.data.showcase)
+        && (!('showcaseMetadata' in request.resource.data)
+          || validShowcaseMetadata(request.resource.data.showcaseMetadata))
+        && (!('shareGuides' in request.resource.data)
+          || request.resource.data.shareGuides is bool);
       allow delete: if request.auth != null
         && request.auth.uid == uid
         && showcaseId == 'selection';
+    }
+
+    // Copies of the showcased guides, readable by whoever sees the showcase while it shares them.
+    // Monument sharing plays no part. A copy can only be written for a guide that the showcase
+    // shares once the write is applied; the owner can always delete one.
+    match /publicProfiles/{uid}/showcase/selection/guides/{guideId} {
+      allow get: if canReadProfileShowcase(uid)
+        && get(showcaseSelection(uid)).data.get('shareGuides', false) == true
+        && guideId in get(showcaseSelection(uid)).data.showcase;
+      allow list: if false;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && showcaseSharesGuideAfter(uid, guideId)
+        && validShowcasedGuide(request.resource.data);
+      allow delete: if request.auth != null
+        && request.auth.uid == uid;
     }
 
     match /usernameClaims/{usernameLower} {
@@ -564,39 +639,35 @@ service cloud.firestore {
         && request.auth.uid == ownerUid;
     }
 
-    function validAchievementId(achievementId) {
-      return achievementId is string
-        && achievementId in [
-          'first_discovery',
-          'monuments_5',
-          'monuments_10',
-          'cities_3',
-          'first_share',
-          'shares_5',
-          'first_friend',
-          'friends_5'
-        ];
-    }
-
-    function validAchievementUnlock(data, achievementId) {
-      return validAchievementId(achievementId)
-        && data.keys().hasAll(['id', 'unlockedAt'])
-        && data.keys().hasOnly(['id', 'unlockedAt'])
-        && data.id == achievementId
-        && data.unlockedAt == request.time;
-    }
-
+    // Achievements are written exclusively by trusted server code (unlockAchievement Cloud Function).
     match /users/{ownerUid}/achievements/{achievementId} {
       allow get, list: if request.auth != null
         && (request.auth.uid == ownerUid
           || (isAcceptedBidirectionalFriend(ownerUid, request.auth.uid)
             && !isBlockedBy(ownerUid, request.auth.uid))
           || isUnidirectionalFollower(ownerUid, request.auth.uid));
-      allow create: if request.auth != null
+      allow create, update, delete: if false;
+    }
+
+    // XP is private and can only be written by trusted server code.
+    match /users/{ownerUid}/xp/{stateId} {
+      allow get: if stateId == 'state'
+        && request.auth != null
         && accountNotDeleting(ownerUid)
-        && request.auth.uid == ownerUid
-        && validAchievementUnlock(request.resource.data, achievementId);
-      allow update, delete: if false;
+        && accountNotDeleting(request.auth.uid)
+        && (
+          request.auth.uid == ownerUid
+          || (
+            !isBlockedBy(ownerUid, request.auth.uid)
+            && !isBlockedBy(request.auth.uid, ownerUid)
+            && isAcceptedBidirectionalFriend(ownerUid, request.auth.uid)
+          )
+        );
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{ownerUid}/xpAwards/{awardId} {
+      allow read, write: if false;
     }
   }
 }

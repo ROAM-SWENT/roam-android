@@ -8,16 +8,17 @@ import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
-import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
-import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
+import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -93,7 +95,7 @@ class ExploreFriendMonumentsTest {
       }
 
   @Test
-  fun friendSelectionPersistsAndReturnsToEveryoneWithoutReloadingFriends() =
+  fun multipleFriendSelectionsPersistAndResetWithoutReloadingFriends() =
       runTest(dispatcher) {
         val sharing =
             FakeMonumentSharingRepository(mapOf("alice" to listOf(first), "bob" to listOf(second)))
@@ -103,21 +105,28 @@ class ExploreFriendMonumentsTest {
         backgroundScope.launch { viewModel.filteredMap.collect {} }
         runCurrent()
 
-        viewModel.selectFilter(ExploreFilter.FRIENDS)
-        viewModel.selectFriend("bob")
+        viewModel.toggleFilter(ExploreFilter.FRIENDS)
+        viewModel.toggleFriend("bob")
         runCurrent()
         assertEquals(listOf("bob"), viewModel.filteredMap.value.summaryOwners)
         assertEquals(1, viewModel.filteredMap.value.summaryMonumentCount)
 
-        viewModel.selectFriend(null)
+        viewModel.toggleFriend("alice")
         runCurrent()
+        assertEquals(setOf("alice", "bob"), viewModel.filteredMap.value.selection.friendUids)
+        assertEquals(listOf("alice", "bob"), viewModel.filteredMap.value.summaryOwners)
+
+        viewModel.toggleFriend(null)
+        runCurrent()
+        assertTrue(viewModel.filteredMap.value.selection.friendUids.isEmpty())
         assertEquals(listOf("alice", "bob"), viewModel.filteredMap.value.summaryOwners)
         assertEquals(2, viewModel.filteredMap.value.summaryMonumentCount)
         assertEquals(
             listOf(
-                ExploreFilterSelection(ExploreFilter.FRIENDS),
-                ExploreFilterSelection(ExploreFilter.FRIENDS, "bob"),
-                ExploreFilterSelection(ExploreFilter.FRIENDS),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS)),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("bob")),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("alice", "bob")),
+                ExploreFilterSelection(setOf(ExploreFilter.FRIENDS)),
             ),
             savedSelections,
         )
@@ -252,7 +261,7 @@ class ExploreFriendMonumentsTest {
         whenever(sharing.observeSharedGuidesFrom("alice"))
             .thenReturn(flow { emit(firstLoad.await()) }, flow { emit(reload.await()) })
         whenever(sharing.observeSharedGuidesFrom("bob")).thenReturn(flow { emit(listOf(second)) })
-        val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "alice")
+        val selected = ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("alice"))
         val savedSelections = mutableListOf<ExploreFilterSelection>()
         viewModel =
             createViewModel(
@@ -278,7 +287,7 @@ class ExploreFriendMonumentsTest {
         val refreshing = viewModel.filteredMap.value
         assertEquals(ExploreFriendsStatus.LOADING, refreshing.friendsStatus)
         assertEquals(selected, refreshing.selection)
-        assertEquals(loaded.friendGroups, refreshing.friendGroups)
+        assertEquals(loaded.monumentGroups, refreshing.monumentGroups)
         assertEquals(loaded.summaryMonumentCount, refreshing.summaryMonumentCount)
         assertTrue(savedSelections.isEmpty())
 
@@ -286,16 +295,16 @@ class ExploreFriendMonumentsTest {
         runCurrent()
         val updated = viewModel.filteredMap.value
         assertEquals(ExploreFriendsStatus.LOADED, updated.friendsStatus)
-        assertNull(updated.selection.friendUid)
+        assertTrue(updated.selection.friendUids.isEmpty())
         assertEquals(listOf("bob"), updated.summaryOwners)
-        assertEquals(listOf(ExploreFilterSelection(ExploreFilter.FRIENDS)), savedSelections)
+        assertEquals(listOf(ExploreFilterSelection(setOf(ExploreFilter.FRIENDS))), savedSelections)
       }
 
   @Test
   fun failedFriendListReloadRetainsTheSelectedFriendAndTheirPins() =
       runTest(dispatcher) {
         setFriends("alice")
-        val selected = ExploreFilterSelection(ExploreFilter.FRIENDS, "alice")
+        val selected = ExploreFilterSelection(setOf(ExploreFilter.FRIENDS), setOf("alice"))
         viewModel =
             createViewModel(
                 FakeMonumentSharingRepository(mapOf("alice" to listOf(first))),
@@ -322,6 +331,7 @@ class ExploreFriendMonumentsTest {
         val release = CompletableDeferred<Unit>()
         val items = mutableListOf<WishlistItem>()
         val backend = mock<WishlistRepository>()
+        whenever(backend.isWishlisted(any())).thenReturn(false)
         val repository =
             object : WishlistRepository by backend {
               override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
@@ -332,7 +342,7 @@ class ExploreFriendMonumentsTest {
             }
         viewModel = createViewModel(wishlist = repository)
         val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
-        val key = WishlistMonumentKey.fromCoordinates(pin.monument.coordinates)
+        val key = pin.wishlistKey()
 
         viewModel.addToWishlist(pin)
         runCurrent()
@@ -355,19 +365,20 @@ class ExploreFriendMonumentsTest {
         assertEquals(pin.ownerUid, item.sourceOwnerUid)
         assertEquals(pin.monument.guideId, item.sourceGuideId)
         assertEquals(pin.monument.name, item.monumentName)
-        assertNull(item.location)
+        assertEquals(pin.monument.coordinates, item.location)
       }
 
   @Test
   fun rejectedWishlistWriteCanBeRetried() =
       runTest(dispatcher) {
         val repository = mock<WishlistRepository>()
+        whenever(repository.isWishlisted(any())).thenReturn(false)
         whenever(repository.addToWishlist(any()))
             .thenThrow(IllegalStateException("Write rejected"))
             .thenAnswer { it.getArgument(0) }
         viewModel = createViewModel(wishlist = repository)
         val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
-        val key = WishlistMonumentKey.fromCoordinates(pin.monument.coordinates)
+        val key = pin.wishlistKey()
         viewModel.addToWishlist(pin)
         runCurrent()
         assertEquals(
@@ -387,7 +398,8 @@ class ExploreFriendMonumentsTest {
   fun wishlistLookupsReturnResultsAndDegradeGracefullyWhenReadsFail() =
       runTest(dispatcher) {
         val repository = mock<WishlistRepository>()
-        val key = WishlistMonumentKey.fromCoordinates(checkNotNull(first.location))
+        val key =
+            ExploreSharedPin("alice", listOf(first).toExploreMonuments().single()).wishlistKey()
         val alice = PublicProfile("alice", "Alice")
         whenever(repository.isWishlisted(key))
             .thenReturn(true)
@@ -405,10 +417,188 @@ class ExploreFriendMonumentsTest {
       }
 
   @Test
+  fun wishlistKeyIsThePerGuideKeyNotTheCoordinateKey() {
+    val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
+
+    assertEquals(
+        WishlistMonumentKey.forSharedGuide("alice", pin.monument.guideId),
+        pin.wishlistKey(),
+    )
+    assertEquals(
+        WishlistMonumentKey.fromCoordinates(pin.monument.coordinates),
+        pin.legacyWishlistKey(),
+    )
+    assertTrue(pin.wishlistKey() != pin.legacyWishlistKey())
+  }
+
+  @Test
+  fun wishlistKeyFallsBackToTheCoordinateKeyForAnUnusableGuideId() {
+    val monument = listOf(first).toExploreMonuments().single().copy(guideId = "a/b")
+    val pin = ExploreSharedPin("alice", monument)
+
+    assertEquals(pin.legacyWishlistKey(), pin.wishlistKey())
+  }
+
+  @Test
+  fun wishlistKeyIsTheQidWhenTheMonumentHasOne() {
+    val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+    val pin = ExploreSharedPin("alice", monument)
+
+    assertEquals("Q243", pin.wishlistKey())
+    assertEquals(
+        WishlistMonumentKey.forSharedGuide("alice", monument.guideId),
+        pin.guideWishlistKey(),
+    )
+  }
+
+  @Test
+  fun wishlistKeyIgnoresAMalformedQid() {
+    val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "not-a-qid")
+    val pin = ExploreSharedPin("alice", monument)
+
+    assertEquals(pin.guideWishlistKey(), pin.wishlistKey())
+  }
+
+  @Test
+  fun qidKeyMatchesTheWishlistAndSharedGuideKeyOfTheSameGuide() {
+    val guide = first.copy(wikidataId = "Q243")
+    val pin = ExploreSharedPin("alice", listOf(guide).toExploreMonuments().single())
+
+    assertEquals(WishlistMonumentKey.forSharedGuide("alice", guide), pin.wishlistKey())
+  }
+
+  @Test
+  fun qidMonumentSavedUnderItsQidShowsAsSavedAndIsNotDuplicated() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        whenever(repository.isWishlisted(any())).thenReturn(false)
+        whenever(repository.isWishlisted("Q243")).thenReturn(true)
+        viewModel = createViewModel(wishlist = repository)
+        val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+        val pin = ExploreSharedPin("alice", monument)
+
+        assertEquals(
+            ExploreWishlistStatus.SAVED,
+            viewModel.checkWishlist(pin.wishlistKey(), setOf(pin.guideWishlistKey())),
+        )
+        viewModel.addToWishlist(pin)
+        runCurrent()
+
+        assertEquals(
+            ExploreWishlistWrite("Q243", ExploreWishlistWrite.Status.SAVED),
+            viewModel.wishlistWrite.value,
+        )
+        verify(repository, never()).addToWishlist(any())
+      }
+
+  @Test
+  fun qidMonumentSavedUnderItsGuideKeyIsNotDuplicated() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+        val pin = ExploreSharedPin("alice", monument)
+        whenever(repository.isWishlisted(any())).thenReturn(false)
+        whenever(repository.isWishlisted(pin.guideWishlistKey())).thenReturn(true)
+        viewModel = createViewModel(wishlist = repository)
+
+        viewModel.addToWishlist(pin)
+        runCurrent()
+
+        verify(repository, never()).addToWishlist(any())
+      }
+
+  @Test
+  fun qidMonumentIsWrittenUnderItsQid() =
+      runTest(dispatcher) {
+        val items = mutableListOf<WishlistItem>()
+        val backend = mock<WishlistRepository>()
+        whenever(backend.isWishlisted(any())).thenReturn(false)
+        val repository =
+            object : WishlistRepository by backend {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                items += item
+                return item
+              }
+            }
+        viewModel = createViewModel(wishlist = repository)
+        val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+
+        viewModel.addToWishlist(ExploreSharedPin("alice", monument))
+        runCurrent()
+
+        assertEquals("Q243", items.single().monumentKey)
+        assertEquals(monument.guideId, items.single().sourceGuideId)
+      }
+
+  @Test
+  fun legacyCoordinateEntryStillShowsAsSavedAndIsNotDuplicated() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        viewModel = createViewModel(wishlist = repository)
+        val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
+        whenever(repository.isWishlisted(pin.wishlistKey())).thenReturn(false)
+        whenever(repository.isWishlisted(pin.legacyWishlistKey())).thenReturn(true)
+
+        assertEquals(
+            ExploreWishlistStatus.SAVED,
+            viewModel.checkWishlist(pin.wishlistKey(), setOf(pin.legacyWishlistKey())),
+        )
+        viewModel.addToWishlist(pin)
+        runCurrent()
+
+        assertEquals(
+            ExploreWishlistWrite(pin.wishlistKey(), ExploreWishlistWrite.Status.SAVED),
+            viewModel.wishlistWrite.value,
+        )
+        verify(repository, never()).addToWishlist(any())
+      }
+
+  @Test
+  fun alreadySavedCanonicalEntryIsNotWrittenAgain() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        viewModel = createViewModel(wishlist = repository)
+        val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
+        whenever(repository.isWishlisted(pin.wishlistKey())).thenReturn(true)
+
+        viewModel.addToWishlist(pin)
+        runCurrent()
+
+        verify(repository, never()).addToWishlist(any())
+      }
+
+  @Test
+  fun friendLookupPassesTheAlternateKeys() =
+      runTest(dispatcher) {
+        val repository = mock<WishlistRepository>()
+        val alice = PublicProfile("alice", "Alice")
+        val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
+        val alternates = setOf(pin.legacyWishlistKey())
+        whenever(repository.getFriendsWhoWishlisted(pin.wishlistKey(), alternates))
+            .thenReturn(listOf(alice))
+        viewModel = createViewModel(wishlist = repository)
+
+        assertEquals(listOf(alice), viewModel.friendsWhoWishlisted(pin.wishlistKey(), alternates))
+      }
+
+  @Test
+  fun groupWishlistKeysCoverEveryPinInEveryFormat() {
+    val monument = listOf(first).toExploreMonuments().single().copy(wikidataId = "Q243")
+    val a = ExploreSharedPin("alice", monument)
+    val b = ExploreSharedPin("bob", monument)
+
+    assertEquals(
+        setOf("Q243", a.guideWishlistKey(), b.guideWishlistKey(), a.legacyWishlistKey()),
+        ExploreMonumentPinGroup(listOf(a, b)).wishlistKeys(),
+    )
+  }
+
+  @Test
   fun cancelledWishlistLookupsPropagateCancellation() =
       runTest(dispatcher) {
         val repository = mock<WishlistRepository>()
-        val key = WishlistMonumentKey.fromCoordinates(checkNotNull(first.location))
+        val key =
+            ExploreSharedPin("alice", listOf(first).toExploreMonuments().single()).wishlistKey()
         whenever(repository.isWishlisted(key)).thenThrow(CancellationException())
         whenever(repository.getFriendsWhoWishlisted(key)).thenThrow(CancellationException())
         viewModel = createViewModel(wishlist = repository)
@@ -425,6 +615,7 @@ class ExploreFriendMonumentsTest {
       runTest(dispatcher) {
         val cancelled = CompletableDeferred<Unit>()
         val backend = mock<WishlistRepository>()
+        whenever(backend.isWishlisted(any())).thenReturn(false)
         val repository =
             object : WishlistRepository by backend {
               override suspend fun addToWishlist(item: WishlistItem): WishlistItem =
@@ -451,13 +642,80 @@ class ExploreFriendMonumentsTest {
       runTest(dispatcher) {
         viewModel = createViewModel()
         val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
-        val key = WishlistMonumentKey.fromCoordinates(pin.monument.coordinates)
+        val key = pin.wishlistKey()
 
         assertEquals(ExploreWishlistStatus.UNAVAILABLE, viewModel.checkWishlist(key))
         assertTrue(viewModel.friendsWhoWishlisted(key).isEmpty())
         viewModel.addToWishlist(pin)
         runCurrent()
         assertNull(viewModel.wishlistWrite.value)
+      }
+
+  @Test
+  fun exploreRetainsWishlistPinsWhenObservationFailsOnReturn() =
+      runTest(dispatcher) {
+        setFriends()
+        val repository = FakeWishlistRepository()
+        val wish = WishlistItem("Q123", "alice", "museum", "Museum", 0, Coordinates(45.1, 6.1))
+        viewModel = createViewModel(wishlist = repository)
+        val firstVisit = backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        repository.addToWishlist(wish)
+        runCurrent()
+        assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
+
+        firstVisit.cancel()
+        advanceTimeBy(10_000)
+        runCurrent()
+        repository.loadError = IllegalStateException("Wishlist temporarily unavailable")
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+
+        assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
+        assertEquals(listOf(first.id), viewModel.filteredMap.value.personal.map { it.guideId })
+      }
+
+  @Test
+  fun wishlistObservationRecoversWithoutLeavingExplore() =
+      runTest(dispatcher) {
+        setFriends()
+        val repository = FakeWishlistRepository()
+        repository.loadError = IllegalStateException("Wishlist temporarily unavailable")
+        viewModel = createViewModel(wishlist = repository)
+        backgroundScope.launch { viewModel.filteredMap.collect {} }
+        runCurrent()
+        assertTrue(viewModel.filteredMap.value.wishlist.isEmpty())
+
+        repository.loadError = null
+        val wish = WishlistItem("Q123", "alice", "museum", "Museum", 0, Coordinates(45.1, 6.1))
+        repository.addToWishlist(wish)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(wish, viewModel.filteredMap.value.wishlist.single().item)
+      }
+
+  @Test
+  fun wishlistGuideCheckDistinguishesConfirmedUnavailabilityFromTransientErrors() =
+      runTest(dispatcher) {
+        val item = WishlistItem("Q123", "alice", first.id, first.monumentName, 0)
+        val repository = mock<WishlistRepository>()
+        viewModel = createViewModel(wishlist = repository)
+        val requested = listOf(item)
+        whenever(repository.resolveWishlistItems(requested))
+            .thenReturn(
+                listOf(ResolvedWishlistItem.Available(item, first)),
+                listOf(
+                    ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.GUIDE_DELETED)
+                ),
+                listOf(
+                    ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.ACCESS_REVOKED)
+                ),
+                listOf(ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.UNKNOWN)),
+            )
+        assertEquals(false, viewModel.isWishlistGuideUnavailable(item))
+        assertTrue(viewModel.isWishlistGuideUnavailable(item))
+        assertTrue(viewModel.isWishlistGuideUnavailable(item))
+        assertEquals(false, viewModel.isWishlistGuideUnavailable(item))
       }
 
   private suspend fun setFriends(vararg uids: String) {
@@ -500,16 +758,9 @@ class ExploreFriendMonumentsTest {
       )
 
   private fun guide(id: String, location: Coordinates?) =
-      Guide(
-          id = id,
-          photoBytes = byteArrayOf(),
-          monumentName = id,
-          confidence = 1.0,
-          history = "",
-          facts = emptyList(),
-          culture = "",
-          location = location,
+      sharedExploreGuide(
+          id,
+          location,
           discoveryDate = if (id == "first") 1_700_000_000_000L else null,
-          shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS),
       )
 }

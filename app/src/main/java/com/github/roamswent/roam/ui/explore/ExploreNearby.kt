@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,11 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import com.github.roamswent.roam.R
-import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.nearbyMarkerAccent
+import com.github.roamswent.roam.ui.theme.nearbyMarkerContainer
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import kotlin.math.roundToInt
@@ -45,28 +42,39 @@ import kotlin.math.roundToInt
 internal fun rememberNearbyMarkerIcon(): BitmapDescriptor {
   val density = LocalDensity.current
   val pin = rememberVectorPainter(Icons.Outlined.LocationOn)
-  val fill = MaterialTheme.colorScheme.surface.toArgb()
+  val fill = MaterialTheme.nearbyMarkerContainer.toArgb()
   val accent = MaterialTheme.nearbyMarkerAccent.toArgb()
-  val shadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f).toArgb()
+  val shadow = MaterialTheme.colorScheme.scrim.copy(alpha = NEARBY_MARKER_SHADOW_ALPHA).toArgb()
   return remember(density, pin, fill, accent, shadow) {
     val scale = density.density
-    val bitmapSize = (40 * scale).roundToInt()
+    val bitmapSize = (NEARBY_MARKER_BITMAP_DP * scale).roundToInt()
     val bitmap = createBitmap(bitmapSize, bitmapSize)
     val canvas = Canvas(bitmap)
     val center = bitmapSize / 2f
-    val radius = 15 * scale
+    val radius = NEARBY_MARKER_RADIUS_DP * scale
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
-    paint.setShadowLayer(2 * scale, 0f, scale, shadow)
+    paint.setShadowLayer(NEARBY_MARKER_SHADOW_RADIUS_DP * scale, 0f, scale, shadow)
     canvas.drawCircle(center, center, radius, paint)
     paint.clearShadowLayer()
     paint.apply {
       color = accent
       style = Paint.Style.STROKE
       strokeWidth = scale
-      pathEffect = DashPathEffect(floatArrayOf(2.5f * scale, 2.2f * scale), 0f)
+      pathEffect =
+          DashPathEffect(
+              floatArrayOf(NEARBY_MARKER_DASH_DP * scale, NEARBY_MARKER_DASH_GAP_DP * scale),
+              0f,
+          )
     }
     canvas.drawCircle(center, center, radius - paint.strokeWidth / 2, paint)
-    drawPainter(canvas, pin, density, Offset(center, center), 20 * scale, accent)
+    drawPainter(
+        canvas,
+        pin,
+        density,
+        Offset(center, center),
+        NEARBY_MARKER_GLYPH_DP * scale,
+        accent,
+    )
     BitmapDescriptorFactory.fromBitmap(bitmap)
   }
 }
@@ -75,7 +83,7 @@ internal fun rememberNearbyMarkerIcon(): BitmapDescriptor {
 @Composable
 internal fun ExploreNearbyPreview(
     landmark: NearbyLandmark,
-    location: Coordinates?,
+    distanceMetres: Double?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -96,18 +104,20 @@ internal fun ExploreNearbyPreview(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-        if (location != null) {
+        if (distanceMetres != null) {
           Text(
-              nearbyDistanceLabel(location.distanceTo(landmark.coordinates)),
+              nearbyDistanceLabel(distanceMetres),
               modifier = Modifier.padding(top = 4.dp),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
-      IconButton(onClick = onDismiss, modifier = Modifier.testTag(C.Tag.explore_nearby_close)) {
-        Icon(Icons.Default.Close, stringResource(R.string.explore_close_monument_description))
-      }
+      ExplorePreviewDismissButton(
+          isExpanded = false,
+          onClick = onDismiss,
+          modifier = Modifier.testTag(C.Tag.explore_nearby_close),
+      )
     }
   }
 }
@@ -115,10 +125,10 @@ internal fun ExploreNearbyPreview(
 /** Formats a distance consistently in the marker preview and Nearby recommendations. */
 @Composable
 internal fun nearbyDistanceLabel(distance: Double): String =
-    if (distance < 1000) {
+    if (distance < METRES_PER_KILOMETRE) {
       stringResource(R.string.explore_nearby_distance_metres, distance.roundToInt())
     } else {
-      stringResource(R.string.explore_nearby_distance_kilometres, distance / 1000)
+      stringResource(R.string.explore_nearby_distance_kilometres, distance / METRES_PER_KILOMETRE)
     }
 
 /** Displays Nearby search feedback and offers a retry for failed searches while online. */
@@ -167,3 +177,12 @@ internal fun ExploreNearbyStatus(
     }
   }
 }
+
+internal const val METRES_PER_KILOMETRE = 1_000
+private const val NEARBY_MARKER_BITMAP_DP = 40
+private const val NEARBY_MARKER_RADIUS_DP = 15
+private const val NEARBY_MARKER_GLYPH_DP = 20
+private const val NEARBY_MARKER_SHADOW_RADIUS_DP = 2
+private const val NEARBY_MARKER_SHADOW_ALPHA = 0.28f
+private const val NEARBY_MARKER_DASH_DP = 2.5f
+private const val NEARBY_MARKER_DASH_GAP_DP = 2.2f

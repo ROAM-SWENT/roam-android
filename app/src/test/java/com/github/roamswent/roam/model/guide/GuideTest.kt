@@ -1,6 +1,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.model.guide
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -107,6 +108,24 @@ class GuideTest {
 
     assertEquals(withQid, equalWithQid)
     assertEquals(withQid.hashCode(), equalWithQid.hashCode())
+  }
+
+  @Test
+  fun languageParticipatesInEqualityAndHashCode() {
+    assertNull(guide.language)
+
+    val english = guide.copy(language = "en")
+    val french = guide.copy(language = "fr")
+
+    // null vs "en" vs "fr" are all distinct guides.
+    assertNotEquals(guide, english)
+    assertNotEquals(english, french)
+    assertNotEquals(guide.hashCode(), english.hashCode())
+    assertNotEquals(english.hashCode(), french.hashCode())
+
+    val equalEnglish = english.copy(photoBytes = byteArrayOf(1, 2, 3))
+    assertEquals(english, equalEnglish)
+    assertEquals(english.hashCode(), equalEnglish.hashCode())
   }
 
   @Test

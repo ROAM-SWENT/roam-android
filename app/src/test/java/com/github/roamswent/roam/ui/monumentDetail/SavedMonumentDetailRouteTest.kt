@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.ai.GuideMilestone
 import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -276,6 +279,32 @@ class SavedMonumentDetailRouteTest {
   }
 
   @Test
+  fun sharingAGuideEvaluatesAchievementsWithTheInjectedEvaluator() {
+    val sharing = FakeMonumentSharingRepository()
+    val friends = mockk<FriendRepository>()
+    val profiles = mockk<PublicProfileRepository>()
+    coEvery { friends.getFriends() } returns listOf(Friendship("friendship", "alice"))
+    coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+    val evaluator = CountingAchievementEvaluator()
+
+    setRoute(
+        repository = FakeSavedGuideRepository(listOf(eiffelTower)),
+        guideId = "eiffel",
+        friendRepository = friends,
+        publicProfileRepository = profiles,
+        monumentSharingProvider = { sharing },
+        achievementEvaluator = evaluator,
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_audience_all_friends).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).performClick()
+
+    composeTestRule.waitUntil { evaluator.evaluations == 1 }
+    assertEquals(ShareAudience.ALL_FRIENDS, sharing.shareSettings.value["eiffel"]?.audience)
+  }
+
+  @Test
   fun backButtonOnTheErrorMessageCallsOnBackClick() {
     var backClicks = 0
     setRoute(FakeSavedGuideRepository(), guideId = "missing", onBackClick = { backClicks++ })
@@ -292,6 +321,7 @@ class SavedMonumentDetailRouteTest {
       friendRepository: FriendRepository? = null,
       publicProfileRepository: PublicProfileRepository? = null,
       monumentSharingProvider: MonumentSharingProvider? = null,
+      achievementEvaluator: AchievementEvaluator? = null,
   ) {
     composeTestRule.setContent {
       SampleAppTheme {
@@ -302,8 +332,23 @@ class SavedMonumentDetailRouteTest {
             friendRepository = friendRepository,
             publicProfileRepository = publicProfileRepository,
             monumentSharingProvider = monumentSharingProvider,
+            achievementEvaluator = achievementEvaluator,
         )
       }
     }
+  }
+}
+
+/** Counts the evaluations a route asks for, without reading or unlocking anything. */
+private class CountingAchievementEvaluator : AchievementEvaluator {
+  @Volatile
+  var evaluations = 0
+    private set
+
+  override suspend fun getProgress(): List<AchievementProgress> = emptyList()
+
+  override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
+    evaluations++
+    return AchievementEvaluationResult(newlyUnlocked = emptyList(), progress = emptyList())
   }
 }

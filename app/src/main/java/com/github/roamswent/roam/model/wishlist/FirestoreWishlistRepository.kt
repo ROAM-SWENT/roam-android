@@ -175,13 +175,17 @@ class FirestoreWishlistRepository(
    * @throws WishlistRepositoryException.InvalidMonumentKey if [monumentKey] is invalid.
    * @throws WishlistRepositoryException.FirestoreFailure if loading the friend list fails.
    */
-  override suspend fun getFriendsWhoWishlisted(monumentKey: String): List<PublicProfile> {
+  override suspend fun getFriendsWhoWishlisted(
+      monumentKey: String,
+      alternateKeys: Set<String>,
+  ): List<PublicProfile> {
     requireCurrentUid()
     validateMonumentKey(monumentKey)
+    alternateKeys.forEach(::validateMonumentKey)
     val friendUids = withFirestoreErrors {
       friendRepository.getFriends().map { it.friendUid }.toSet()
     }
-    return getUsersWhoWishlisted(monumentKey, friendUids)
+    return getUsersWhoWishlisted(monumentKey, friendUids, alternateKeys)
   }
 
   /**
@@ -191,6 +195,7 @@ class FirestoreWishlistRepository(
    *
    * @param monumentKey The canonical monument key to inspect.
    * @param candidateUids The set of candidate user UIDs to check.
+   * @param alternateKeys Other keys the same monument may have been saved under.
    * @return Sorted list of [PublicProfile]s for matching users.
    * @throws WishlistRepositoryException.UnauthenticatedUser if no valid signed-in user exists.
    * @throws WishlistRepositoryException.InvalidMonumentKey if [monumentKey] is invalid.
@@ -199,9 +204,12 @@ class FirestoreWishlistRepository(
   override suspend fun getUsersWhoWishlisted(
       monumentKey: String,
       candidateUids: Set<String>,
+      alternateKeys: Set<String>,
   ): List<PublicProfile> {
     val currentUid = requireCurrentUid()
     validateMonumentKey(monumentKey)
+    alternateKeys.forEach(::validateMonumentKey)
+    val keys = setOf(monumentKey) + alternateKeys
     candidateUids.forEach(::validateUid)
     val targetUids = candidateUids.filter { it != currentUid }
     if (targetUids.isEmpty()) return emptyList()
@@ -210,7 +218,7 @@ class FirestoreWishlistRepository(
       val matchingUids =
           targetUids
               .map { targetUid ->
-                async { if (hasWishlisted(targetUid, monumentKey)) targetUid else null }
+                async { if (hasWishlisted(targetUid, keys)) targetUid else null }
               }
               .awaitAll()
               .filterNotNull()
@@ -256,9 +264,9 @@ class FirestoreWishlistRepository(
         ResolvedWishlistItem.Unavailable(item, WishlistUnavailableReason.UNKNOWN)
       }
 
-  private suspend fun hasWishlisted(targetUid: String, monumentKey: String): Boolean =
+  private suspend fun hasWishlisted(targetUid: String, keys: Set<String>): Boolean =
       try {
-        wishlistCollection(targetUid).document(monumentKey).get().await().exists()
+        keys.any { wishlistCollection(targetUid).document(it).get().await().exists() }
       } catch (exception: CancellationException) {
         throw exception
       } catch (_: Exception) {

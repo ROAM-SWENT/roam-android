@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.model.guide
 
 import com.github.roamswent.roam.model.ai.GuideMilestone
@@ -99,6 +100,29 @@ class GuideDocumentSizeTest {
         16L,
         GuideDocumentSize.estimatedBytes(base.copy(wikidataId = "Q243"), documentPath) -
             GuideDocumentSize.estimatedBytes(base, documentPath),
+    )
+  }
+
+  @Test
+  fun estimatesOptionalLanguage() {
+    val base = guide(photoBytes = byteArrayOf(1, 2, 3))
+
+    // "language" field name (8 bytes + 1) + "fr" (2 bytes + 1).
+    assertEquals(
+        12L,
+        GuideDocumentSize.estimatedBytes(base.copy(language = "fr"), documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath),
+    )
+    // Whitespace around the tag is trimmed before the field is counted.
+    assertEquals(
+        12L,
+        GuideDocumentSize.estimatedBytes(base.copy(language = " fr "), documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath),
+    )
+    // Blank and missing languages write no field, so they cost nothing.
+    assertEquals(
+        GuideDocumentSize.estimatedBytes(base, documentPath),
+        GuideDocumentSize.estimatedBytes(base.copy(language = "  "), documentPath),
     )
   }
 

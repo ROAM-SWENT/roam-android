@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 import java.io.FileInputStream
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
@@ -126,7 +127,8 @@ sonar {
     // Each path may be absolute or relative to the project base directory.
     property(
         "sonar.junit.reportPaths",
-        "${project.layout.buildDirectory.get()}/test-results/testDebugUnitTest/",
+        "${project.layout.buildDirectory.get()}/test-results/testDebugUnitTest/," +
+            "${project.layout.buildDirectory.get()}/outputs/androidTest-results/connected/debug/",
     )
     // Paths to xml files with Android Lint issues. If the main flavor is changed, this file will
     // have to be changed too.
@@ -145,6 +147,13 @@ sonar {
     )
   }
 }
+
+// Kaspresso pulls espresso-contrib, whose accessibility test framework brings the old
+// protobuf-lite 3.0.1. In the test APK its GeneratedMessageLite shadows the protobuf-javalite
+// Firestore needs, so the test process crashes (NoSuchMethodError) as soon as Firestore starts.
+configurations
+    .matching { it.name.contains("AndroidTest") }
+    .configureEach { exclude(group = "com.google.protobuf", module = "protobuf-lite") }
 
 // When a library is used both by robolectric and connected tests, use this function
 fun DependencyHandlerScope.globalTestImplementation(dep: Any) {
@@ -234,12 +243,49 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 }
 
+// Robolectric downloads its android-all jars from Maven Central while the tests run, many
+// test classes at once and without retries, which made CI fail at random
+// (MavenArtifactFetcher IOException). Gradle fetches them instead, with its own cache and
+// retries, and Robolectric reads them from a local directory and never goes online.
+// One configuration per SDK: in a single one, Gradle would keep only the newest version of
+// android-all-instrumented.
+val robolectricSdk34: Configuration by configurations.creating {
+  isTransitive = false
+  isCanBeConsumed = false
+}
+val robolectricSdk32: Configuration by configurations.creating {
+  isTransitive = false
+  isCanBeConsumed = false
+}
+
+dependencies {
+  robolectricSdk34(libs.robolectric.android.all.sdk34)
+  robolectricSdk32(libs.robolectric.android.all.sdk32)
+}
+
+// Espresso pulls in protobuf-lite 3.0.1, which clashes with the protobuf Firestore uses and
+// crashes the Firestore emulator tests with a NoSuchMethodError in the test APK.
+configurations.named("androidTestImplementation") {
+  exclude(group = "com.google.protobuf", module = "protobuf-lite")
+}
+
+val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")
+
+val prefetchRobolectricJars by
+    tasks.registering(Sync::class) {
+      from(robolectricSdk34, robolectricSdk32)
+      into(robolectricJarsDir)
+    }
+
 tasks.withType<Test> {
   // Configure Jacoco for each tests
   configure<JacocoTaskExtension> {
     isIncludeNoLocationClasses = true
     excludes = listOf("jdk.internal.*")
   }
+
+  dependsOn(prefetchRobolectricJars)
+  systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
 }
 
 tasks.register("jacocoTestReport", JacocoReport::class) {

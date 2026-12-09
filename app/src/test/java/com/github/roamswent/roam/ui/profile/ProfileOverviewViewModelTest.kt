@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -25,6 +26,11 @@ import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +44,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -46,6 +53,10 @@ import org.junit.Test
 class ProfileOverviewViewModelTest {
   private val dispatcher = StandardTestDispatcher()
   private val store = ViewModelStore()
+  private val zurich = ZoneId.of("Europe/Zurich")
+  // Saturday 2026-12-05 at noon in Zurich.
+  private val fixedClock =
+      Clock.fixed(LocalDateTime.of(2026, 12, 5, 12, 0).atZone(zurich).toInstant(), zurich)
 
   @Before
   fun setUp() {
@@ -181,6 +192,101 @@ class ProfileOverviewViewModelTest {
         assertTrue(viewModel.uiState.value.hasLoaded)
         assertFalse(viewModel.uiState.value.hasError)
         assertTrue(viewModel.uiState.value.showcase.isEmpty())
+      }
+
+  @Test
+  fun load_exposesActivityFromAlreadyLoadedGuides() =
+      runTest(dispatcher) {
+        val guides =
+            listOf(
+                guide("morning", "Chillon Castle")
+                    .copy(discoveryDate = zurichMillis(2026, 12, 3, 8)),
+                guide("evening", "Jet d'Eau").copy(discoveryDate = zurichMillis(2026, 12, 3, 21)),
+                guide("other", "Lavaux").copy(discoveryDate = zurichMillis(2026, 12, 1, 12)),
+                guide("legacy", "Old Town").copy(discoveryDate = null),
+            )
+        val repository = mockSavedGuideRepository(guides)
+        val viewModel =
+            createViewModel(savedGuideRepository = repository, clockProvider = { fixedClock })
+
+        assertNull(viewModel.uiState.value.activity)
+        viewModel.load()
+        advanceUntilIdle()
+
+        val activity = viewModel.uiState.value.activity!!
+        assertEquals(LocalDate.of(2026, 12, 5), activity.endDate)
+        assertEquals(ActivityCalendar.DEFAULT_WEEK_COUNT, activity.weeks.size)
+        assertEquals(3, activity.totalScans)
+        val busyDay = activity.dayOf(LocalDate.of(2026, 12, 3))!!
+        assertEquals(listOf("evening", "morning"), busyDay.guides.map(Guide::id))
+        assertEquals(ActivityLevel.TWO, busyDay.level)
+        assertEquals(ActivityLevel.ONE, activity.dayOf(LocalDate.of(2026, 12, 1))!!.level)
+        // The activity reuses the guides of the stats, so the collection is read only once.
+        assertEquals(4, viewModel.uiState.value.stats.monumentsScanned)
+        coVerify(exactly = 1) { repository.getSavedGuides() }
+      }
+
+  @Test
+  fun load_withoutGuides_exposesEmptyActivity() =
+      runTest(dispatcher) {
+        val viewModel = createViewModel(clockProvider = { fixedClock })
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val activity = viewModel.uiState.value.activity!!
+        assertFalse(activity.hasActivity)
+        assertEquals(LocalDate.of(2026, 12, 5), activity.endDate)
+      }
+
+  @Test
+  fun load_usesTimeZoneOfCurrentClockOnEveryLoad() =
+      runTest(dispatcher) {
+        // 23:30 UTC on Dec 3 is Dec 4 in Zurich.
+        val lateUtc = LocalDateTime.of(2026, 12, 3, 23, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        var clock = fixedClock
+        val viewModel =
+            createViewModel(
+                guides = listOf(guide("g1", "Monument").copy(discoveryDate = lateUtc)),
+                clockProvider = { clock },
+            )
+
+        viewModel.load()
+        advanceUntilIdle()
+        assertEquals(
+            1,
+            viewModel.uiState.value.activity!!.dayOf(LocalDate.of(2026, 12, 4))!!.scanCount,
+        )
+
+        clock = fixedClock.withZone(ZoneOffset.UTC)
+        viewModel.load()
+        advanceUntilIdle()
+        val activity = viewModel.uiState.value.activity!!
+        assertEquals(1, activity.dayOf(LocalDate.of(2026, 12, 3))!!.scanCount)
+        assertEquals(0, activity.dayOf(LocalDate.of(2026, 12, 4))!!.scanCount)
+      }
+
+  @Test
+  fun loadFailure_keepsPreviousActivity() =
+      runTest(dispatcher) {
+        val repository = mockk<SavedGuideRepository>()
+        coEvery { repository.getSavedGuides() } returns
+            listOf(
+                guide("g1", "Monument").copy(discoveryDate = zurichMillis(2026, 12, 2, 10))
+            ) andThenThrows
+            IllegalStateException("offline")
+        val viewModel =
+            createViewModel(savedGuideRepository = repository, clockProvider = { fixedClock })
+
+        viewModel.load()
+        advanceUntilIdle()
+        val loaded = viewModel.uiState.value.activity
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.hasError)
+        assertEquals(loaded, viewModel.uiState.value.activity)
+        assertEquals(1, viewModel.uiState.value.activity!!.totalScans)
       }
 
   @Test
@@ -592,6 +698,7 @@ class ProfileOverviewViewModelTest {
       followRepository: FollowRepository? = null,
       publicProfileRepository: PublicProfileRepository? = null,
       showcaseRepository: ShowcaseRepository? = null,
+      clockProvider: () -> Clock = Clock::systemDefaultZone,
   ): ProfileOverviewViewModel =
       (if (followRepository == null && publicProfileRepository == null) {
             ProfileOverviewViewModel(
@@ -600,6 +707,7 @@ class ProfileOverviewViewModelTest {
                 friendRepository = friendRepository,
                 wishlistRepository = wishlistRepository,
                 showcaseRepository = showcaseRepository,
+                clockProvider = clockProvider,
             )
           } else {
             ProfileOverviewViewModel(
@@ -610,6 +718,7 @@ class ProfileOverviewViewModelTest {
                 followRepository = followRepository,
                 publicProfileRepository = publicProfileRepository,
                 showcaseRepository = showcaseRepository,
+                clockProvider = clockProvider,
             )
           })
           .also { store.put("overview-${System.identityHashCode(it)}", it) }
@@ -623,6 +732,9 @@ class ProfileOverviewViewModelTest {
             AchievementEvaluationResult(emptyList(), evaluateResult)
         coEvery { evaluator.getProgress() } returns progressResult
       }
+
+  private fun zurichMillis(year: Int, month: Int, day: Int, hour: Int): Long =
+      LocalDateTime.of(year, month, day, hour, 0).atZone(zurich).toInstant().toEpochMilli()
 
   private fun mockSavedGuideRepository(guides: List<Guide>): SavedGuideRepository =
       mockk<SavedGuideRepository>().also { repo ->

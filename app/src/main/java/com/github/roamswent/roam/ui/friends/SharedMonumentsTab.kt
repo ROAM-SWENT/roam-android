@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +45,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
+import com.github.roamswent.roam.ui.components.cardBackgroundColor
+import com.github.roamswent.roam.ui.components.textPrimaryColor
 import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.secondaryText
 import com.github.roamswent.roam.ui.theme.softAccentContainer
@@ -80,8 +83,9 @@ internal fun SharedMonumentsList(
 ) {
   if (state.isLoading && state.cards.isEmpty()) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-      CircularProgressIndicator(
-          modifier = Modifier.semantics { testTag = C.Tag.friends_initial_loading }
+      RoamLoadingIndicator(
+          message = stringResource(R.string.loading_shared_monuments),
+          testTag = C.Tag.friends_initial_loading,
       )
     }
     return

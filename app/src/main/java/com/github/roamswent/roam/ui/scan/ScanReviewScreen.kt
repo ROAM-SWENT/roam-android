@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 
 package com.github.roamswent.roam.ui.scan
 
@@ -67,6 +68,7 @@ import com.github.roamswent.roam.ui.loading.ExploreOptInUiState
 import com.github.roamswent.roam.ui.loading.ExploreUnavailableReason
 import com.github.roamswent.roam.ui.monumentDetail.MonumentDetailScreen
 import com.github.roamswent.roam.ui.monumentDetail.MonumentDetailSharingState
+import com.github.roamswent.roam.ui.monumentDetail.rememberGuideTtsBinding
 import com.github.roamswent.roam.ui.scan.components.ExpressiveFloatingButton
 import com.github.roamswent.roam.ui.theme.CameraOverlayContent
 import com.github.roamswent.roam.ui.theme.CameraOverlayScrim
@@ -112,10 +114,14 @@ fun ScanReviewScreen(
 ) {
   if (state is ScanReviewUiState.Sent) {
     var isShareDialogOpen by remember { mutableStateOf(false) }
+    val ttsBinding = rememberGuideTtsBinding(state.guide)
     MonumentDetailScreen(
         image = rememberAsyncImagePainter(state.uri),
         guide = state.guide,
-        onBackClick = onHomeClick,
+        onBackClick = {
+          ttsBinding.onStopClick()
+          onHomeClick()
+        },
         isFavorite = isFavorite,
         onFavoriteClick = onFavoriteClick,
         showFavoriteError = showFavoriteError,
@@ -139,6 +145,7 @@ fun ScanReviewScreen(
         showSharingError = showSharingError,
         onSharingErrorShown = onSharingErrorShown,
         showSharingControls = savedGuideId != null,
+        ttsBinding = ttsBinding,
     )
     if (isShareDialogOpen && savedGuideId != null) {
       GuideSharingDialog(

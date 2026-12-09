@@ -52,9 +52,7 @@ internal fun GuideHeader(guide: MonumentGuide) {
         color = MaterialTheme.guideHeading,
         modifier = Modifier.testTag(C.Tag.monument_detail_title).semantics { heading() },
     )
-    guide.overview
-        ?.takeIf { it.isNotBlank() }
-        ?.let { GuideBody(it, Modifier.testTag(C.Tag.monument_detail_overview)) }
+    GuideOverview(guide.overview, Modifier.testTag(C.Tag.monument_detail_overview))
     GuideMatchBadge((guide.confidence * 100).roundToInt())
   }
 }
@@ -77,11 +75,7 @@ private fun GuideMatchBadge(percent: Int) {
 internal fun GuideContent(guide: MonumentGuide) {
   Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
     if (guide.history.isNotBlank()) {
-      GuideParagraph(
-          title = stringResource(R.string.monument_detail_history_title),
-          content = guide.history,
-          contentTag = C.Tag.monument_detail_history,
-      )
+      GuideHistory(guide.history, Modifier.testTag(C.Tag.monument_detail_history))
     }
     val facts = guide.facts.map { it.replace(factBullet, "") }.filter(String::isNotBlank)
     if (facts.isNotEmpty()) {
@@ -105,7 +99,7 @@ internal fun GuideContent(guide: MonumentGuide) {
       GuideParagraph(
           title = stringResource(R.string.monument_detail_culture_title),
           content = guide.culture,
-          contentTag = C.Tag.monument_detail_culture,
+          contentModifier = Modifier.testTag(C.Tag.monument_detail_culture),
       )
     }
     guide.sections.forEach { section ->
@@ -121,11 +115,23 @@ internal fun GuideContent(guide: MonumentGuide) {
   }
 }
 
+/** Renders the general description when the saved guide provides one. */
 @Composable
-private fun GuideParagraph(title: String, content: String, contentTag: String) {
+internal fun GuideOverview(overview: String?, modifier: Modifier = Modifier) {
+  overview?.takeIf { it.isNotBlank() }?.let { GuideBody(it, modifier) }
+}
+
+/** Renders history in the full guide and the expanded Explore preview. */
+@Composable
+internal fun GuideHistory(history: String, contentModifier: Modifier = Modifier) {
+  GuideParagraph(stringResource(R.string.monument_detail_history_title), history, contentModifier)
+}
+
+@Composable
+private fun GuideParagraph(title: String, content: String, contentModifier: Modifier) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     GuideHeading(title)
-    GuideBody(content, Modifier.testTag(contentTag))
+    GuideBody(content, contentModifier)
   }
 }
 

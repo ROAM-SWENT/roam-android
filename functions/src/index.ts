@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -17,12 +18,14 @@ import {
   selectedRecipients,
 } from "./monument-share-message.js";
 import { deleteAccount } from "./account-deletion.js";
+import { unlockAchievement } from "./achievements.js";
+import { onAchievementUnlocked, onMonumentDiscovered } from "./xp.js";
 
 if (getApps().length === 0) initializeApp();
 
 const firestore = getFirestore();
 
-export { deleteAccount };
+export { deleteAccount, onAchievementUnlocked, onMonumentDiscovered, unlockAchievement };
 
 /**
  * Sends a high-priority data push when a new pending friend-request document is created.
@@ -107,6 +110,12 @@ export const sendMonumentShareNotification = onDocumentWritten(
   },
 );
 
+/**
+ * Notifies newly added recipients of a saved guide share. The before and after values are the
+ * Firestore document data, with undefined representing a missing document. Deleted guides,
+ * missing names, and writes adding no recipients produce no notification. A missing sender
+ * username or a failed lookup or multicast rejects the promise.
+ */
 export async function processMonumentShareWrite(
   ownerUid: string,
   guideId: string,
@@ -166,6 +175,10 @@ function defaultNotificationDependencies(): NotificationDependencies {
   };
 }
 
+/**
+ * Derives recipient additions from selected friends or accepted friendships. An unchanged
+ * all-friends audience and transitions away from all-friends produce no additions.
+ */
 async function newlySharedRecipients(
   firestore: Firestore,
   ownerUid: string,
@@ -202,6 +215,10 @@ async function newlySharedRecipients(
   return [...new Set(current)].filter((uid) => uid !== ownerUid && !previous.has(uid));
 }
 
+/**
+ * Sends the same data payload to the recipient's registered installations in batches of 500.
+ * Removes installations that messaging reports as invalid or unregistered.
+ */
 async function sendToRecipient(
   firestore: Firestore,
   sendEachForMulticast: NotificationDependencies["sendEachForMulticast"],

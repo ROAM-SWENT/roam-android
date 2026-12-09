@@ -2,6 +2,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 package com.github.roamswent.roam.model.ai
@@ -75,6 +76,16 @@ class PromptBuilderTest {
   }
 
   @Test
+  fun guidePromptAsksForAConservativeWikidataId() {
+    val line =
+        PromptBuilder.guidePrompt(french, null).lines().single { it.startsWith("- wikidataId:") }
+    assertTrue(line.contains("only for a well-known monument whose identifier you know exactly"))
+    assertTrue(line.contains("use null when in doubt: a wrong identifier is worse than none"))
+    assertTrue(line.contains("The QID of a related item"))
+    assertTrue(line.contains("the city, the district, a larger site containing the monument"))
+  }
+
+  @Test
   fun guidePromptKeepsMonumentCoordinateInstructionsUnchanged() {
     val prompt = PromptBuilder.guidePrompt(french, null)
     assertTrue(
@@ -101,6 +112,13 @@ class PromptBuilderTest {
   fun guidePromptUsesTheRequestedLanguage() {
     val prompt = PromptBuilder.guidePrompt(french, null)
     assertTrue(prompt.contains("Write the text fields in fr."))
+  }
+
+  @Test
+  fun guidePromptRequestsBcp47LanguageTag() {
+    val prompt = PromptBuilder.guidePrompt(french, null)
+    val line = prompt.lines().single { it.startsWith("- language:") }
+    assertTrue(line.contains("BCP-47"))
   }
 
   @Test
@@ -222,6 +240,15 @@ class PromptBuilderTest {
   fun sanitizeLanguageFallsBackToEnglishOnBlankInput() {
     assertEquals("en", PromptBuilder.sanitizeLanguage(""))
     assertEquals("en", PromptBuilder.sanitizeLanguage("   "))
+  }
+
+  @Test
+  fun sanitizeLanguageUsesFallbackWhenRawIsInvalid() {
+    assertEquals("de", PromptBuilder.sanitizeLanguage("de", fallback = "fr"))
+    assertEquals("fr", PromptBuilder.sanitizeLanguage("français", fallback = "fr"))
+    assertEquals("pt-BR", PromptBuilder.sanitizeLanguage("français", fallback = " pt-BR "))
+    assertEquals("en", PromptBuilder.sanitizeLanguage("français", fallback = "invalid tag"))
+    assertEquals("en", PromptBuilder.sanitizeLanguage("français", fallback = "  "))
   }
 
   @Test

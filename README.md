@@ -3,7 +3,7 @@
 
 > **Discover the story behind every place.**
 
-Roam is an Android application that turns a smartphone into a personal, AI-powered tourist guide. Travelers can simply take a picture of a monument or landmark and receive a concise guide explaining what it is, its history, interesting facts, and its cultural significance.
+Roam is an Android application that turns a smartphone into a personal, AI-powered tourist guide. Travelers can take or select a photo of a monument or landmark and receive a concise guide explaining what it is, its history, interesting facts, and its cultural significance.
 
 Instead of searching the web, reading long articles, or joining a guided tour, Roam makes discovering a place as simple as taking a photo.
 
@@ -21,12 +21,12 @@ The application primarily targets:
 
 The core interaction is intentionally simple:
 
-1. The user takes a picture of a monument or landmark.
-2. Roam optionally retrieves the user's approximate location.
-3. The image, location, and user preferences are sent to a vision-capable AI model.
+1. The user takes a picture of a monument or landmark or selects one from the gallery.
+2. Roam can use the device location for a camera photo or the location embedded in a gallery photo.
+3. The image, available location, and guide preferences are sent to a vision-capable AI model.
 4. The monument is identified.
 5. Roam generates a concise and personalized tourist guide.
-6. The user can save the discovery to their personal collection.
+6. Roam saves the discovery to the user's personal collection when guide generation succeeds.
 
 ---
 
@@ -34,9 +34,9 @@ The core interaction is intentionally simple:
 
 ### Monument Discovery
 
-Users can photograph a monument or landmark directly from the application.
+Users can photograph a monument or landmark directly from the application or select a photo from the gallery.
 
-Roam uses the photograph as the main input for monument identification. If the user grants location permission, approximate GPS coordinates are also provided to improve identification, particularly for visually similar landmarks.
+Roam uses the photograph as the main input for monument identification. Location can improve identification, particularly for visually similar landmarks. Camera scans use device location when permission is granted. Gallery scans can use the photo's embedded location when available.
 
 Once the monument has been identified, Roam generates a tourist guide containing information such as:
 
@@ -45,11 +45,11 @@ Once the monument has been identified, Roam generates a tourist guide containing
 - Interesting facts
 - Cultural context
 
-The generated content can be adapted to the user's preferences.
+The generated content can be adapted to the user's preferences. Guides can also be read aloud using Android's built-in Text-to-Speech.
 
 ### Personal Collection
 
-Users can save discoveries to their personal collection.
+Roam saves generated guides to the user's personal collection.
 
 A saved discovery contains:
 
@@ -60,13 +60,13 @@ A saved discovery contains:
 - Discovery date
 - Favorite status
 
-Users can browse their collection and revisit previously discovered monuments.
+Users can browse and search their saved guides, mark favorites, and add landmarks to a Wishlist for future visits. Explore shows saved discoveries, shared discoveries, Wishlist entries, and nearby recommendations on a map.
 
 ### Personalization
 
 Users can configure preferences reflecting the type of information they are interested in.
 
-These preferences are included when generating guides so that Roam can adapt its content to different types of travelers.
+These preferences are included when generating guides so that Roam can adapt its content to different types of travelers. Profiles show scan activity, XP, levels, and achievements, and users can curate a showcase of discoveries.
 
 ### Social Features
 
@@ -74,22 +74,20 @@ Roam supports multiple users and allows travelers to share discoveries with frie
 
 Users can:
 
-- Add friends using a username or share link
-- Share selected discoveries with selected friends
-- Browse discoveries shared by friends
-- Like shared discoveries
-- Comment on shared discoveries
-- Save a friend's shared discovery to their own collection
+- Find users by username, send and respond to friend requests, and follow public profiles
+- Share eligible discoveries with selected friends, all friends, or all followers of a public account
+- Read shared guides and add their landmarks to the Wishlist
+- View the friends leaderboard and receive notifications for friend requests and shared discoveries
 
 A user's collection is **private by default**. Sharing is always an explicit action by the user.
 
-When a monument is shared, only city-level location information is exposed to friends.
+Authorized recipients can read the shared guide, including its stored coordinates when available.
 
 ### Offline Mode
 
 Roam is designed to remain useful while traveling with limited or unavailable connectivity.
 
-Previously saved discoveries remain available offline, including their:
+Previously cached discoveries remain available offline, including their:
 
 - Photos
 - Generated guides
@@ -97,39 +95,45 @@ Previously saved discoveries remain available offline, including their:
 - Dates
 - Favorite status
 
-Users can browse their collection and modify supported local data while offline. Changes are synchronized once connectivity returns.
+Users can browse cached collection items and make supported edits, such as changing favorite status. Firestore synchronizes queued writes once connectivity returns. Explore uses a bundled world basemap and can show cached personal discoveries while offline.
 
 Features that inherently require cloud access are unavailable offline, including:
 
 - Scanning and identifying a new monument
 - Generating a new AI guide
-- Loading the social feed
+- Opening Friends to browse shared discoveries
 - Sharing discoveries
-- Likes and comments
-- Searching for nearby landmarks (landmarks already loaded stay available)
+- Searching for nearby landmarks (results from the current session can remain available)
 
 ---
 
 ## Architecture
 
-Roam follows an Android client + managed cloud services architecture and does not require a custom application backend.
+Roam follows an Android client + managed cloud services architecture. The repository contains one Android Gradle module (`:app`), a TypeScript Firebase Cloud Functions project (`functions/`), and Firestore rules and indexes (`firebase/firestore/`).
 
-The Android application communicates with Firebase services for authentication, persistence, synchronization, and AI access.
+The Android client uses **Model–View–ViewModel (MVVM)**.
+
+- `ui/` contains Compose screens, navigation, and feature ViewModels. Home shows recent scans, Scan and guide detail handle discovery and playback, Collection manages saved guides and the Wishlist, Explore combines map sources, and Friends, Profile, and Settings handle social features, progress, and preferences, including language and theme. Shared controls and the bottom dock live in `ui/components/`, with Material 3 styling in `ui/theme/`.
+- `model/` contains data models such as guides, profiles, and Wishlist entries, plus repository interfaces and implementations. Repositories wrap Firestore, Firebase Authentication, Gemini, Wikidata, and Android services. Firestore caches account data locally, while DataStore and SharedPreferences store on-device settings.
+- `MainActivity` and feature routes wire repositories into ViewModels and allow tests to supply replacements. Composables forward user actions to ViewModels, which use coroutines to call repository interfaces and expose observable UI state through `StateFlow` for Compose to render.
+
+Firebase Cloud Functions handle account deletion, XP and achievement processing, and push notifications for friend requests and monument shares.
 
 ### Technology Stack
 
 | Component | Technology |
 |---|---|
-| Platform | Android |
-| Cloud platform | Firebase |
-| Authentication | Firebase Authentication |
+| Platform | Android, Kotlin, Gradle |
+| UI and state | Jetpack Compose, Material 3, Navigation Compose, AndroidX ViewModel, Kotlin coroutines and Flow |
+| Cloud platform | Firebase Cloud Functions (TypeScript), Cloud Messaging, App Check |
+| Authentication | Firebase Authentication, Android Credential Manager for Google Sign-In |
 | Database | Cloud Firestore |
 | AI | Gemini via Firebase AI Logic |
-| Location | Android location services / GPS |
+| Location and maps | Google Play services location, Google Maps SDK for Android via Maps Compose |
 | Nearby landmarks | Wikidata Query Service (v2) |
-| Image input | Smartphone camera |
-| Offline persistence | Cloud Firestore offline persistence |
-| Future audio guide | Android Text-to-Speech |
+| Image input | CameraX and the Android photo picker |
+| Local persistence | Cloud Firestore persistent cache, DataStore, SharedPreferences |
+| Audio guide | Android Text-to-Speech |
 
 ### AI Integration
 
@@ -138,7 +142,7 @@ Roam uses a vision-capable Gemini model through the **Firebase AI Logic SDK**.
 The AI request can contain:
 
 - The monument photograph
-- GPS coordinates, if permission has been granted
+- Device coordinates, with permission, or coordinates embedded in a gallery photo
 - The user's preference profile
 
 The model uses this context to identify the monument and generate an appropriate tourist guide.
@@ -147,17 +151,19 @@ AI access is performed through Firebase rather than by embedding a Gemini API ke
 
 ### Nearby Landmarks
 
-Explore offers All, Mine, Friends, and Nearby filters. The chosen category and friend are saved per account on the device. Friends groups and counts shared monuments by Wikidata ID. When both guides lack an ID, they can share a group if their normalized names match and the scan is within 50 m of the group's anchor.
+Explore can display any combination of Mine, Friends, Nearby, and Wishlist markers. **All** restores every source and resets the friend selection to Everyone. The Friends row can show several friends at once. **Everyone** clears the friend choices and keeps the active categories. Filter selections are saved per account on the device. The Friends summary and Nearby recommendations can be hidden and restored independently of their markers. The Nearby card can also expand to the same height as a monument preview. Explore groups visible scans by Wikidata ID when a group includes a shared scan. A guide without an ID joins a known monument only when its normalized name and location within 50 m match a single Wikidata ID. Other guides without an ID group by normalized name and distance from the group's first scan. A mixed stack is anchored at the user's scan and opens their saved guide from **View guide**. The Friends summary counts distinct groups shared by the selected friends. If shared monuments fail to load while Friends is included, Explore shows an error alongside any available results.
+
+Nearby recommendations appear as pins at Google Maps zoom level 12 and above. Zooming changes map visibility while the Nearby sheet uses the existing search results. Tapping a recommendation centers and selects its map marker, zooming in if needed. Unselected markers are drawn from top to bottom as personal scans and mixed stacks, shared scans and friend-only stacks, Wishlist pins, then Nearby pins. Matching Nearby recommendations select the existing visible scan or Wishlist pin. Every selected monument uses the default map pin above the other markers. Wishlist markers use the regular Explore monument artwork and coordinates stored with the entry or available in existing Explore data. The Wishlist filter reuses matching personal and shared scan markers, including their stacks and guide actions. Entries with no matching scan use the regular Explore monument artwork.
 
 With location permission, Explore recommends landmarks from [Wikidata](https://www.wikidata.org/). The Nearby sheet shows the search radius and distances and marks recommendations in the user's collection when a saved guide has the same Wikidata ID.
 
 Data flow:
 
 1. `ExploreViewModel` follows the user's position (`LocationProvider.locationUpdates()`, balanced power accuracy, about every 30 seconds or 100 m) while the Explore UI observes `nearbyLandmarks` and location permission is granted.
-2. For each position it asks a `NearbyLandmarkRepository`. `CachingNearbyLandmarkRepository` reuses the last search while the user is within 500 m of it and it is less than 15 minutes old, and runs one request at a time. The sheet's refresh action bypasses that cache and retains the last results while the request runs or if it fails.
+2. It sends the latest position to a `NearbyLandmarkRepository` after any in-flight search finishes. `CachingNearbyLandmarkRepository` reuses the last search while the user is within 500 m of it and it is less than 15 minutes old, and runs one request at a time. The sheet's refresh action bypasses that cache and retains the last results while the request runs or if it fails.
 3. `WikidataNearbyLandmarkRepository` sends a SPARQL query to the Wikidata Query Service v2 (`https://query-next.wikidata.org/sparql`) for at most 40 landmarks within 2 km, ranked by number of Wikipedia articles, and returns their Wikidata ID, name, position and short description.
 
-These limits are tunable in `NearbySearchPolicy`. The ViewModel only depends on the repository interface, and no Firestore data, rules or indexes are involved.
+These limits are tunable in `NearbySearchPolicy`. The ViewModel depends on the repository interface for Nearby searches. These searches use Wikidata, while friend and Wishlist pins use Firestore-backed repositories.
 
 **Data sent to Wikimedia:** each search sends the Wikimedia Foundation, which runs the Wikidata Query Service, the user's position rounded to 3 decimal places (about 110 m), the device language, and a User-Agent naming the app and its version. The exact position, the user's account and any ROAM data are never sent. Wikidata content is public domain (CC0).
 
@@ -169,20 +175,17 @@ Cloud Firestore stores application data such as:
 
 - User profiles
 - Saved monuments
-- Friend relationships
-- Shared discoveries
-- Likes
-- Comments
+- Friendships, follows, and blocks
+- Sharing settings and Wishlist entries
+- XP, achievements, and leaderboard data
 
 ### Images
 
 Saved monument photographs are stored as compressed binary data using Firestore's native `bytes` type.
 
-Before storage, photographs are resized to approximately **1024 px on their longest side** and compressed as JPEG images.
+Before storage, photographs are resized to at most **1024 px on their longest side** and compressed as JPEG images.
 
-Each photograph is stored separately from its associated monument data. This prevents browsing the collection from automatically downloading every stored image.
-
-The application must ensure that stored documents remain below Firestore's document-size limit.
+Each photograph is stored in the same document as its saved guide. The app checks the estimated document size against Firestore's 1 MiB limit before saving.
 
 ---
 
@@ -190,7 +193,7 @@ The application must ensure that stored documents remain below Firestore's docum
 
 Authentication is handled through Firebase Authentication.
 
-Google Sign-In is the primary authentication method. Email/password authentication may also be supported.
+Roam supports Google Sign-In and email/password registration and sign-in, including password reset.
 
 Firestore Security Rules are used to isolate user data. Private collections must only be accessible to their respective owners unless the user explicitly shares a discovery.
 
@@ -200,8 +203,8 @@ Roam follows the following privacy principles:
 - Sharing is opt-in.
 - Location permission is optional.
 - Monument scanning still works when location permission is denied.
-- Shared discoveries expose only the location information intended for sharing.
-- Nearby landmark searches send only an approximate position (about 110 m) and the device language to Wikidata (see [Nearby Landmarks](#nearby-landmarks)).
+- Authorized recipients can access saved coordinates on a guide the owner shares.
+- Nearby landmark searches send an approximate position (about 110 m), the device language, and the app User-Agent to Wikidata.
 
 ---
 
@@ -211,11 +214,11 @@ Roam makes use of smartphone sensors to improve the discovery experience.
 
 ### Camera
 
-The camera is the primary sensor used by Roam. A photograph of a monument or landmark provides the main input for AI-based identification.
+The camera is the primary sensor used by Roam. A photograph of a monument or landmark provides the main input for AI-based identification. A gallery photo can be used in the same discovery flow.
 
 ### Location
 
-With the user's permission, Roam retrieves an approximate GPS location when a photograph is taken.
+With the user's permission, Roam can use device location for a camera scan. For gallery scans, Roam uses the photo's location metadata when available.
 
 Location information can:
 
@@ -223,27 +226,8 @@ Location information can:
 - Help distinguish visually similar landmarks
 - Be associated with saved discoveries
 - Find real-world landmarks around the user on Explore
-- Support future location-based features
 
 Location access is optional, and the core scanning flow remains available when permission is denied.
-
----
-
-## Future Extensions
-
-The initial version focuses on the core monument discovery, collection, personalization, offline, and social experiences.
-
-Possible future extensions include:
-
-### Audio Guides
-
-Generated guides could be read aloud using Android's built-in Text-to-Speech capabilities, turning Roam into a personalized audio guide without requiring an additional cloud service.
-
-### Discovery Map
-
-Saved monument locations could be displayed on a map, allowing users to visualize their discoveries and potentially those shared by friends.
-
-These features are considered extensions and are not part of the initial core functionality.
 
 ---
 
@@ -274,7 +258,7 @@ User stories are grouped into the following epics:
 
 The user interface and user experience are designed collaboratively in Figma.
 
-**Figma:** [https://www.figma.com/files/folder/662421157](https://www.figma.com/folder_invite/redeem/r9O7AdzImdYfddSM6y36iI)
+**Figma:** [Roam M3 design](https://www.figma.com/design/hfE493MAlBTSFL3CnFf2ya/Roam-M3) · [Project folder](https://www.figma.com/folder_invite/redeem/r9O7AdzImdYfddSM6y36iI)
 
 ---
 
@@ -284,10 +268,11 @@ The user interface and user experience are designed collaboratively in Figma.
 
 Before building Roam, make sure you have:
 
-- Android Studio
-- A compatible Android SDK
-- JDK configured for the project
-- Access to the project's Firebase configuration
+- Android Studio with Android SDK Platform 37 and, for emulator testing, Android Emulator and Platform-Tools (`adb`).
+- JDK 17 for Gradle, as in CI. The project uses the checked-in Gradle wrapper.
+- An Android device or emulator running Android 10 (API 29) or newer. Use a Google APIs emulator image for Google Play services.
+- Access to the project's Firebase configuration and a Maps SDK for Android API key.
+- For Firebase emulator tests, install the Firebase CLI and use JDK 21 for the Firestore emulator, as in CI. The Cloud Functions tests also use Node.js 22.
 
 ### Clone the Repository
 
@@ -296,11 +281,27 @@ git clone https://github.com/ROAM-SWENT/roam-android.git
 cd roam-android
 ```
 
+### Configure Firebase and Maps
+
+1. Obtain `google-services.json` for the Firebase Android app `com.github.roamswent.roam` and place it in `app/`.
+2. In the repository root, add `MAPS_API_KEY=<your Maps SDK for Android key>` to `local.properties`. Enable Maps SDK for Android in the key's Google Cloud project. Android Studio normally sets the SDK path in the same file. Keep both local configuration files out of Git.
+3. If you are using your own Firebase project, register the Android app, enable Google and Email/Password in Authentication, create a Firestore database, and enable Firebase AI Logic with the Gemini Developer API backend. Register the debug signing fingerprints (available from `./gradlew signingReport`) for Google Sign-In and App Check, and download the updated `google-services.json`. Roam uses the shared debug keystore in `app/`.
+4. For a separate Firebase project, sign in with the Firebase CLI and deploy the repository's Firestore rules and indexes. Deploy Cloud Functions to enable notifications, account deletion, XP, and achievements. The CLI account needs deployment access to that project. Run these commands from the repository root, replacing `YOUR_FIREBASE_PROJECT_ID` with your development project's ID.
+
+```bash
+firebase login
+firebase deploy --only firestore --project YOUR_FIREBASE_PROJECT_ID
+npm --prefix functions ci
+firebase deploy --only functions --project YOUR_FIREBASE_PROJECT_ID
+```
+
 ### Build the Project
 
 ```bash
-./gradlew build
+./gradlew assembleDebug
 ```
+
+On Windows, use `gradlew.bat` (from PowerShell, `.\gradlew.bat`) in place of `./gradlew`. Open the project in Android Studio, select the `app` run configuration, and run on a compatible emulator or device. To use live Gemini scans on an emulator, register its App Check debug token as described below.
 
 ### Run Checks
 
@@ -308,15 +309,41 @@ Before submitting a pull request, run:
 
 ```bash
 ./gradlew check
+./gradlew ktfmtCheck
 ```
 
-The project can then be opened and run from Android Studio on a compatible emulator or Android device.
+The debug JVM suite in `app/src/test/` uses JUnit for unit tests and Robolectric for Android and Compose UI tests. Run it on its own with `./gradlew testDebugUnitTest`. Run Android lint separately with `./gradlew lintDebug`.
+
+Instrumented tests in `app/src/androidTest/` cover Compose UI and end-to-end journeys, device camera behavior, and Firebase repository integration. Start the Firebase emulators from the repository root with JDK 21:
+
+```bash
+firebase emulators:start --project demo-roam-rules --only auth,firestore
+```
+
+Boot an Android emulator with an emulated back camera (CI uses a Pixel 6 profile with a Google APIs API 34 image). In a separate terminal, forward the emulator ports and run the tests:
+
+```bash
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:8080 tcp:8080
+./gradlew connectedDebugAndroidTest
+```
+
+Run `./gradlew jacocoTestReport` after the unit tests and, for combined coverage, the instrumented tests. The JaCoCo task uses existing test results and writes HTML and XML reports to `app/build/reports/jacoco/jacocoTestReport/`.
+
+With the Firebase emulators from the Android test run stopped, run the Firestore rules and Cloud Functions suites from the repository root:
+
+```bash
+firebase emulators:exec --project demo-roam-rules --only auth,firestore "node firebase/firestore/test-rules.mjs"
+npm --prefix functions ci
+npm --prefix functions test
+npm --prefix functions run test:integration
+```
 
 ### Firebase App Check in Debug Builds
 
 Gemini calls are protected by Firebase App Check. Debug builds choose the App Check provider at runtime:
 
-- **Real device**: Play Integrity. Debug APKs shared with testers work without any setup.
+- **Real device**: Play Integrity. Testers using the project's configured debug APK can use the device provider without registering a debug token.
 - **Emulator**: the App Check debug provider, because emulators cannot pass Play Integrity. Each emulator needs its debug token registered once. Until then, the monument scan fails with "The service is busy".
 
 To register your emulator's debug token:
@@ -333,11 +360,13 @@ The token stays valid until you wipe the emulator's data or uninstall the app; a
 
 ## Development Workflow
 
-Development is performed through feature branches and pull requests.
+Development is performed through feature branches and pull requests. Existing branches commonly use `feature/` or `feat/` for features and `fix/` for fixes, often with an issue number and a short description.
 
 Direct pushes to `main` are not allowed. Changes must be reviewed before being merged, and required CI checks must pass.
 
-Detailed development conventions and instructions for coding agents are documented in [`AGENTS.md`](./AGENTS.md).
+Keep each PR focused and use Conventional Commits with a lowercase, imperative subject of at most 50 characters, such as `feat: add photo capture`. Include unit tests for new code and run the checks above, including instrumented tests for covered features.
+
+Follow the Kotlin formatting and MVVM conventions in [`AGENTS.md`](./AGENTS.md). For UI changes, match the approved Roam M3 design, link the frame in the PR description, and verify English and French in both light and dark mode.
 
 Team processes and project decisions are documented in the repository Wiki.
 
@@ -347,7 +376,7 @@ Team processes and project decisions are documented in the repository Wiki.
 
 The repository uses GitHub Actions for continuous integration.
 
-CI verifies the project through automated checks and tests before changes are merged into `main`.
+CI checks Kotlin formatting and Android lint, builds the debug APK, and runs JVM, instrumented, Firestore rules, and Cloud Functions tests. It generates JaCoCo coverage and publishes a rolling `latest-main` debug APK after successful builds on `main`.
 
 Code quality is additionally monitored using SonarCloud.
 

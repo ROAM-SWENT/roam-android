@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 package com.github.roamswent.roam.ui.collection
 
@@ -25,6 +26,10 @@ class FriendCollectionViewModel(
   val uiState: StateFlow<SavedGuidesUiState> = _uiState.asStateFlow()
   private var loadJob: Job? = null
 
+  /**
+   * Collects changes to the owner's shared guides until the ViewModel is cleared or the stream
+   * fails. Calls during an active collection are ignored. Failure is exposed for a later retry.
+   */
   fun load() {
     if (loadJob?.isActive == true) return
     _uiState.update { it.copy(isLoadingGuides = true, guidesError = null) }

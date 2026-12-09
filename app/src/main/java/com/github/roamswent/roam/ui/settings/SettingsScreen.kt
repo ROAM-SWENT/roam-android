@@ -11,16 +11,21 @@ import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,11 +36,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +53,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,16 +79,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.CredentialManager
@@ -88,8 +110,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
+import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
+import com.github.roamswent.roam.model.authentication.AuthRepositoryFirebase
 import com.github.roamswent.roam.model.follow.FirestoreFollowRepository
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
@@ -101,9 +125,12 @@ import com.github.roamswent.roam.model.notification.NotificationInstallationRepo
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
+import com.github.roamswent.roam.model.xp.FirestoreXpRepository
+import com.github.roamswent.roam.model.xp.LazyXpRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -113,22 +140,29 @@ import com.github.roamswent.roam.ui.permission.NotificationPermissionController
 import com.github.roamswent.roam.ui.permission.rememberNotificationPermissionController
 import com.github.roamswent.roam.ui.profile.AchievementsExpandedOverlay
 import com.github.roamswent.roam.ui.profile.ProfileOverviewAchievementsSection
+import com.github.roamswent.roam.ui.profile.ProfileOverviewActivitySection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewContent
 import com.github.roamswent.roam.ui.profile.ProfileOverviewHeader
 import com.github.roamswent.roam.ui.profile.ProfileOverviewShowcaseSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
+import com.github.roamswent.roam.ui.profile.ProfileOverviewXpSection
 import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.profile.ProfileTabSelector
+import com.github.roamswent.roam.ui.profile.XpUiState
+import com.github.roamswent.roam.ui.profile.XpViewModel
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
 import com.github.roamswent.roam.ui.theme.GoogleBrandBlue
-import com.github.roamswent.roam.ui.theme.ScanTeal
 import com.github.roamswent.roam.ui.theme.ScreenBackground
+import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.destructiveContainer
 import com.github.roamswent.roam.ui.theme.destructiveContent
 import com.github.roamswent.roam.ui.theme.isDark
+import com.github.roamswent.roam.ui.theme.permissionGranted
+import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContent
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -163,9 +197,11 @@ fun SettingsScreen(
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     initialTab: ProfileTab = ProfileTab.Overview,
     profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    xpViewModel: XpViewModel? = null,
     isOnline: Boolean = true,
     onSeeAllAchievementsClick: () -> Unit = {},
     onEditShowcaseClick: () -> Unit = {},
+    onMonumentClick: (guideId: String) -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -177,12 +213,16 @@ fun SettingsScreen(
       settingsViewModel
           ?: viewModel {
             SettingsViewModel(
+                authRepository = AuthRepositoryFirebase(),
+                profileRepository = ProfileRepositoryFirebase(),
                 userInterestsRepository = userInterestsRepository,
                 publicProfileRepository =
                     publicProfileRepository ?: FirestorePublicProfileRepository(),
                 notificationInstallationRepository =
                     notificationInstallationRepository
                         ?: FirestoreNotificationInstallationRepository(),
+                pendingAchievementEvaluationStore =
+                    SharedPreferencesPendingAchievementEvaluationStore(context.applicationContext),
             )
           }
   val resolvedOverviewViewModel =
@@ -215,8 +255,13 @@ fun SettingsScreen(
                     ),
             )
           }
+  val resolvedXpViewModel =
+      xpViewModel ?: viewModel { XpViewModel(LazyXpRepository { FirestoreXpRepository() }) }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
   val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
+  val xpUiState by resolvedXpViewModel.uiState.collectAsState()
+  // Live balance: the Cloud Function awards XP a moment after a scan or an unlock.
+  LaunchedEffect(resolvedXpViewModel) { resolvedXpViewModel.observe() }
   var showChangePasswordDialog by remember { mutableStateOf(false) }
   var showDeleteAccountDialog by remember { mutableStateOf(false) }
   var isSettingPassword by remember { mutableStateOf(false) }
@@ -348,8 +393,11 @@ fun SettingsScreen(
         isOnline = isOnline,
         overviewUiState = overviewUiState,
         onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
+        xpUiState = xpUiState,
+        onRetryXp = resolvedXpViewModel::observe,
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
         onEditShowcaseClick = onEditShowcaseClick,
+        onMonumentClick = onMonumentClick,
         hasEmailPasswordProvider = uiState.hasEmailPasswordProvider,
         onChangePasswordClick = {
           resolvedSettingsViewModel.clearPasswordChangeFeedback()
@@ -396,6 +444,40 @@ fun SettingsScreen(
   }
 }
 
+/**
+ * Computes the scroll offset that keeps the viewport at [distanceFromBottom] pixels above the
+ * bottom edge after the scrollable content's maximum offset changes to [newMaxValue].
+ *
+ * @param newMaxValue The updated maximum scroll offset of the container.
+ * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
+ * @return The clamped target scroll offset in `0..newMaxValue`.
+ */
+internal fun targetScrollForBottomAnchor(newMaxValue: Int, distanceFromBottom: Int): Int {
+  val clampedMax = newMaxValue.coerceAtLeast(0)
+  return (clampedMax - distanceFromBottom.coerceAtLeast(0)).coerceIn(0, clampedMax)
+}
+
+/**
+ * Synchronously shifts [scrollState] so it remains [distanceFromBottom] pixels above
+ * [scrollState.maxValue]. Intended to be called from a `.layout` modifier immediately before
+ * `.verticalScroll` so the adjusted offset is applied before placement and draw.
+ *
+ * @param scrollState The [ScrollState] to adjust.
+ * @param distanceFromBottom The previously recorded distance from the bottom edge in pixels.
+ */
+internal fun syncScrollToBottomAnchor(scrollState: ScrollState, distanceFromBottom: Int) {
+  val target = targetScrollForBottomAnchor(scrollState.maxValue, distanceFromBottom)
+  val delta = target - scrollState.value
+  if (delta != 0) {
+    scrollState.dispatchRawDelta(delta.toFloat())
+  }
+}
+
+private data class PendingLanguageScrollAnchor(
+    val targetLanguageTag: String,
+    val distanceFromBottom: Int,
+)
+
 @Composable
 private fun SettingsContent(
     cameraPermissionGranted: Boolean,
@@ -420,12 +502,27 @@ private fun SettingsContent(
     isOnline: Boolean,
     overviewUiState: ProfileOverviewUiState,
     onRefreshOverview: () -> Unit,
+    xpUiState: XpUiState,
+    onRetryXp: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
     onEditShowcaseClick: () -> Unit,
+    onMonumentClick: (guideId: String) -> Unit,
 ) {
   var showAddInterestDialog by remember { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
   var isAchievementsExpanded by rememberSaveable { mutableStateOf(false) }
+  val scrollState = rememberScrollState()
+  val currentLanguage =
+      LocalConfiguration.current.locales
+          .toLanguageTags()
+          .substringBefore(',')
+          .substringBefore('-')
+          .lowercase(Locale.ROOT)
+  var pendingAnchor by remember { mutableStateOf<PendingLanguageScrollAnchor?>(null) }
+
+  LaunchedEffect(scrollState.isScrollInProgress) {
+    if (scrollState.isScrollInProgress) pendingAnchor = null
+  }
 
   LaunchedEffect(selectedTab, isOnline) {
     if (selectedTab == ProfileTab.Overview) {
@@ -453,7 +550,18 @@ private fun SettingsContent(
                       Modifier
                     }
                 )
-                .verticalScroll(rememberScrollState())
+                .layout { measurable, constraints ->
+                  val placeable = measurable.measure(constraints)
+                  val anchor = pendingAnchor
+                  if (anchor != null && currentLanguage == anchor.targetLanguageTag) {
+                    if (!scrollState.isScrollInProgress) {
+                      syncScrollToBottomAnchor(scrollState, anchor.distanceFromBottom)
+                    }
+                    pendingAnchor = null
+                  }
+                  layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                }
+                .verticalScroll(scrollState)
                 .statusBarsPadding()
                 .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -465,7 +573,13 @@ private fun SettingsContent(
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.testTag(C.Tag.profile_title),
       )
-      ProfileTabSelector(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+      ProfileTabSelector(
+          selectedTab = selectedTab,
+          onTabSelected = {
+            pendingAnchor = null
+            selectedTab = it
+          },
+      )
       when (selectedTab) {
         ProfileTab.Overview ->
             ProfileOverviewContent(
@@ -477,10 +591,17 @@ private fun SettingsContent(
                         provider = profile.provider,
                         avatarBytes = profile.avatarBytes,
                     ),
+                xpSection = { ProfileOverviewXpSection(uiState = xpUiState, onRetry = onRetryXp) },
                 statsSection = {
                   ProfileOverviewStatsSection(
                       uiState = overviewUiState,
                       onRetry = onRefreshOverview,
+                  )
+                },
+                activitySection = {
+                  ProfileOverviewActivitySection(
+                      uiState = overviewUiState,
+                      onMonumentClick = onMonumentClick,
                   )
                 },
                 achievementsSection = {
@@ -529,7 +650,16 @@ private fun SettingsContent(
                   themeMode = themeMode,
                   onThemeSelected = onThemeModeSelected,
               )
-              LanguageCard()
+              LanguageCard(
+                  onBeforeLocaleChange = { targetLanguageTag ->
+                    pendingAnchor =
+                        PendingLanguageScrollAnchor(
+                            targetLanguageTag = targetLanguageTag,
+                            distanceFromBottom =
+                                (scrollState.maxValue - scrollState.value).coerceAtLeast(0),
+                        )
+                  }
+              )
             }
       }
     }
@@ -657,7 +787,7 @@ private val languageOptions =
 @SuppressLint("NonObservableLocale")
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun LanguageCard() {
+private fun LanguageCard(onBeforeLocaleChange: (String) -> Unit) {
   Card(
       modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_language_card),
       shape = RoundedCornerShape(20.dp),
@@ -687,6 +817,7 @@ private fun LanguageCard() {
                 val explicitlySelected =
                     !currentLocales.isEmpty && currentLocales[0]?.language == option.languageTag
                 if (!explicitlySelected) {
+                  onBeforeLocaleChange(option.languageTag)
                   AppCompatDelegate.setApplicationLocales(
                       LocaleListCompat.forLanguageTags(option.languageTag)
                   )
@@ -793,7 +924,7 @@ private fun ProfileCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              if (profile.provider == ProfileRepositoryFirebase.PROVIDER_GOOGLE) {
+              if (profile.provider == UserProfile.PROVIDER_GOOGLE) {
                 Text("G", color = GoogleBrandBlue, fontWeight = FontWeight.Bold)
               }
               Text(
@@ -814,7 +945,15 @@ private fun ProfileCard(
       }
       Button(
           onClick = onChangePasswordClick,
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_change_password_button),
+          modifier =
+              Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag(C.Tag.settings_change_password_button),
+          colors =
+              ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.profileTabActiveContainer,
+                  contentColor = MaterialTheme.profileTabActiveContent,
+              ),
       ) {
         Text(
             stringResource(
@@ -823,37 +962,97 @@ private fun ProfileCard(
             )
         )
       }
-      Button(
+      AccountActions(onSignOutClick = onSignOutClick, onDeleteAccountClick = onDeleteAccountClick)
+    }
+  }
+}
+
+/**
+ * Sign out and Delete account side by side when both labels fit their half of the row, each on at
+ * most two lines without splitting a word. Otherwise (narrow phone, long translation, large font
+ * scale) the buttons stack at full width so no label is ever cut off.
+ */
+@Composable
+private fun AccountActions(onSignOutClick: () -> Unit, onDeleteAccountClick: () -> Unit) {
+  val signOut = stringResource(R.string.settings_sign_out)
+  val deleteAccount = stringResource(R.string.settings_delete_account)
+  val measurer = rememberTextMeasurer()
+  val style = MaterialTheme.typography.labelLarge
+  val density = LocalDensity.current
+  BoxWithConstraints(Modifier.fillMaxWidth().testTag(C.Tag.settings_account_actions_row)) {
+    val textRoom = (maxWidth - AccountActionsGap) / 2 - AccountButtonChrome
+    val sideBySide =
+        textRoom > 0.dp &&
+            listOf(signOut, deleteAccount).all { label ->
+              labelFits(label, with(density) { textRoom.roundToPx() }, style, measurer)
+            }
+    val signOutButton: @Composable (Modifier) -> Unit = { modifier ->
+      DestructiveAccountButton(
+          label = signOut,
+          icon = Icons.AutoMirrored.Filled.Logout,
           onClick = onSignOutClick,
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_sign_out_button),
-          shape = RoundedCornerShape(14.dp),
-          colors =
-              ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.destructiveContainer,
-                  contentColor = MaterialTheme.destructiveContent,
-              ),
-      ) {
-        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-        Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.settings_sign_out))
-      }
-      Button(
+          testTag = C.Tag.settings_sign_out_button,
+          modifier = modifier,
+      )
+    }
+    val deleteButton: @Composable (Modifier) -> Unit = { modifier ->
+      DestructiveAccountButton(
+          label = deleteAccount,
+          icon = Icons.Default.Delete,
           onClick = onDeleteAccountClick,
-          modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_delete_account_button),
-          shape = RoundedCornerShape(14.dp),
-          colors =
-              ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.destructiveContainer,
-                  contentColor = MaterialTheme.destructiveContent,
-              ),
-      ) {
-        Icon(Icons.Default.Delete, contentDescription = null)
-        Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.settings_delete_account))
+          testTag = C.Tag.settings_delete_account_button,
+          modifier = modifier,
+      )
+    }
+    if (sideBySide) {
+      Row(horizontalArrangement = Arrangement.spacedBy(AccountActionsGap)) {
+        signOutButton(Modifier.weight(1f))
+        deleteButton(Modifier.weight(1f))
+      }
+    } else {
+      Column(verticalArrangement = Arrangement.spacedBy(AccountActionsGap)) {
+        signOutButton(Modifier.fillMaxWidth())
+        deleteButton(Modifier.fillMaxWidth())
       }
     }
   }
 }
+
+/** True when [label] fits [widthPx] in at most two lines, with every word on a single line. */
+private fun labelFits(
+    label: String,
+    widthPx: Int,
+    style: TextStyle,
+    measurer: TextMeasurer,
+): Boolean {
+  val wordsFit =
+      label
+          .split(' ')
+          .filter { it.isNotEmpty() }
+          .all { word -> measurer.measure(word, style, maxLines = 1).size.width <= widthPx }
+  if (!wordsFit) return false
+  val layout =
+      measurer.measure(
+          label,
+          style,
+          maxLines = 2,
+          constraints = Constraints(maxWidth = widthPx),
+      )
+  return !layout.hasVisualOverflow
+}
+
+private val AccountActionsGap = 12.dp
+private val AccountButtonHorizontalPadding = 12.dp
+private val AccountButtonIconSize = 20.dp
+private val AccountButtonIconGap = 6.dp
+private val AccountButtonBorder = 1.5.dp
+
+/** Width a [DestructiveAccountButton] spends on everything but its label. */
+private val AccountButtonChrome =
+    AccountButtonHorizontalPadding * 2 +
+        AccountButtonIconSize +
+        AccountButtonIconGap +
+        AccountButtonBorder * 2
 
 @Composable
 private fun DeleteAccountDialog(
@@ -1068,6 +1267,33 @@ private fun SettingsPasswordField(
   )
 }
 
+/** A bordered red action (sign out, delete account); see [AccountActions] for its layout. */
+@Composable
+private fun DestructiveAccountButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+  OutlinedButton(
+      onClick = onClick,
+      modifier = modifier.heightIn(min = 48.dp).testTag(testTag),
+      shape = RoundedCornerShape(14.dp),
+      border = BorderStroke(AccountButtonBorder, MaterialTheme.destructiveContent),
+      colors =
+          ButtonDefaults.outlinedButtonColors(
+              containerColor = MaterialTheme.destructiveContainer,
+              contentColor = MaterialTheme.destructiveContent,
+          ),
+      contentPadding = PaddingValues(horizontal = AccountButtonHorizontalPadding, vertical = 8.dp),
+  ) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(AccountButtonIconSize))
+    Spacer(Modifier.size(AccountButtonIconGap))
+    Text(label, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+  }
+}
+
 @Composable
 private fun PermissionsCard(
     cameraPermissionGranted: Boolean,
@@ -1089,21 +1315,28 @@ private fun PermissionsCard(
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
       )
-      PermissionStatus(
-          name = stringResource(R.string.settings_notification_permission),
-          isGranted = notificationPermissionGranted,
-          testTag = C.Tag.settings_notification_permission,
-      )
-      PermissionStatus(
-          stringResource(R.string.settings_camera_permission),
-          cameraPermissionGranted,
-          C.Tag.settings_camera_permission_tag,
-      )
-      PermissionStatus(
-          stringResource(R.string.settings_location_permission),
-          locationPermissionGranted,
-          C.Tag.settings_location_permission_tag,
-      )
+      Column {
+        PermissionTableHeader()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        PermissionStatus(
+            name = stringResource(R.string.settings_notification_permission),
+            icon = Icons.Outlined.Notifications,
+            isGranted = notificationPermissionGranted,
+            testTag = C.Tag.settings_notification_permission,
+        )
+        PermissionStatus(
+            name = stringResource(R.string.settings_camera_permission),
+            icon = Icons.Outlined.PhotoCamera,
+            isGranted = cameraPermissionGranted,
+            testTag = C.Tag.settings_camera_permission_tag,
+        )
+        PermissionStatus(
+            name = stringResource(R.string.settings_location_permission),
+            icon = Icons.Outlined.LocationOn,
+            isGranted = locationPermissionGranted,
+            testTag = C.Tag.settings_location_permission_tag,
+        )
+      }
       OutlinedButton(
           onClick = onManagePermissionsClick,
           modifier = Modifier.fillMaxWidth().testTag(C.Tag.settings_manage_permissions_button),
@@ -1216,27 +1449,69 @@ private fun InterestChip(interest: String, onRemove: () -> Unit) {
 }
 
 @Composable
+private fun PermissionTableHeader() {
+  Row(
+      modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+        text = stringResource(R.string.settings_permissions_column_permission),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.weight(1f).padding(start = PermissionIconSize + PermissionIconGap),
+    )
+    Text(
+        text = stringResource(R.string.settings_permissions_column_status),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+private val PermissionIconSize = 22.dp
+private val PermissionIconGap = 12.dp
+
+/**
+ * One table row: the permission on the left and a granted/denied status icon on the right. The row
+ * is one accessibility node, so a screen reader says "Camera, Granted" in a single stop.
+ */
+@Composable
 private fun PermissionStatus(
     name: String,
+    icon: ImageVector,
     isGranted: Boolean,
     testTag: String = name,
 ) {
-  Column(
-      modifier = Modifier.testTag(testTag),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .semantics(mergeDescendants = true) {}
+              .testTag(testTag),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PermissionIconGap),
   ) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.accentIcon,
+        modifier = Modifier.size(PermissionIconSize),
+    )
     Text(
         text = name,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-
-    Text(
-        text =
-            if (isGranted) stringResource(R.string.settings_permission_granted)
-            else stringResource(R.string.settings_permission_denied),
         style = MaterialTheme.typography.bodyLarge,
-        color = if (isGranted) ScanTeal else MaterialTheme.colorScheme.error,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f),
+    )
+    Icon(
+        imageVector = if (isGranted) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+        contentDescription =
+            stringResource(
+                if (isGranted) R.string.settings_permission_granted
+                else R.string.settings_permission_denied
+            ),
+        tint = if (isGranted) MaterialTheme.permissionGranted else MaterialTheme.colorScheme.error,
+        modifier = Modifier.size(24.dp),
     )
   }
 }

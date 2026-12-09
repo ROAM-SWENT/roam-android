@@ -126,6 +126,7 @@ class FriendsScreenTest {
     }
 
     composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.loading_friends)).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.friends_list).assertCountEquals(0)
   }
 
@@ -183,6 +184,18 @@ class FriendsScreenTest {
       click(Offset(1f, 1f))
     }
     composeTestRule.onAllNodesWithText("Search Result").assertCountEquals(0)
+  }
+
+  @Test
+  fun closeButtonDismissesAddFriendsPanel() {
+    composeTestRule.setContent { SampleAppTheme { FriendsScreen(showAddFriendsInitially = true) } }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_add_close).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Close add friends").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friends_add_close).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_title).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_user_search).assertCountEquals(0)
   }
 
   @Test
@@ -332,6 +345,43 @@ class FriendsScreenTest {
   }
 
   @Test
+  fun blockingFriendRequiresConfirmation() {
+    val friend = FriendUser("friend-id", "Ada")
+    val blocked = mutableListOf<FriendUser>()
+    composeTestRule.setContent {
+      SampleAppTheme { FriendsScreen(friends = listOf(friend), onBlockUser = { blocked.add(it) }) }
+    }
+
+    composeTestRule.onNodeWithContentDescription("More options for Ada").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.friends_block_user).assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithText("Block user?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Cancel").performClick()
+    assertEquals(emptyList<FriendUser>(), blocked)
+
+    composeTestRule.onNodeWithContentDescription("More options for Ada").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.friends_block_user).performClick()
+    composeTestRule.onNodeWithText("Block user").performClick()
+
+    assertEquals(listOf(friend), blocked)
+  }
+
+  @Test
+  fun blockedUsersCanBeUnblocked() {
+    val user = FriendUser("bad", "Eve")
+    val unblocked = mutableListOf<FriendUser>()
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(blockedUsers = listOf(user), onUnblockUser = { unblocked.add(it) })
+      }
+    }
+
+    composeTestRule.onNodeWithText("Blocked users").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Unblock Eve").performClick()
+
+    assertEquals(listOf(user), unblocked)
+  }
+
+  @Test
   fun viewCollectionButtonReportsTheFriend() {
     var clicked: FriendUser? = null
     composeTestRule.setContent {
@@ -424,6 +474,29 @@ class FriendsScreenTest {
         .assert(hasText("#2"))
         .assert(hasText("Traveler"))
         .assert(hasText("3 monuments"))
+  }
+
+  @Test
+  fun leaderboardShowsEachUsersLevel() {
+    val high = LeaderboardEntry("high", "Ada", verifiedMonumentCount = 1, rank = 1, level = 7)
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            leaderboard = listOf(high, self),
+            currentUserUid = "self",
+            hasLoaded = true,
+            hasLoadedLeaderboard = true,
+        )
+      }
+    }
+    openLeaderboard()
+
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.friends_leaderboard_row)[0]
+        .assert(hasText(string(R.string.friends_leaderboard_level, 7)))
+    composeTestRule
+        .onNodeWithTag(C.Tag.friends_leaderboard_current_user_row)
+        .assert(hasText(string(R.string.friends_leaderboard_level, 1)))
   }
 
   @Test
@@ -609,6 +682,9 @@ class FriendsScreenTest {
     openLeaderboard()
 
     composeTestRule.onNodeWithTag(C.Tag.friends_initial_loading).assertIsDisplayed()
+    // The leaderboard names what it loads, not the friends list.
+    composeTestRule.onNodeWithText(string(R.string.loading_leaderboard)).assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(string(R.string.loading_friends)).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(C.Tag.friends_leaderboard_empty).assertCountEquals(0)
   }
 

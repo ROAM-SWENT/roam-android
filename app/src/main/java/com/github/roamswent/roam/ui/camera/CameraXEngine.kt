@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.camera
 
 import android.content.Context
@@ -26,6 +27,10 @@ internal class CameraXEngine(
   private var executor: Executor? = null
   private var bindGeneration = 0
 
+  /**
+   * Binds back-camera preview and capture to [lifecycleOwner] on the main executor when the
+   * provider is ready. A later bind or unbind makes a pending provider callback obsolete.
+   */
   override fun bind(
       context: Context,
       lifecycleOwner: LifecycleOwner,

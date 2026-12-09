@@ -45,6 +45,11 @@ val MonumentShareUnavailableText = Color(0xFF6B625F)
 val SignOutContainer = Color(0xFFFFF1F0)
 val SignOutContent = Color(0xFFDB4038)
 val ShowcaseCountContainerLight = Color(0xFFCADFCC)
+val ActivityLevelNoneLight = Color(0xFFE3E9E6)
+val ActivityLevelOneLight = Color(0xFFBFDFCC)
+val ActivityLevelTwoLight = Color(0xFF86C5A6)
+val ActivityLevelThreeLight = LoadingProgressAccent
+val ActivityLevelFourOrMoreLight = HomeAccentGreen
 /** Light-only colors of the offline Explore base map; use the theme-aware ones below. */
 val OfflineMapWaterLight = Color(0xFFCFE3E6)
 val OfflineMapLandLight = Color(0xFFF7F8F6)
@@ -77,7 +82,7 @@ val CameraOverlayContent = Color.White
 val MaterialTheme.screenBackground: Color
   @Composable get() = if (isDark) colorScheme.background else ScreenBackground
 
-/** Body of a monument marker below its photo thumbnail. */
+/** Fill behind the placeholder glyph of a saved monument marker. */
 val MaterialTheme.monumentMarkerBody: Color
   @Composable get() = if (isDark) colorScheme.surfaceVariant else Color(0xFFE5E9E7)
 
@@ -134,13 +139,21 @@ val MaterialTheme.photoButtonContainer: Color
 val MaterialTheme.accentIcon: Color
   @Composable get() = if (isDark) LoadingProgressAccent else HomeAccentGreen
 
+/** Tint of a "granted" status icon, such as a permission row in Settings. */
+val MaterialTheme.permissionGranted: Color
+  @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
 /** Teal text of a clickable link on a card surface. */
 val MaterialTheme.linkText: Color
   @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
 
-/** The turquoise outline and pin on a Nearby marker's neutral surface. */
+/** The teal outline and glyph on a Nearby marker. */
 val MaterialTheme.nearbyMarkerAccent: Color
   @Composable get() = if (isDark) LoadingProgressAccent else ScanTeal
+
+/** A grey Nearby marker background in dark mode and the regular surface in light mode. */
+val MaterialTheme.nearbyMarkerContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerHighest else colorScheme.surface
 
 /** Secondary text on a surface, such as a hint or an empty-state message. */
 val MaterialTheme.secondaryText: Color
@@ -216,6 +229,36 @@ val MaterialTheme.profileTabInactiveContent: Color
 
 private const val PHOTO_BUTTON_ALPHA = 0.85f
 
+/** Warm orange confetti of the scan reward celebration. */
+val ConfettiWarm = Color(0xFFD98A3D)
+
+/**
+ * Confetti colors of the scan reward. They are drawn over the dimmed monument photo, whose
+ * [CameraOverlayScrim] does not change with the theme, so the same brand colors work in both.
+ */
+val CelebrationConfettiColors: List<Color> =
+    listOf(LoadingProgressAccent, ScanTeal, ConfettiWarm, ActivityLevelTwoLight)
+
+/** Part of an XP bar already earned before the latest gain. */
+val MaterialTheme.xpProgressBefore: Color
+  @Composable get() = accentContainer
+
+/** Part of an XP bar earned by the latest gain, filled by the animation. */
+val MaterialTheme.xpProgressGained: Color
+  @Composable get() = LoadingProgressAccent
+
+/** Track of an XP bar drawn on a [cardContainer]; distinct from the card in both themes. */
+val MaterialTheme.xpProgressTrack: Color
+  @Composable get() = if (isDark) colorScheme.surface else LoadingProgressTrack
+
+/** Container of the "+XP" chip on a [cardContainer]. */
+val MaterialTheme.xpChipContainer: Color
+  @Composable get() = if (isDark) colorScheme.surface else Color(0xFFE5EFE6)
+
+/** Content of the "+XP" chip. */
+val MaterialTheme.xpChipContent: Color
+  @Composable get() = if (isDark) colorScheme.primary else HomeAccentGreen
+
 /** Fill color of an achievement progress bar indicator. */
 val MaterialTheme.achievementProgressIndicator: Color
   @Composable get() = LoadingProgressAccent
@@ -239,6 +282,35 @@ val MaterialTheme.achievementLockedBadgeContainer: Color
 /** Icon tint drawn inside a locked (in-progress) achievement circular badge. */
 val MaterialTheme.achievementLockedBadgeIcon: Color
   @Composable get() = secondaryText
+
+/**
+ * Fill of a Profile activity graph cell for [intensity], from 0 (no scan) to 4 (four or more
+ * scans); values outside that range are clamped. In dark mode the cells blend from the card color
+ * towards the accent green, so a busier day is always brighter.
+ */
+@Composable
+fun MaterialTheme.activityLevelColor(intensity: Int): Color {
+  val level = intensity.coerceIn(0, ACTIVITY_LEVEL_COUNT - 1)
+  if (!isDark) {
+    return when (level) {
+      0 -> ActivityLevelNoneLight
+      1 -> ActivityLevelOneLight
+      2 -> ActivityLevelTwoLight
+      3 -> ActivityLevelThreeLight
+      else -> ActivityLevelFourOrMoreLight
+    }
+  }
+  val card = colorScheme.surfaceVariant
+  return when (level) {
+    0 -> lerp(card, colorScheme.onSurface, 0.12f)
+    1 -> lerp(card, LoadingProgressAccent, 0.3f)
+    2 -> lerp(card, LoadingProgressAccent, 0.55f)
+    3 -> lerp(card, LoadingProgressAccent, 0.8f)
+    else -> LoadingProgressAccent
+  }
+}
+
+private const val ACTIVITY_LEVEL_COUNT = 5
 
 /** Subtle divider color between achievement header and rows. */
 val MaterialTheme.achievementDivider: Color

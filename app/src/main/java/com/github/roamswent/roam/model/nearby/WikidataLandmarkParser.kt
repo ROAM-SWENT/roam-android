@@ -74,7 +74,7 @@ internal object WikidataLandmarkParser {
   }
 
   /** The position written in [wkt], or null when it is not a valid point on Earth. */
-  private fun parsePoint(wkt: String): Coordinates? {
+  internal fun parsePoint(wkt: String): Coordinates? {
     val match = WKT_POINT.matchEntire(wkt) ?: return null
     val longitude = match.groupValues[1].toDoubleOrNull() ?: return null
     val latitude = match.groupValues[2].toDoubleOrNull() ?: return null

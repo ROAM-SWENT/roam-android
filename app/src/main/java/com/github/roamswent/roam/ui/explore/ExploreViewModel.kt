@@ -23,12 +23,14 @@ import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
-import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onEmpty
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -76,7 +79,7 @@ sealed interface ExploreUiState {
   data class LocationAvailable(val coordinates: Coordinates) : ExploreUiState
 }
 
-/** The map shares one avatar icon across the independent pins from this owner. */
+/** Shared monuments from one owner, with profile and scan dates for map previews. */
 data class ExploreFriendMonuments(
     val ownerUid: String,
     val profile: PublicProfile?,
@@ -141,11 +144,12 @@ class ExploreViewModel(
           .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-  /** Reloads on resume while retaining the previous pins until a new snapshot is available. */
+  /** Reloads when observation resumes and keeps previous pins until a new snapshot arrives. */
   internal val friendMonuments: StateFlow<ExploreFriendsState> =
       observeFriends(friendRepository)
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
 
+  /** Combines live shares for the current friends and reports partial load failures. */
   private fun observeFriends(friendRepository: FriendRepository): Flow<ExploreFriendsState> = flow {
     emit(friendMonuments.value.copy(status = ExploreFriendsStatus.LOADING))
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
@@ -169,6 +173,7 @@ class ExploreViewModel(
         emit(friendMonuments.value.copy(status = ExploreFriendsStatus.FAILED))
       }
 
+  /** Observes one owner's guides and loads their profile after the first mappable share. */
   private fun observeFriendMonuments(ownerUid: String): Flow<Result<ExploreFriendMonuments>> =
       flow {
         var profile: PublicProfile? = null
@@ -196,10 +201,15 @@ class ExploreViewModel(
         emit(Result.failure(exception))
       }
 
-  internal suspend fun checkWishlist(key: String): ExploreWishlistStatus {
+  /** Saved if [key] or any of the [alternateKeys] (e.g. legacy coordinate keys) is wishlisted. */
+  internal suspend fun checkWishlist(
+      key: String,
+      alternateKeys: Set<String> = emptySet(),
+  ): ExploreWishlistStatus {
     val repository = wishlistRepository ?: return ExploreWishlistStatus.UNAVAILABLE
     return try {
-      if (repository.isWishlisted(key)) ExploreWishlistStatus.SAVED
+      if ((setOf(key) + alternateKeys).any { repository.isWishlisted(it) })
+          ExploreWishlistStatus.SAVED
       else ExploreWishlistStatus.NOT_SAVED
     } catch (exception: CancellationException) {
       throw exception
@@ -214,7 +224,8 @@ class ExploreViewModel(
 
   internal fun addToWishlist(pin: ExploreSharedPin) {
     val repository = wishlistRepository ?: return
-    val key = WishlistMonumentKey.fromCoordinates(pin.monument.coordinates)
+    val key = pin.wishlistKey()
+    val savedKeys = setOf(key, pin.guideWishlistKey(), pin.legacyWishlistKey())
     val previous = _wishlistWrite.value
     if (
         previous?.status == ExploreWishlistWrite.Status.PENDING ||
@@ -224,6 +235,10 @@ class ExploreViewModel(
     _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.PENDING)
     viewModelScope.launch {
       try {
+        if (savedKeys.any { repository.isWishlisted(it) }) {
+          _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
+          return@launch
+        }
         repository.addToWishlist(
             WishlistItem(
                 monumentKey = key,
@@ -231,6 +246,7 @@ class ExploreViewModel(
                 sourceGuideId = pin.monument.guideId,
                 monumentName = pin.monument.name,
                 addedAt = System.currentTimeMillis(),
+                location = pin.monument.coordinates,
             )
         )
         _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
@@ -243,9 +259,13 @@ class ExploreViewModel(
     }
   }
 
-  internal suspend fun friendsWhoWishlisted(key: String): List<PublicProfile> =
+  /** Looks up the friends who saved this monument to their wishlists. */
+  internal suspend fun friendsWhoWishlisted(
+      key: String,
+      alternateKeys: Set<String> = emptySet(),
+  ): List<PublicProfile> =
       try {
-        wishlistRepository?.getFriendsWhoWishlisted(key).orEmpty()
+        wishlistRepository?.getFriendsWhoWishlisted(key, alternateKeys).orEmpty()
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -303,6 +323,10 @@ class ExploreViewModel(
   /** Latest position from the existing Nearby search stream, independent of camera framing. */
   internal val nearbyLocation = _nearbyLocation.asStateFlow()
 
+  /** Returns the distance in metres from the latest Nearby location to the landmark. */
+  internal fun nearbyDistanceMetres(landmark: NearbyLandmark): Double? =
+      nearbyLocation.value?.distanceTo(landmark.coordinates)
+
   /**
    * The last successfully loaded nearby landmarks, or null if none were loaded since location
    * permission was last granted. Kept here, not in the search flow, so that they survive when the
@@ -341,6 +365,32 @@ class ExploreViewModel(
 
   private val filterSelection = MutableStateFlow(initialFilterSelection)
 
+  /** Checks only the selected guide and reports confirmed deletion or revoked access. */
+  internal suspend fun isWishlistGuideUnavailable(item: WishlistItem): Boolean {
+    return try {
+      val resolved = wishlistRepository?.resolveWishlistItems(listOf(item))?.singleOrNull()
+      resolved is ResolvedWishlistItem.Unavailable &&
+          resolved.reason != WishlistUnavailableReason.UNKNOWN
+    } catch (exception: CancellationException) {
+      throw exception
+    } catch (exception: Exception) {
+      Log.w(TAG, "Failed to check Wishlist guide availability", exception)
+      false
+    }
+  }
+
+  /** Retains the last Wishlist snapshot while Explore is paused or the listener reconnects. */
+  private val wishlistItems: StateFlow<List<WishlistItem>> = flow {
+    wishlistRepository?.observeWishlist()?.let { emitAll(it) }
+  }
+      .retryWhen { exception, attempt ->
+        if (exception !is Exception || exception is CancellationException) throw exception
+        Log.w(TAG, "Failed to observe Explore wishlist", exception)
+        delay(WISHLIST_RETRY_BASE_MILLIS shl attempt.coerceAtMost(WISHLIST_RETRY_MAX_SHIFT).toInt())
+        true
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
   /** Map and summary state; selecting a filter only recomputes from existing snapshots. */
   internal val filteredMap: StateFlow<ExploreFilteredMap> =
       combine(
@@ -348,7 +398,8 @@ class ExploreViewModel(
               savedGuides,
               friendMonuments,
               nearbyLandmarks,
-          ) { selection, guides, friends, nearby ->
+              wishlistItems,
+          ) { selection, guides, friends, nearby, wishlist ->
             val filtered =
                 filterExploreMap(
                     selection,
@@ -356,8 +407,9 @@ class ExploreViewModel(
                     friends.friends,
                     nearby,
                     friends.status,
+                    wishlist,
                 )
-            // Once a complete snapshot removes a friend, keep Everyone selected on later reloads.
+            // Prune unavailable friends only after receiving a complete snapshot.
             if (filtered.selection != selection && filterSelection.value == selection) {
               updateFilters(filtered.selection)
             }
@@ -375,14 +427,14 @@ class ExploreViewModel(
               ),
           )
 
-  /** Shows a category and retains the friend preference for the next visit to Friends. */
-  internal fun selectFilter(category: ExploreFilter) {
-    updateFilters(filterSelection.value.copy(category = category))
+  /** Toggles a category or resets the selection with All. */
+  internal fun toggleFilter(category: ExploreFilter) {
+    updateFilters(filterSelection.value.toggle(category))
   }
 
-  /** Shows Everyone or the selected friend's shared monuments. */
-  internal fun selectFriend(uid: String?) {
-    updateFilters(filterSelection.value.copy(friendUid = uid))
+  /** Toggles a friend or restores Everyone. */
+  internal fun toggleFriend(uid: String?) {
+    updateFilters(filterSelection.value.toggleFriend(uid))
   }
 
   private fun updateFilters(selection: ExploreFilterSelection) {
@@ -409,6 +461,7 @@ class ExploreViewModel(
     nearbyLandmarkRetries.update { it + 1 }
   }
 
+  /** Refreshes Nearby results as the search center moves and retains results on failure. */
   private fun nearbyLandmarkStates(
       repository: NearbyLandmarkRepository
   ): Flow<NearbyLandmarksState> = flow {
@@ -509,5 +562,7 @@ class ExploreViewModel(
 
     /** Keeps observing across short interruptions such as configuration changes. */
     const val STOP_TIMEOUT_MILLIS = 5_000L
+    const val WISHLIST_RETRY_BASE_MILLIS = 1_000L
+    const val WISHLIST_RETRY_MAX_SHIFT = 3L
   }
 }

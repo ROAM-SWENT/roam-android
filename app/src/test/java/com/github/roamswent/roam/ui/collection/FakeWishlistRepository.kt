@@ -46,11 +46,14 @@ class FakeWishlistRepository : WishlistRepository {
 
   override suspend fun getWishlist() = items.value
 
-  override suspend fun getFriendsWhoWishlisted(monumentKey: String): List<PublicProfile> =
-      emptyList()
+  override suspend fun getFriendsWhoWishlisted(
+      monumentKey: String,
+      alternateKeys: Set<String>,
+  ): List<PublicProfile> = emptyList()
 
   override suspend fun getUsersWhoWishlisted(
       monumentKey: String,
       candidateUids: Set<String>,
+      alternateKeys: Set<String>,
   ): List<PublicProfile> = emptyList()
 }

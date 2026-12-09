@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.components.cardBackgroundColor
+import com.github.roamswent.roam.ui.components.textPrimaryColor
 import com.github.roamswent.roam.ui.theme.accentIcon
 
 @Composable
@@ -54,6 +56,7 @@ internal fun AddFriendsPanel(
     onCancelRequest: (FriendRequest) -> Unit,
     onSendRequest: (FriendUser) -> Unit,
     modifier: Modifier = Modifier,
+    onClose: () -> Unit = {},
 ) {
   val isShowingRequests = query.isBlank()
   Surface(
@@ -66,12 +69,25 @@ internal fun AddFriendsPanel(
         modifier = Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-          text = stringResource(R.string.friends_add_title),
-          color = textPrimaryColor(),
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-      )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.friends_add_title),
+            color = textPrimaryColor(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onClose,
+            modifier = Modifier.semantics { testTag = C.Tag.friends_add_close },
+        ) {
+          Icon(
+              imageVector = Icons.Filled.Close,
+              contentDescription = stringResource(R.string.friends_add_close_description),
+              tint = textPrimaryColor(),
+          )
+        }
+      }
       OutlinedTextField(
           value = query,
           onValueChange = onQueryChanged,

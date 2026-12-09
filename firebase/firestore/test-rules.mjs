@@ -10,9 +10,9 @@ import { randomUUID } from "node:crypto";
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-roam-rules";
 const firestoreBase =
-  `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`;
+  `http://${process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080"}/v1/projects/${projectId}/databases/(default)/documents`;
 const authSignUpUrl =
-  "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator-key";
+  `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099"}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator-key`;
 
 function documentName(path) {
   return `projects/${projectId}/databases/(default)/documents/${path}`;
@@ -98,11 +98,36 @@ function savedGuideWrite(uid, guideId, data = { monumentName: "Test guide" }) {
   };
 }
 
-function showcaseWrite(uid, showcase) {
+function showcaseWrite(uid, showcase, showcaseMetadata, shareGuides) {
+  const data = { showcase };
+  if (showcaseMetadata !== undefined) data.showcaseMetadata = showcaseMetadata;
+  if (shareGuides !== undefined) data.shareGuides = shareGuides;
   return {
     update: {
       name: documentName(`publicProfiles/${uid}/showcase/selection`),
-      fields: fields({ showcase }),
+      fields: fields(data),
+    },
+  };
+}
+
+function showcasedGuidePath(uid, guideId) {
+  return `publicProfiles/${uid}/showcase/selection/guides/${guideId}`;
+}
+
+// The copy of a guide that a showcase shares, as the app writes it.
+function showcasedGuideWrite(uid, guideId, extraFields = {}) {
+  return {
+    update: {
+      name: documentName(showcasedGuidePath(uid, guideId)),
+      fields: fields({
+        monumentName: "Guide one",
+        confidence: 0.9,
+        history: "History",
+        facts: ["Fact"],
+        culture: "Culture",
+        wikidataId: "Q243",
+        ...extraFields,
+      }),
     },
   };
 }
@@ -260,6 +285,70 @@ await expectAllowed(
 await expectAllowed(
   "owner can create a valid protected showcase",
   await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one", "guide-two", "guide-three"])]),
+);
+await expectAllowed(
+  "owner can publish valid showcase metadata",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      {
+        id: "guide-one",
+        title: "Guide one",
+        location: "Paris, France",
+        photoReference: "thumb-1",
+        photo: new Uint8Array([1, 2, 3]),
+        wikidataId: "Q243",
+      },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects invalid Wikidata IDs",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", wikidataId: "Q01" },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects an invalid schema",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", unexpected: true },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects missing required fields",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [{ id: "guide-one", title: "Guide one" }]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects more than three entries",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "one", title: "One", location: "" },
+      { id: "two", title: "Two", location: "" },
+      { id: "three", title: "Three", location: "" },
+      { id: "four", title: "Four", location: "" },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects oversized photos",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", photo: new Uint8Array(204801) },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects oversized titles",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "T".repeat(257), location: "" },
+    ]),
+  ]),
 );
 await expectDenied(
   "showcase rejects non-string entries",
@@ -440,6 +529,137 @@ await expectAllowed(
 await expectAllowed(
   "accepted friend can read a private showcase",
   await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection`, otherUser.token),
+);
+
+// Showcased guides: copies readable by whoever sees the showcase, without monument sharing.
+await expectDenied(
+  "showcase rejects a non-boolean guide sharing flag",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one"], undefined, "yes")]),
+);
+await expectDenied(
+  "owner cannot copy a guide while the showcase does not share its guides",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], undefined, false),
+    showcasedGuideWrite(owner.uid, "guide-one"),
+  ]),
+);
+await expectAllowed(
+  "owner can share a showcased guide with its copy",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], undefined, true),
+    showcasedGuideWrite(owner.uid, "guide-one"),
+  ]),
+);
+await expectAllowed(
+  "accepted friend can read a guide the showcase shares",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), otherUser.token),
+);
+await expectDenied(
+  "non-friend cannot read a guide the showcase shares",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), stranger.token),
+);
+await expectDenied(
+  "unauthenticated user cannot read a showcased guide",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), null),
+);
+await expectDenied(
+  "friend cannot read the original guide through the showcase",
+  await firestoreRequest(`users/${owner.uid}/savedGuides/guide-one`, otherUser.token),
+);
+await expectDenied(
+  "friend cannot query every showcased guide across profiles",
+  await firestoreRequest(":runQuery", otherUser.token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: { from: [{ collectionId: "guides", allDescendants: true }] },
+    }),
+  }),
+);
+await expectDenied(
+  "friend cannot make another user's showcase share its guides",
+  await commit(otherUser.token, [showcaseWrite(owner.uid, ["guide-one"], undefined, true)]),
+);
+await expectAllowed(
+  "owner blocks the friend",
+  await commit(owner.token, [blockedUserWrite(owner.uid, otherUser.uid)]),
+);
+await expectDenied(
+  "blocked friend cannot read a showcased guide",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), otherUser.token),
+);
+await expectAllowed(
+  "owner unblocks the friend",
+  await firestoreRequest(`users/${owner.uid}/blockedUsers/${otherUser.uid}`, owner.token, {
+    method: "DELETE",
+  }),
+);
+// A leftover copy, as if its deletion had been skipped, of a guide no longer in the showcase.
+await expectAllowed(
+  "owner removes the guide from a showcase that still shares its guides",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-two"], undefined, true)]),
+);
+await expectDenied(
+  "friend cannot read a leftover copy of a guide no longer in the showcase",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), otherUser.token),
+);
+await expectAllowed(
+  "owner puts the guide back in the showcase",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one"], undefined, true)]),
+);
+await expectDenied(
+  "friend cannot list the showcased guides",
+  await firestoreRequest(`publicProfiles/${owner.uid}/showcase/selection/guides`, otherUser.token),
+);
+await expectDenied(
+  "owner cannot copy a guide the showcase does not select",
+  await commit(owner.token, [showcasedGuideWrite(owner.uid, "guide-two")]),
+);
+await expectDenied(
+  "showcased guide copy cannot carry the guide's location",
+  await commit(owner.token, [
+    showcasedGuideWrite(owner.uid, "guide-one", { location: { latitude: 1, longitude: 2 } }),
+  ]),
+);
+await expectDenied(
+  "showcased guide copy cannot carry the guide's photo",
+  await commit(owner.token, [
+    showcasedGuideWrite(owner.uid, "guide-one", { photo: Buffer.from([1, 2, 3]) }),
+  ]),
+);
+await expectDenied(
+  "showcased guide copy needs the guide content",
+  await commit(owner.token, [
+    {
+      update: {
+        name: documentName(showcasedGuidePath(owner.uid, "guide-one")),
+        fields: fields({ monumentName: "Guide one" }),
+      },
+    },
+  ]),
+);
+await expectDenied(
+  "friend cannot write a showcased guide",
+  await commit(otherUser.token, [showcasedGuideWrite(owner.uid, "guide-one")]),
+);
+await expectAllowed(
+  "owner can stop sharing the showcased guides",
+  await commit(owner.token, [showcaseWrite(owner.uid, ["guide-one"], undefined, false)]),
+);
+await expectDenied(
+  "friend cannot read a leftover copy once the showcase stops sharing",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), otherUser.token),
+);
+await expectDenied(
+  "friend cannot delete a showcased guide",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), otherUser.token, {
+    method: "DELETE",
+  }),
+);
+await expectAllowed(
+  "owner can delete a showcased guide",
+  await firestoreRequest(showcasedGuidePath(owner.uid, "guide-one"), owner.token, {
+    method: "DELETE",
+  }),
 );
 
 await expectFriendshipQuery(
@@ -2675,10 +2895,14 @@ await expectAllowed(
 
 const achFirstDiscoveryPath = `users/${achOwner.uid}/achievements/first_discovery`;
 
-// 1. Owner writes & immutability
-await expectAllowed(
-  "owner can create valid achievement with REQUEST_TIME",
+// 1. Client writes denied & server-seeded immutability
+await expectDenied(
+  "owner cannot create achievement directly even with valid ID and REQUEST_TIME",
   await commit(achOwner.token, [achievementCreateWrite(achOwner.uid, "first_discovery")]),
+);
+await expectAllowed(
+  "server (admin) seeds unlocked achievement for read and immutability tests",
+  await commit("owner", [achievementCreateWrite(achOwner.uid, "first_discovery")]),
 );
 await expectDenied(
   "owner cannot create achievement with unknown catalog ID",

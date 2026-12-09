@@ -1,16 +1,21 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 /*
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.home
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import org.junit.Assert.assertEquals
@@ -65,11 +70,28 @@ class HomeDashboardTest {
     composeTestRule.setContent { SampleAppTheme { ScanPromptCard(onPromptClick = {}) } }
 
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_title, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_title, useUnmergedTree = true)
         .assertTextEquals("A monument in front of you?")
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_body, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_body, useUnmergedTree = true)
         .assertTextEquals("Tap the scan button to discover what you're looking at.")
+  }
+
+  @Test
+  fun scanPromptCardBodyUsesReadableBodyLargeSize() {
+    var expected = 0f
+    composeTestRule.setContent {
+      SampleAppTheme {
+        expected = MaterialTheme.typography.bodyLarge.fontSize.value
+        ScanPromptCard()
+      }
+    }
+
+    val results = mutableListOf<TextLayoutResult>()
+    composeTestRule
+        .onNodeWithTag(C.Tag.home_presentation_card_body, useUnmergedTree = true)
+        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+    assertEquals(expected, results.single().layoutInput.style.fontSize.value)
   }
 
   @Test
@@ -77,7 +99,7 @@ class HomeDashboardTest {
     var clicks = 0
     composeTestRule.setContent { SampleAppTheme { ScanPromptCard(onPromptClick = { clicks++ }) } }
 
-    val card = composeTestRule.onNodeWithTag(C.Tag.home_scan_card)
+    val card = composeTestRule.onNodeWithTag(C.Tag.home_presentation_card)
     card.performClick()
     assertEquals(1, clicks)
     card.performClick()
@@ -89,7 +111,7 @@ class HomeDashboardTest {
     composeTestRule.setContent { SampleAppTheme { ScanPromptCard(onPromptClick = {}) } }
 
     composeTestRule
-        .onNodeWithTag(C.Tag.home_scan_card_icon, useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.home_presentation_card_icon, useUnmergedTree = true)
         .assertIsDisplayed()
         .assertContentDescriptionEquals("Monument")
   }
@@ -103,7 +125,7 @@ class HomeDashboardTest {
     composeTestRule
         .onNodeWithTag(C.Tag.home_greeting_subtitle, useUnmergedTree = true)
         .assertTextEquals("Hello Test User,")
-    composeTestRule.onNodeWithTag(C.Tag.home_scan_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.home_presentation_card).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
   }
 }

@@ -19,6 +19,7 @@ class ExploreMonumentMarkerTest {
   private val density = Density(density = 2f)
   private val placeholderPainter = ColorPainter(Color.Blue)
   private val pinColor = 0xff112233.toInt()
+  private val pointerColor = 0xff246746.toInt()
   private val borderColor = 0xff445566.toInt()
   private val placeholderColor = 0xff778899.toInt()
   private val thumbnailColor = 0xffabcdef.toInt()
@@ -28,10 +29,11 @@ class ExploreMonumentMarkerTest {
     val bitmap = renderMarker(thumbnail = null)
 
     assertEquals(128, bitmap.width)
-    assertEquals(140, bitmap.height)
+    assertEquals(126, bitmap.height)
     assertEquals(placeholderColor, bitmap.getPixel(64, 56))
     assertEquals(pinColor, bitmap.getPixel(29, 56))
     assertEquals(borderColor, bitmap.getPixel(19, 56))
+    assertEquals(pointerColor, bitmap.getPixel(64, 114))
   }
 
   @Test
@@ -60,13 +62,43 @@ class ExploreMonumentMarkerTest {
     assertEquals(thumbnailColor, bitmap.getPixel(64, 86))
   }
 
+  @Test
+  fun drawsStackedAvatarsAndSharedBorderWithoutComposition() {
+    val first = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    first.eraseColor(thumbnailColor)
+    val second = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    second.eraseColor(pointerColor)
+    val bitmap =
+        createMarkerAvatarStack(
+            avatars =
+                listOf(
+                    MarkerAvatarArtwork(first, "A") { null },
+                    MarkerAvatarArtwork(second, "B") { null },
+                ),
+            badge = "",
+            density = Density(1f),
+            badgeColor = placeholderColor,
+            pinColor = pinColor,
+            borderColor = borderColor,
+            textSize = 14f,
+            initialSize = 18f,
+            size = null,
+        )
+
+    val avatarCenterY = 28
+    assertEquals(thumbnailColor, bitmap.getPixel(24, avatarCenterY))
+    assertEquals(pointerColor, bitmap.getPixel(50, avatarCenterY))
+    assertEquals(borderColor, bitmap.getPixel(1, avatarCenterY))
+  }
+
   private fun renderMarker(thumbnail: Bitmap?): Bitmap =
       createMonumentMarkerBitmap(
           thumbnail = thumbnail,
-          placeholderPainter = placeholderPainter,
+          placeholder = MarkerPlaceholder.Picture(placeholderPainter),
           density = density,
           pinColor = pinColor,
           borderColor = borderColor,
           placeholderColor = placeholderColor,
+          pointerColor = pointerColor,
       )
 }
