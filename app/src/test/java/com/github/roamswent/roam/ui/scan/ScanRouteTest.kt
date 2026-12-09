@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.scan
 
@@ -32,6 +33,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.repository.CapturedImageManager
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.camera.CameraController
@@ -45,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 class ScanRouteTest {
@@ -119,6 +122,34 @@ class ScanRouteTest {
   }
 
   @Test
+  fun failedCaptureShowsAToast() {
+    shadowOf(composeTestRule.activity).grantPermissions(android.Manifest.permission.CAMERA)
+    val imageManager = mockk<CapturedImageManager>(relaxed = true)
+    composeTestRule.activity.setContent {
+      SampleAppTheme {
+        val navController = rememberNavController()
+        NavHost(navController = navController, startDestination = "scan") {
+          composable("scan") {
+            ScanRoute(
+                navController = navController,
+                cameraControllerFactory = { _, _ ->
+                  FakeCameraController(captureError = IllegalStateException("camera closed"))
+                },
+                capturedImageManagerFactory = { imageManager },
+            )
+          }
+        }
+      }
+    }
+    val expectedMessage = composeTestRule.activity.getString(R.string.scan_capture_error)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_shutter_button).performClick()
+    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == expectedMessage }
+
+    assertEquals(expectedMessage, ShadowToast.getTextOfLatestToast())
+  }
+
+  @Test
   fun gallerySelectionNavigatesToReviewWithSelectedUri() {
     shadowOf(composeTestRule.activity).grantPermissions(android.Manifest.permission.CAMERA)
     val imageManager = mockk<CapturedImageManager>(relaxed = true)
@@ -179,8 +210,10 @@ class ScanRouteTest {
     }
   }
 
-  private class FakeCameraController(private val events: MutableList<String> = mutableListOf()) :
-      CameraController {
+  private class FakeCameraController(
+      private val events: MutableList<String> = mutableListOf(),
+      private val captureError: Throwable? = null,
+  ) : CameraController {
     var startCount = 0
     var stopCount = 0
 
@@ -196,6 +229,8 @@ class ScanRouteTest {
       events += "stop"
     }
 
-    override fun captureTo(uri: Uri, onSaved: () -> Unit, onError: (Throwable) -> Unit) = Unit
+    override fun captureTo(uri: Uri, onSaved: () -> Unit, onError: (Throwable) -> Unit) {
+      captureError?.let(onError)
+    }
   }
 }

@@ -1,3 +1,5 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
 package com.github.roamswent.roam.ui.scan
 
 import android.net.Uri
@@ -109,6 +111,8 @@ class ScanViewModelTest {
         val viewModel = viewModel()
         val events = mutableListOf<ScanNavigationEvent>()
         val collection = launch { viewModel.navigationEvents.collect { events += it } }
+        var failures = 0
+        val failureCollection = launch { viewModel.captureFailures.collect { failures++ } }
 
         viewModel.onCapture()
         advanceUntilIdle()
@@ -117,6 +121,8 @@ class ScanViewModelTest {
 
         assertEquals(ScanUiState.Streaming, viewModel.state.value)
         assertTrue(events.isEmpty())
+        assertEquals(1, failures)
+        failureCollection.cancel()
         coVerify(exactly = 0) { capturedImageManager.deleteCapture(any()) }
         viewModel.onCapture()
         advanceUntilIdle()
@@ -132,12 +138,16 @@ class ScanViewModelTest {
         val viewModel = viewModel()
         val events = mutableListOf<ScanNavigationEvent>()
         val collection = launch { viewModel.navigationEvents.collect { events += it } }
+        var failures = 0
+        val failureCollection = launch { viewModel.captureFailures.collect { failures++ } }
 
         viewModel.onCapture()
         advanceUntilIdle()
 
         assertEquals(ScanUiState.Streaming, viewModel.state.value)
         assertTrue(events.isEmpty())
+        assertEquals(1, failures)
+        failureCollection.cancel()
         verify(exactly = 0) { cameraController.captureTo(any(), any(), any()) }
         coEvery { capturedImageManager.newCaptureUri() } returns uri
         viewModel.onCapture()
@@ -451,6 +461,9 @@ class ScanViewModelTest {
             }
         val viewModel = viewModel()
 
+        var failures = 0
+        val failureCollection = launch { viewModel.captureFailures.collect { failures++ } }
+
         viewModel.onCapture()
         advanceUntilIdle()
         viewModel.onPermissionRevoked()
@@ -458,6 +471,8 @@ class ScanViewModelTest {
         advanceUntilIdle()
 
         assertEquals(ScanUiState.Revoked, viewModel.state.value)
+        assertEquals(0, failures)
+        failureCollection.cancel()
       }
 
   @Test

@@ -335,6 +335,7 @@
     <string name="scan_review_error_parse">Le guide n\'a pas pu être généré. Veuillez réessayer.</string>
     <string name="scan_review_error_configuration">Le service n\'est pas configuré correctement.</string>
     <string name="scan_review_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
+    <string name="scan_capture_error">Impossible de prendre la photo. Veuillez réessayer.</string>
     <string name="sign_in_error_cancelled">Connexion annulée.</string>
     <string name="sign_in_error_credentials">Impossible de récupérer votre compte Google. Veuillez réessayer.</string>
     <string name="auth_error_email_in_use">Un compte existe déjà avec cette adresse e-mail.</string>

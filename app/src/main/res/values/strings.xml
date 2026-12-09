@@ -345,6 +345,7 @@
     <string name="scan_review_error_parse">The guide couldn\'t be generated. Please try again.</string>
     <string name="scan_review_error_configuration">The service isn\'t configured correctly.</string>
     <string name="scan_review_error_generic">Something went wrong. Please try again.</string>
+    <string name="scan_capture_error">Couldn’t take the photo. Please try again.</string>
     <string name="sign_in_error_cancelled">Sign-in cancelled.</string>
     <string name="sign_in_error_credentials">Couldn’t get your Google account. Please try again.</string>
     <string name="auth_error_email_in_use">An account already exists with this email.</string>
