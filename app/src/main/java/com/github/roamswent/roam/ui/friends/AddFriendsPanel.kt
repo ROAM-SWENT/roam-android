@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.components.cardBackgroundColor
+import com.github.roamswent.roam.ui.components.textPrimaryColor
 import com.github.roamswent.roam.ui.theme.accentIcon
 
 @Composable
