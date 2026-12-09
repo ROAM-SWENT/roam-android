@@ -46,6 +46,7 @@ internal fun rankLeaderboard(
         profile.verifiedMonumentCount,
         rank,
         levelOf(profile),
+        avatarBytes = profile.avatarBytes,
     )
   }
 }
@@ -68,6 +69,7 @@ internal fun projectLeaderboard(
         username = entry.username,
         verifiedMonumentCount =
             if (entry.uid == uid) verifiedMonumentCount else entry.verifiedMonumentCount,
+        avatarBytes = entry.avatarBytes,
     )
   }
   val levels = entries.associate { it.uid to if (it.uid == uid) level else it.level }

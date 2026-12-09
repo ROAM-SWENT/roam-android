@@ -4,6 +4,7 @@
  * Portions of this code were adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -440,7 +441,13 @@ class SettingsViewModel(
       try {
         val updatedProfile = repository.renameUsername(username.trim())
         _uiState.update {
-          it.copy(publicProfile = updatedProfile, isUsernameSaving = false, usernameErrorMsg = null)
+          it.copy(
+              // Merge only the username so a concurrent avatar edit is not overwritten.
+              publicProfile =
+                  it.publicProfile?.copy(username = updatedProfile.username) ?: updatedProfile,
+              isUsernameSaving = false,
+              usernameErrorMsg = null,
+          )
         }
       } catch (exception: CancellationException) {
         throw exception
@@ -470,7 +477,10 @@ class SettingsViewModel(
         val updatedProfile = repository.uploadAvatar(imageBytes)
         _uiState.update {
           it.copy(
-              publicProfile = updatedProfile,
+              // Merge only the avatar so a concurrent username edit is not overwritten.
+              publicProfile =
+                  it.publicProfile?.copy(avatarBytes = updatedProfile.avatarBytes)
+                      ?: updatedProfile,
               isAvatarSaving = false,
               avatarErrorMsg = null,
           )
@@ -502,7 +512,8 @@ class SettingsViewModel(
         val updatedProfile = repository.removeAvatar()
         _uiState.update {
           it.copy(
-              publicProfile = updatedProfile,
+              // Merge only the avatar so a concurrent username edit is not overwritten.
+              publicProfile = it.publicProfile?.copy(avatarBytes = null) ?: updatedProfile,
               isAvatarSaving = false,
               avatarErrorMsg = null,
           )

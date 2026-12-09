@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.model.leaderboard
 
@@ -11,6 +12,7 @@ package com.github.roamswent.roam.model.leaderboard
  * @property rank 1-based position; users with the same level and count share a rank and the next
  *   rank is skipped (1, 1, 3).
  * @property level Level derived from the user's XP, at least 1; users are ordered by it first.
+ * @property avatarBytes Optional encoded profile picture bytes.
  */
 data class LeaderboardEntry(
     val uid: String,
@@ -18,7 +20,30 @@ data class LeaderboardEntry(
     val verifiedMonumentCount: Int,
     val rank: Int,
     val level: Int = 1,
-)
+    val avatarBytes: ByteArray? = null,
+) {
+  override fun equals(other: Any?): Boolean =
+      other is LeaderboardEntry &&
+          uid == other.uid &&
+          username == other.username &&
+          verifiedMonumentCount == other.verifiedMonumentCount &&
+          rank == other.rank &&
+          level == other.level &&
+          ((avatarBytes == null && other.avatarBytes == null) ||
+              (avatarBytes != null &&
+                  other.avatarBytes != null &&
+                  avatarBytes.contentEquals(other.avatarBytes)))
+
+  override fun hashCode(): Int {
+    var result = uid.hashCode()
+    result = 31 * result + username.hashCode()
+    result = 31 * result + verifiedMonumentCount
+    result = 31 * result + rank
+    result = 31 * result + level
+    result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+    return result
+  }
+}
 
 /** Outcome of [LeaderboardRepository.recordVerifiedMonument]. */
 sealed interface VerifiedMonumentResult {
