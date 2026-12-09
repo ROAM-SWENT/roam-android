@@ -336,8 +336,14 @@
     <string name="scan_review_error_configuration">Le service n\'est pas configuré correctement.</string>
     <string name="scan_review_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
     <string name="sign_in_error_cancelled">Connexion annulée.</string>
-    <string name="sign_in_error_credentials">Échec de récupération des identifiants : %1$s</string>
-    <string name="sign_in_error_unexpected">Erreur inattendue : %1$s</string>
+    <string name="sign_in_error_credentials">Impossible de récupérer votre compte Google. Veuillez réessayer.</string>
+    <string name="auth_error_email_in_use">Un compte existe déjà avec cette adresse e-mail.</string>
+    <string name="auth_error_weak_password">Ce mot de passe est trop faible. Essayez-en un autre.</string>
+    <string name="auth_error_incorrect_credentials">L\'adresse e-mail ou le mot de passe est incorrect.</string>
+    <string name="auth_error_user_disabled">Ce compte a été désactivé.</string>
+    <string name="auth_error_too_many_requests">Trop de tentatives. Veuillez patienter avant de réessayer.</string>
+    <string name="auth_error_network">Aucune connexion Internet. Vérifiez votre connexion et réessayez.</string>
+    <string name="auth_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
     <string name="settings_error_profile_load">Impossible de charger votre profil.</string>
     <string name="settings_error_sign_out">Impossible de se déconnecter.</string>
     <string name="settings_change_password">Changer le mot de passe</string>

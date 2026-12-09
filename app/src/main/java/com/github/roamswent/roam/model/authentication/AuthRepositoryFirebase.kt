@@ -2,6 +2,7 @@
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -356,8 +357,24 @@ class AuthRepositoryFirebase(
         } else {
           error.localizedMessage ?: "Unexpected error"
         }
-    return IllegalStateException("$operation failed: $message")
+    return AuthException(authFailureReason(error), "$operation failed: $message", error)
   }
+
+  private fun authFailureReason(error: Exception): AuthFailureReason =
+      when ((error as? FirebaseAuthException)?.errorCode) {
+        "ERROR_INVALID_EMAIL" -> AuthFailureReason.INVALID_EMAIL
+        "ERROR_EMAIL_ALREADY_IN_USE" -> AuthFailureReason.EMAIL_ALREADY_IN_USE
+        "ERROR_WEAK_PASSWORD" -> AuthFailureReason.WEAK_PASSWORD
+        "ERROR_INVALID_CREDENTIAL",
+        "ERROR_USER_NOT_FOUND",
+        "ERROR_WRONG_PASSWORD" -> AuthFailureReason.INCORRECT_CREDENTIALS
+        "ERROR_USER_DISABLED" -> AuthFailureReason.USER_DISABLED
+        "ERROR_TOO_MANY_REQUESTS" -> AuthFailureReason.TOO_MANY_REQUESTS
+        "ERROR_NETWORK_REQUEST_FAILED" -> AuthFailureReason.NETWORK
+        else ->
+            if (error is FirebaseNetworkException) AuthFailureReason.NETWORK
+            else AuthFailureReason.FAILED
+      }
 
   override suspend fun signInWithGoogle(credential: Credential): Result<AuthenticatedUser> {
     return try {
@@ -380,7 +397,11 @@ class AuthRepositoryFirebase(
       }
     } catch (e: Exception) {
       Result.failure(
-          IllegalStateException("Login failed: ${e.localizedMessage ?: "Unexpected error."}")
+          AuthException(
+              authFailureReason(e),
+              "Login failed: ${e.localizedMessage ?: "Unexpected error."}",
+              e,
+          )
       )
     }
   }

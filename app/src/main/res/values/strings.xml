@@ -346,8 +346,14 @@
     <string name="scan_review_error_configuration">The service isn\'t configured correctly.</string>
     <string name="scan_review_error_generic">Something went wrong. Please try again.</string>
     <string name="sign_in_error_cancelled">Sign-in cancelled.</string>
-    <string name="sign_in_error_credentials">Failed to get credentials: %1$s</string>
-    <string name="sign_in_error_unexpected">Unexpected error: %1$s</string>
+    <string name="sign_in_error_credentials">Couldn’t get your Google account. Please try again.</string>
+    <string name="auth_error_email_in_use">An account already exists with this email.</string>
+    <string name="auth_error_weak_password">This password is too weak. Try a different one.</string>
+    <string name="auth_error_incorrect_credentials">The email or password is incorrect.</string>
+    <string name="auth_error_user_disabled">This account has been disabled.</string>
+    <string name="auth_error_too_many_requests">Too many attempts. Please wait and try again.</string>
+    <string name="auth_error_network">No internet connection. Check your connection and try again.</string>
+    <string name="auth_error_generic">Something went wrong. Please try again.</string>
     <string name="settings_error_profile_load">Unable to load your profile.</string>
     <string name="settings_error_sign_out">Unable to sign out.</string>
     <string name="settings_change_password">Change password</string>
