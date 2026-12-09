@@ -991,7 +991,12 @@ class MainActivityNavigationTest {
 
           override suspend fun getSelectedMonumentIds() = emptyList<String>()
 
-          override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
+          override suspend fun isSharingGuides() = false
+
+          override suspend fun saveSelectedMonumentIds(
+              monumentIds: List<String>,
+              shareGuides: Boolean,
+          ) = Unit
         }
     showAuthenticatedHome(
         onNavControllerReady = { navController = it },
