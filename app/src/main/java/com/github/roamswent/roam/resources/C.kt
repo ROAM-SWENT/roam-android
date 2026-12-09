@@ -371,5 +371,10 @@ object C {
     const val edit_showcase_saving = "edit_showcase_saving"
     const val edit_showcase_save_error = "edit_showcase_save_error"
     const val edit_showcase_retry_button = "edit_showcase_retry_button"
+    const val xp_level_card = "xp_level_card"
+    const val xp_level_card_progress = "xp_level_card_progress"
+    const val xp_level_card_loading = "xp_level_card_loading"
+    const val xp_level_card_error = "xp_level_card_error"
+    const val xp_level_card_retry = "xp_level_card_retry"
   }
 }

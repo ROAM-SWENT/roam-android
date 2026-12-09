@@ -582,4 +582,11 @@
     <string name="monument_detail_tts_open_settings">Open settings</string>
     <string name="monument_detail_tts_dismiss">Dismiss</string>
     <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
+
+    <!-- XP -->
+    <string name="xp_level">Level %1$d</string>
+    <string name="xp_progress">%1$d / %2$d XP · %3$d XP to Level %4$d</string>
+    <string name="xp_gained">+%1$d XP</string>
+    <string name="xp_level_card_error">Your XP could not be loaded.</string>
+    <string name="xp_level_card_retry">Retry</string>
 </resources>
