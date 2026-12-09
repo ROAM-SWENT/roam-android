@@ -292,7 +292,7 @@ internal fun RoamApp(
     )
   }
   LaunchedEffect(profileUiState.profile) {
-    profileUiState.profile?.let(homeViewModel::onProfileUpdated)
+    profileUiState.profile?.let(homeViewModel::seedInitialProfile)
   }
   RefreshProfileOnResume(homeViewModel)
   var pendingNotificationNavigation by remember { mutableStateOf(notificationNavigationOnLaunch) }
@@ -781,7 +781,6 @@ internal fun RoamApp(
               onMonumentClick = { guideId ->
                 navController.navigate(Routes.monumentDetail(guideId))
               },
-              onPublicProfileUpdated = homeViewModel::onProfileUpdated,
               onSignedOut = {
                 NotificationCleanup.cancelAccountNotifications(context)
                 authViewModel.clearSignedInUser()

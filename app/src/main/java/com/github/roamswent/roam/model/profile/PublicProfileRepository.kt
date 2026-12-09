@@ -1,7 +1,11 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 
 package com.github.roamswent.roam.model.profile
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Stores public profiles and searches registered usernames. */
 interface PublicProfileRepository {
@@ -27,6 +31,13 @@ interface PublicProfileRepository {
   suspend fun searchProfiles(prefix: String): List<PublicProfile>
 
   /**
+   * Observes field-scoped changes as they are committed to public profiles.
+   *
+   * The default never emits, so lightweight fakes stay source-compatible.
+   */
+  fun observeProfileChanges(): Flow<PublicProfileChange> = emptyFlow()
+
+  /**
    * Updates the signed-in user's account privacy settings.
    *
    * @param isPublic Whether the account is public and allows unidirectional followers.
@@ -34,6 +45,28 @@ interface PublicProfileRepository {
    * @return The updated [PublicProfile].
    */
   suspend fun updatePrivacySettings(isPublic: Boolean, allowFriendRequests: Boolean): PublicProfile
+}
+
+/** A single field-scoped change committed to a public profile. */
+sealed interface PublicProfileChange {
+  /** The UID of the profile the change was committed to. */
+  val uid: String
+
+  /** The profile's username was changed to [username]. */
+  data class UsernameUpdated(override val uid: String, val username: String) : PublicProfileChange
+
+  /**
+   * The profile's avatar was changed to [avatarBytes].
+   *
+   * [avatarBytes] is `null` when the avatar was removed.
+   */
+  data class AvatarUpdated(override val uid: String, val avatarBytes: ByteArray?) :
+      PublicProfileChange {
+    override fun equals(other: Any?): Boolean =
+        other is AvatarUpdated && other.uid == uid && other.avatarBytes.contentEquals(avatarBytes)
+
+    override fun hashCode(): Int = uid.hashCode() * 31 + (avatarBytes?.contentHashCode() ?: 0)
+  }
 }
 
 /** A distinguishable failure from a public-profile operation. */

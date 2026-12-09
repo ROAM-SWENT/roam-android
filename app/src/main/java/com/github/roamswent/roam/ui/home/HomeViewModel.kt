@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileChange
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -46,6 +47,12 @@ class HomeViewModel(
   private var currentUser: AuthenticatedUser? = repository.currentUser()
   private var profileJob: Job? = null
 
+  /**
+   * The UID whose profile has already been applied by [showProfile] or [applyProfileChange], so
+   * [seedInitialProfile] only applies at most once per user (and never after a live edit).
+   */
+  private var initializedProfileUid: String? = null
+
   private data class CachedPublicProfile(
       val username: String,
       val avatarBytes: ByteArray?,
@@ -73,6 +80,7 @@ class HomeViewModel(
         val userChanged = currentUser?.uid != user?.uid
         if (userChanged) {
           currentUser?.uid?.let { profileCache.remove(it) }
+          initializedProfileUid = null
         }
         currentUser = user
         if (userChanged && publicProfileRepository != null) {
@@ -83,6 +91,13 @@ class HomeViewModel(
         refreshUserName(user)
       }
     }
+    if (publicProfileRepository != null) {
+      viewModelScope.launch {
+        publicProfileRepository.observeProfileChanges().collect { change ->
+          applyProfileChange(change)
+        }
+      }
+    }
   }
 
   /** Refreshes the username when returning to the home screen from settings. */
@@ -91,17 +106,43 @@ class HomeViewModel(
   }
 
   /**
-   * Updates the displayed username, avatar, and in-memory cache immediately after the signed-in
-   * user edits their public profile (e.g., uploading/removing an avatar or renaming).
+   * Seeds Home with the sign-in profile snapshot at most once per signed-in user, before a live
+   * profile read or a committed edit has been applied. No-op on activity recreation, or once the
+   * profile has already been shown for that user.
    *
-   * @param profile The updated [PublicProfile] returned by the repository.
+   * @param profile The signed-in user's public profile, already read by the profile check.
    */
-  fun onProfileUpdated(profile: PublicProfile) {
+  fun seedInitialProfile(profile: PublicProfile) {
     val uid = currentUser?.uid ?: return
     if (profile.uid != uid) return
+    if (initializedProfileUid == uid) return
     profileJob?.cancel()
     showProfile(uid, profile)
     _isProfileLoaded.value = true
+  }
+
+  /**
+   * Applies a field-scoped change committed to Firestore, updating only the changed field so a
+   * concurrent edit of the other field cannot be reverted by a stale snapshot.
+   *
+   * @param change The committed change to apply.
+   */
+  private fun applyProfileChange(change: PublicProfileChange) {
+    val uid = currentUser?.uid ?: return
+    if (change.uid != uid) return
+    profileJob?.cancel()
+    when (change) {
+      is PublicProfileChange.UsernameUpdated -> {
+        _userName.value = change.username
+        profileCache[uid] = CachedPublicProfile(change.username, _avatarBytes.value)
+      }
+      is PublicProfileChange.AvatarUpdated -> {
+        _avatarBytes.value = change.avatarBytes
+        profileCache[uid] = CachedPublicProfile(_userName.value, change.avatarBytes)
+      }
+    }
+    _isProfileLoaded.value = true
+    initializedProfileUid = uid
   }
 
   private fun refreshUserName(user: AuthenticatedUser?) {
@@ -135,6 +176,7 @@ class HomeViewModel(
     _avatarBytes.value = profile.avatarBytes
     _isProfileLoaded.value = true
     profileCache[uid] = CachedPublicProfile(profile.username, profile.avatarBytes)
+    initializedProfileUid = uid
   }
 
   /**
