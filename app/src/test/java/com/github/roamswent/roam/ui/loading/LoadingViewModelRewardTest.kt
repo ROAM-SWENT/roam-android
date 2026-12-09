@@ -314,6 +314,19 @@ class LoadingViewModelRewardTest {
       }
 
   @Test
+  fun cancelledWarmUpDoesNotAffectTheScan() =
+      runTest(dispatcher) {
+        coEvery { achievementEvaluator.warmUp() } throws CancellationException("cancelled")
+        coEvery { achievementEvaluator.evaluateAndUnlock() } returns
+            AchievementEvaluationResult(listOf(firstDiscovery), emptyList())
+        val viewModel = createViewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(120L, (viewModel.scanReward.value as ScanRewardState.Ready).reward.xpGained)
+      }
+
+  @Test
   fun overtakingAFriendIsPartOfTheReward() =
       runTest(dispatcher) {
         leaderboard.entries =

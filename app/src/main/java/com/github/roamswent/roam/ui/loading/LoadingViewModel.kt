@@ -431,8 +431,8 @@ class LoadingViewModel(
     // Results of requests made for a previous guide are now stale.
     confirmedLocationRequest = ++lastLocationRequest
     latestLocationRequestFailed = false
-    val rewardId = startRewardWait()
     val snapshot = rewardSnapshot
+    val rewardId = startRewardWait(snapshot)
     // One proximity check decides both the Explore offer and whether the visit is verified.
     val proximity = ProximityPolicy.check(guide.location, guide.monumentLocation)
     offerExplore(guide, proximity)
@@ -488,20 +488,23 @@ class LoadingViewModel(
     endRewardWait(ScanRewardState.None)
   }
 
-  /** Starts waiting for the reward of a new scan and returns its id. */
-  private fun startRewardWait(): Int {
+  /**
+   * Starts waiting for the reward of a new scan and returns its id. [snapshot] is the state read
+   * before the scan, `null` without an [xpRepository], in which case there is no reward to wait
+   * for.
+   */
+  private fun startRewardWait(snapshot: Deferred<RewardSnapshot>?): Int {
     rewardTimeoutJob?.cancel()
     val id = ++rewardWaitId
     _rewardUnavailable.value = false
-    if (xpRepository == null) {
+    if (snapshot == null) {
       _scanReward.value = ScanRewardState.None
       return id
     }
     _scanReward.value = ScanRewardState.Pending
-    val snapshot = rewardSnapshot
     rewardTimeoutJob = viewModelScope.launch {
       // Without the XP before the scan there is no level to show, so do not wait for the rest.
-      launch { if (snapshot?.await()?.xp == null) endRewardWait(unavailable = true) }
+      launch { if (snapshot.await().xp == null) endRewardWait(unavailable = true) }
       // Offline, the save is never confirmed: the guide must not wait for it.
       delay(REWARD_TIMEOUT_MILLIS)
       endRewardWait(unavailable = true)
