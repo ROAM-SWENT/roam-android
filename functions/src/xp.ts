@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
@@ -54,6 +55,15 @@ export function computeXp(event: XpEvent): number {
 
 // XP persistence
 
+/**
+ * Credits an XP award and records its ID atomically so trigger retries cannot credit it twice.
+ *
+ * @param uid Owner of the XP state.
+ * @param amount Positive safe integer to add to the current total.
+ * @param awardId Stable per-user ID for the event being credited.
+ * Invalid awards, deleted or deleting accounts, and invalid or overflowing totals are skipped.
+ * Firestore transaction failures reject the promise.
+ */
 export async function awardXp(
   uid: string,
   amount: number,

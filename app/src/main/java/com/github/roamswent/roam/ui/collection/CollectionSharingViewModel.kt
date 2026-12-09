@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 package com.github.roamswent.roam.ui.collection
 
@@ -52,6 +53,11 @@ class CollectionSharingViewModel(
   val uiState: StateFlow<CollectionSharingUiState> = _uiState.asStateFlow()
   private var loadJob: Job? = null
 
+  /**
+   * Replaces any in-flight picker load and resolves accepted friends' profiles concurrently. A
+   * missing profile falls back to its UID. A failed lookup publishes an error and retains the
+   * previous picker list.
+   */
   fun loadFriends() {
     loadJob?.cancel()
     _uiState.update { it.copy(isLoadingFriends = true, friendsError = null) }

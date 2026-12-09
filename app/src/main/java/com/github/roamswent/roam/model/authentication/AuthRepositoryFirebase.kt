@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
@@ -324,6 +325,10 @@ class AuthRepositoryFirebase(
 
   override suspend fun resendEmailVerification(): Result<Unit> = sendEmailVerification()
 
+  /**
+   * Refreshes the signed-in user from Firebase before reading the verification flag. A missing
+   * session or a reload exception is returned as a failed [Result].
+   */
   override suspend fun reloadEmailVerificationStatus(): Result<Boolean> =
       try {
         val user =
@@ -415,6 +420,11 @@ class AuthRepositoryFirebase(
       auth.currentUser?.providerData?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
 
   /** Emits the currently signed-in user (or null when signed out) on every auth state change. */
+  /**
+   * Wraps Firebase's auth-state listener in a cold flow. Each collector receives the current user
+   * and subsequent auth-state callbacks, with null for signed-out state. Closing the flow removes
+   * the listener.
+   */
   override fun currentUserFlow(): Flow<AuthenticatedUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
       trySend(auth.currentUser?.toAuthenticatedUser())

@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -33,6 +34,14 @@ class FirestorePublicProfileRepository(
     if (snapshot.exists()) snapshot.toPublicProfile() else null
   }
 
+  /**
+   * Claims [username] case-insensitively and creates the user's profile in one transaction. An
+   * existing profile with the same normalized username is returned unchanged.
+   *
+   * @throws PublicProfileException.InvalidUsername If the name is outside the allowed format.
+   * @throws PublicProfileException.UsernameTaken If the name already has a claim.
+   * @throws PublicProfileException.UsernameAlreadyRegistered If the user has a different name.
+   */
   override suspend fun registerUsername(username: String): PublicProfile {
     val uid = requireCurrentUid()
     val usernameLower = normalizedUsername(username)
@@ -69,6 +78,13 @@ class FirestorePublicProfileRepository(
     }
   }
 
+  /**
+   * Updates the display name and, for a different normalized username, swaps the old and new claims
+   * in one transaction. A casing-only change preserves the existing claim.
+   *
+   * @throws PublicProfileException.ProfileNotRegistered If the user has no public profile.
+   * @throws PublicProfileException.UsernameTaken If the new name already has a claim.
+   */
   override suspend fun renameUsername(username: String): PublicProfile {
     val uid = requireCurrentUid()
     val usernameLower = normalizedUsername(username)

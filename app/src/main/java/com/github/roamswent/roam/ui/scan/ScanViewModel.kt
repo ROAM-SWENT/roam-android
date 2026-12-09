@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.scan
 
 import android.net.Uri
@@ -51,6 +52,10 @@ class ScanViewModel(
 
   private var captureGeneration = 0
 
+  /**
+   * Allocates a capture URI while streaming and publishes a buffered review navigation event on
+   * success. Allocation or camera failure returns the current attempt to streaming.
+   */
   fun onCapture() {
     if (_state.value != ScanUiState.Streaming) {
       return
@@ -93,6 +98,7 @@ class ScanViewModel(
     }
   }
 
+  /** Stops the camera and ignores capture callbacks from the invalidated attempt. */
   fun onPermissionRevoked() {
     captureGeneration++
     if (_state.value != ScanUiState.Revoked) {
@@ -101,6 +107,10 @@ class ScanViewModel(
     }
   }
 
+  /**
+   * Replaces the capture controller and returns a completed capture to streaming. A revoked state
+   * persists for the lifetime of this ViewModel.
+   */
   fun onCameraActive(cameraController: CameraController) {
     this.cameraController = cameraController
     if (_state.value == ScanUiState.Captured) {
