@@ -228,6 +228,15 @@ class LoadingViewModel(
    */
   val scanReward: StateFlow<ScanRewardState> = _scanReward.asStateFlow()
 
+  private val _rewardUnavailable = MutableStateFlow(false)
+  /**
+   * Whether the reward of the latest scan could not be computed, because it took longer than
+   * [REWARD_TIMEOUT_MILLIS] or the XP before the scan could not be read. The guide then says so
+   * rather than leaving the user to find XP they cannot explain. Cleared by
+   * [clearRewardUnavailable].
+   */
+  val rewardUnavailable: StateFlow<Boolean> = _rewardUnavailable.asStateFlow()
+
   /** XP and leaderboard read when the latest discovery started, before it could earn anything. */
   private var rewardSnapshot: Deferred<RewardSnapshot>? = null
   private var rewardTimeoutJob: Job? = null
@@ -482,6 +491,7 @@ class LoadingViewModel(
   private fun startRewardWait(): Int {
     rewardTimeoutJob?.cancel()
     val id = ++rewardWaitId
+    _rewardUnavailable.value = false
     if (xpRepository == null) {
       _scanReward.value = ScanRewardState.None
       return id
@@ -490,18 +500,28 @@ class LoadingViewModel(
     val snapshot = rewardSnapshot
     rewardTimeoutJob = viewModelScope.launch {
       // Without the XP before the scan there is no level to show, so do not wait for the rest.
-      launch { if (snapshot?.await()?.xp == null) endRewardWait(ScanRewardState.None) }
+      launch { if (snapshot?.await()?.xp == null) endRewardWait(unavailable = true) }
       // Offline, the save is never confirmed: the guide must not wait for it.
       delay(REWARD_TIMEOUT_MILLIS)
-      endRewardWait(ScanRewardState.None)
+      endRewardWait(unavailable = true)
     }
     return id
   }
 
-  private fun endRewardWait(state: ScanRewardState) {
+  /** Ends the reward wait with [state]; [unavailable] when the reward could not be computed. */
+  private fun endRewardWait(
+      state: ScanRewardState = ScanRewardState.None,
+      unavailable: Boolean = false,
+  ) {
     rewardTimeoutJob?.cancel()
     rewardTimeoutJob = null
     _scanReward.value = state
+    if (unavailable) _rewardUnavailable.value = true
+  }
+
+  /** Clears [rewardUnavailable] once the guide has shown it. */
+  fun clearRewardUnavailable() {
+    _rewardUnavailable.value = false
   }
 
   /**
@@ -520,7 +540,7 @@ class LoadingViewModel(
     if (superseded()) return
     val xpBefore = snapshot?.xp
     if (xpBefore == null) {
-      endRewardWait(ScanRewardState.None)
+      endRewardWait(unavailable = true)
       return
     }
     val gained = XpRewards.predictedGain(verified, unlocked.size)

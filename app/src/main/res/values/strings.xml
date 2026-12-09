@@ -608,4 +608,5 @@
         <item quantity="other">You moved up %1$d places</item>
     </plurals>
     <string name="scan_reward_continue">Continue to your guide</string>
+    <string name="scan_reward_unavailable">Your XP for this scan couldn’t be computed.</string>
 </resources>

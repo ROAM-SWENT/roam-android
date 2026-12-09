@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -91,6 +92,7 @@ class LoadingViewModelRewardTest {
         assertEquals(120L, reward.xpGained)
         assertEquals(listOf(firstDiscovery), reward.newAchievements)
         assertNull(reward.leaderboard)
+        assertFalse(viewModel.rewardUnavailable.value)
       }
 
   @Test
@@ -102,6 +104,8 @@ class LoadingViewModelRewardTest {
         advanceUntilIdle()
 
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+        // Earning nothing is a known reward, not one that could not be computed.
+        assertFalse(viewModel.rewardUnavailable.value)
       }
 
   @Test
@@ -128,6 +132,7 @@ class LoadingViewModelRewardTest {
         advanceUntilIdle()
 
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+        assertTrue(viewModel.rewardUnavailable.value)
       }
 
   @Test
@@ -140,6 +145,8 @@ class LoadingViewModelRewardTest {
         advanceUntilIdle()
 
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+        // Without a saved guide the scan earns nothing, so there is no XP to explain.
+        assertFalse(viewModel.rewardUnavailable.value)
       }
 
   @Test
@@ -151,9 +158,11 @@ class LoadingViewModelRewardTest {
 
         runCurrent()
         assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
+        assertFalse(viewModel.rewardUnavailable.value)
 
         advanceTimeBy(LoadingViewModel.REWARD_TIMEOUT_MILLIS + 1)
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+        assertTrue(viewModel.rewardUnavailable.value)
 
         // A late result never brings the reward back once the guide is shown.
         evaluation.complete(AchievementEvaluationResult(listOf(firstDiscovery), emptyList()))
@@ -238,6 +247,39 @@ class LoadingViewModelRewardTest {
 
         coVerify(exactly = 1) { cleaner.removeScanned(any(), any()) }
         assertEquals(20L, (viewModel.scanReward.value as ScanRewardState.Ready).reward.xpGained)
+      }
+
+  @Test
+  fun unavailableRewardIsClearedOnceShown() =
+      runTest(dispatcher) {
+        coEvery { xpRepository.getXp() } throws IllegalStateException("offline")
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        assertTrue(viewModel.rewardUnavailable.value)
+
+        viewModel.clearRewardUnavailable()
+
+        assertFalse(viewModel.rewardUnavailable.value)
+      }
+
+  @Test
+  fun nextScanClearsAnUnavailableReward() =
+      runTest(dispatcher) {
+        val evaluation = CompletableDeferred<AchievementEvaluationResult>()
+        var evaluations = 0
+        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers
+            {
+              if (evaluations++ == 0) evaluation.await()
+              else AchievementEvaluationResult(emptyList(), emptyList())
+            }
+        val viewModel = createViewModel()
+        advanceTimeBy(LoadingViewModel.REWARD_TIMEOUT_MILLIS + 1)
+        assertTrue(viewModel.rewardUnavailable.value)
+
+        viewModel.startDiscovery()
+        runCurrent()
+
+        assertFalse(viewModel.rewardUnavailable.value)
       }
 
   @Test
@@ -482,6 +524,7 @@ class LoadingViewModelRewardTest {
         advanceUntilIdle()
 
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
+        assertFalse(viewModel.rewardUnavailable.value)
       }
 
   private fun createViewModel(

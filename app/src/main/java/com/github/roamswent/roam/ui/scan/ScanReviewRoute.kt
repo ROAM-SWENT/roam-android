@@ -197,6 +197,7 @@ fun ScanReviewRoute(
   val shareSettings by loadingViewModel.shareSettings.collectAsState()
   val savedGuideId by loadingViewModel.savedGuideId.collectAsState()
   val scanReward by loadingViewModel.scanReward.collectAsState()
+  val rewardUnavailable by loadingViewModel.rewardUnavailable.collectAsState()
   val sharingError by loadingViewModel.sharingError.collectAsState()
   val isSharing by loadingViewModel.isSharing.collectAsState()
   val sharingFriends by sharingViewModel.uiState.collectAsState()
@@ -297,6 +298,8 @@ fun ScanReviewRoute(
           onFavoriteClick = loadingViewModel::toggleFavorite,
           showFavoriteError = favoriteError != null,
           onFavoriteErrorShown = loadingViewModel::clearFavoriteError,
+          showRewardUnavailable = rewardUnavailable,
+          onRewardUnavailableShown = loadingViewModel::clearRewardUnavailable,
           // A gallery photo is checked against its own EXIF location, never the device's.
           exploreOptIn = exploreOptIn,
           exploreUnavailableReason = exploreUnavailableReason,
