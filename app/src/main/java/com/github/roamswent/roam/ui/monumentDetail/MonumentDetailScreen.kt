@@ -1,6 +1,7 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.ui.monumentDetail
 
 import androidx.compose.foundation.Image
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,12 +35,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +55,8 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
+import com.github.roamswent.roam.model.tts.TtsError
+import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
 import com.github.roamswent.roam.ui.collection.WishlistMutationSuccess
@@ -61,6 +67,7 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
+import com.github.roamswent.roam.ui.theme.guideHeading
 import com.github.roamswent.roam.ui.theme.guidePanel
 import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.monumentShareUnavailableIcon
@@ -69,6 +76,8 @@ import com.github.roamswent.roam.ui.theme.monumentShareUnavailableTitle
 import com.github.roamswent.roam.ui.theme.offlineNoticeContainer
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.photoButtonContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
+import com.github.roamswent.roam.ui.theme.profileTabActiveContent
 import com.github.roamswent.roam.ui.theme.secondaryText
 import kotlinx.coroutines.launch
 
@@ -123,6 +132,7 @@ fun MonumentDetailScreen(
     onWishlistSuccessShown: (Long) -> Unit = {},
     showWishlistLoadError: Boolean = false,
     onWishlistRetry: () -> Unit = {},
+    ttsBinding: GuideTtsBinding? = null,
 ) {
   val cornerRadius = 24.dp
 
@@ -161,38 +171,57 @@ fun MonumentDetailScreen(
                 .semantics { testTag = C.Tag.monument_detail_panel },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Column(
-          modifier =
-              Modifier.widthIn(max = 640.dp)
-                  .weight(1f)
-                  .fillMaxWidth()
-                  .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                  .padding(horizontal = 24.dp, vertical = 24.dp)
-                  .semantics { testTag = C.Tag.monument_detail_text },
-          verticalArrangement = Arrangement.spacedBy(18.dp),
+      Box(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          contentAlignment = Alignment.TopCenter,
       ) {
-        GuideHeader(guide)
-        if (exploreOptIn != null) {
-          ShowInExploreRow(
-              optIn = exploreOptIn,
-              onCheckedChange = onShowInExploreChange,
-              isGalleryImage = isGalleryImage,
-          )
-        } else if (
-            exploreUnavailableReason != null &&
-                !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
-                    sharingState.unavailableBecauseTooFar)
+        Column(
+            modifier =
+                Modifier.widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .semantics { testTag = C.Tag.monument_detail_text },
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-          ExploreUnavailableMessage(
-              reason = exploreUnavailableReason,
-              isGalleryImage = isGalleryImage,
-          )
+          Box(
+              modifier =
+                  Modifier.fillMaxWidth().padding(end = if (ttsBinding != null) 56.dp else 0.dp)
+          ) {
+            GuideHeader(guide)
+          }
+          if (exploreOptIn != null) {
+            ShowInExploreRow(
+                optIn = exploreOptIn,
+                onCheckedChange = onShowInExploreChange,
+                isGalleryImage = isGalleryImage,
+            )
+          } else if (
+              exploreUnavailableReason != null &&
+                  !(exploreUnavailableReason == ExploreUnavailableReason.TOO_FAR &&
+                      sharingState.unavailableBecauseTooFar)
+          ) {
+            ExploreUnavailableMessage(
+                reason = exploreUnavailableReason,
+                isGalleryImage = isGalleryImage,
+            )
+          }
+          GuideContent(guide)
+          if (showSharingControls) {
+            MonumentDetailSharingStatus(
+                state = sharingState,
+                monumentName = guide.monumentName,
+            )
+          }
         }
-        GuideContent(guide)
-        if (showSharingControls) {
-          MonumentDetailSharingStatus(
-              state = sharingState,
-              monumentName = guide.monumentName,
+        if (ttsBinding != null) {
+          GuideTtsControls(
+              state = ttsBinding.state,
+              onPlayPauseClick = ttsBinding.onPlayPauseClick,
+              onStopClick = ttsBinding.onStopClick,
+              requiresLanguageChoice = ttsBinding.requiresLanguageChoice,
+              onSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
+              modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
           )
         }
       }
@@ -287,6 +316,76 @@ fun MonumentDetailScreen(
       if (showSharingError) {
         snackbarHostState.showSnackbar(sharingErrorMessage)
         onSharingErrorShown()
+      }
+    }
+    val ttsLanguageFallbackMessage = stringResource(R.string.monument_detail_tts_language_fallback)
+    LaunchedEffect(ttsBinding?.state) {
+      val state = ttsBinding?.state
+      if (
+          state != null &&
+              state.playbackState != TtsPlaybackState.IDLE &&
+              state.error == TtsError.LANGUAGE_UNSUPPORTED
+      ) {
+        snackbarHostState.showSnackbar(ttsLanguageFallbackMessage)
+        ttsBinding.onErrorShown()
+      }
+    }
+    if (ttsBinding != null && ttsBinding.state.playbackState == TtsPlaybackState.IDLE) {
+      ttsBinding.state.error?.let { ttsError ->
+        val errorMessageRes =
+            when (ttsError) {
+              TtsError.LANGUAGE_UNSUPPORTED -> R.string.monument_detail_tts_missing_voice_message
+              TtsError.SYNTHESIS_ERROR -> R.string.monument_detail_tts_playback_error
+              TtsError.INIT_FAILED -> R.string.monument_detail_tts_init_error
+            }
+        AlertDialog(
+            onDismissRequest = ttsBinding.onErrorShown,
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.guidePanel,
+            titleContentColor = MaterialTheme.guideHeading,
+            textContentColor = MaterialTheme.secondaryText,
+            title = {
+              Text(
+                  text = stringResource(R.string.monument_detail_tts_missing_voice_title),
+                  style = MaterialTheme.typography.titleMedium,
+              )
+            },
+            text = {
+              Text(
+                  text = stringResource(errorMessageRes),
+                  style = MaterialTheme.typography.bodyMedium,
+              )
+            },
+            confirmButton = {
+              Button(
+                  onClick = {
+                    ttsBinding.onErrorShown()
+                    ttsBinding.onOpenTtsSettings()
+                  },
+                  modifier = Modifier.heightIn(min = 48.dp),
+                  colors =
+                      ButtonDefaults.buttonColors(
+                          containerColor = MaterialTheme.profileTabActiveContainer,
+                          contentColor = MaterialTheme.profileTabActiveContent,
+                      ),
+              ) {
+                Text(stringResource(R.string.monument_detail_tts_open_settings))
+              }
+            },
+            dismissButton = {
+              TextButton(
+                  onClick = ttsBinding.onErrorShown,
+                  modifier = Modifier.heightIn(min = 48.dp),
+                  colors =
+                      ButtonDefaults.textButtonColors(
+                          contentColor = MaterialTheme.guideHeading,
+                      ),
+              ) {
+                Text(stringResource(R.string.monument_detail_tts_dismiss))
+              }
+            },
+            modifier = Modifier.testTag(C.Tag.monument_detail_tts_missing_voice_dialog),
+        )
       }
     }
     SnackbarHost(
