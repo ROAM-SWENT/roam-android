@@ -59,6 +59,7 @@ import coil.size.Size
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.RoamApp
 import com.github.roamswent.roam.RoamAppTestOverrides
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
@@ -736,7 +737,15 @@ class ExploreMapIntegrationTest {
       whenever(profiles.getProfile("owner")).thenReturn(PublicProfile("owner", "Alice"))
     }
     val auth = mock<SignInViewModel>()
-    whenever(auth.uiState).thenReturn(MutableStateFlow(AuthUIState(user = mock())))
+    val viewer =
+        AuthenticatedUser(
+            uid = "viewer",
+            displayName = "Viewer",
+            email = null,
+            isEmailVerified = true,
+            hasEmailPasswordProvider = false,
+        )
+    whenever(auth.uiState).thenReturn(MutableStateFlow(AuthUIState(user = viewer)))
     val permission = mock<LocationPermissionController>()
     whenever(permission.state).thenReturn(MutableStateFlow(grantedLocationPermission))
     val overrides =

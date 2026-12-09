@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -47,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -98,6 +100,7 @@ import com.github.roamswent.roam.ui.authentication.SignUpScreen
 import com.github.roamswent.roam.ui.authentication.isUnverifiedEmailPasswordUser
 import com.github.roamswent.roam.ui.collection.CollectionRoute
 import com.github.roamswent.roam.ui.collection.FriendCollectionRoute
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.components.bottomdock.AppBottomDock
 import com.github.roamswent.roam.ui.components.bottomdock.DockDestination
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
@@ -115,6 +118,7 @@ import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
 import com.github.roamswent.roam.ui.navigation.NavigationTransitions
 import com.github.roamswent.roam.ui.navigation.OfflineAction
 import com.github.roamswent.roam.ui.navigation.Routes
+import com.github.roamswent.roam.ui.navigation.UserSessionViewModelStore
 import com.github.roamswent.roam.ui.navigation.rememberOfflineActionGate
 import com.github.roamswent.roam.ui.notifications.NotificationCleanup
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
@@ -286,8 +290,13 @@ internal fun RoamApp(
   LaunchedEffect(notificationNavigationEvents) {
     notificationNavigationEvents.collect { pendingNotificationNavigation = it }
   }
+  // Set when the user may open Home; Home opens once its data has loaded.
+  var homeNavigationRequested by remember { mutableStateOf(false) }
   LaunchedEffect(authUiState.user) {
-    if (authUiState.user == null) registerProfileViewModel.reset()
+    if (authUiState.user == null) {
+      registerProfileViewModel.reset()
+      homeNavigationRequested = false
+    }
   }
   val isOnline = testOverrides?.isOnline ?: rememberInternetConnectivity()
   val runOfflineAction = rememberOfflineActionGate(isOnline)
@@ -305,10 +314,40 @@ internal fun RoamApp(
       remember(context.applicationContext) {
         SharedPreferencesNotificationPermissionDecisionRepository(context.applicationContext)
       }
+  // Home's data belongs to the signed-in user: it is cleared when that user signs out or changes.
+  val userSessionStore: UserSessionViewModelStore = viewModel { UserSessionViewModelStore() }
+  val signedInUid = authUiState.user?.uid
+  val userSessionOwner = remember(signedInUid) { userSessionStore.ownerFor(signedInUid) }
+  // Clearing the previous user's ViewModels is a side effect, so it waits until this composition
+  // applied rather than running while composing.
+  LaunchedEffect(signedInUid) { userSessionStore.retainOnly(signedInUid) }
+  // Home's recent scans start loading once the account is ready, while the sign-in spinner,
+  // onboarding or a permission prompt is still shown. Home then uses this same instance.
+  val recentScansViewModel: RecentScansViewModel? =
+      userSessionOwner
+          ?.takeIf {
+            profileUiState.status == ProfileRegistrationStatus.REGISTERED || homeNavigationRequested
+          }
+          ?.let { owner ->
+            viewModel(viewModelStoreOwner = owner) {
+              RecentScansViewModel(savedGuideRepository.value)
+            }
+          }
+  val recentScansLoading =
+      recentScansViewModel?.uiState?.collectAsStateWithLifecycle()?.value?.isLoading ?: true
   // Home becomes the navigation root, whether the user arrives from sign-in or from onboarding.
-  val navigateToHome = {
-    navController.navigate(Routes.Home) { popUpTo(navController.graph.id) { inclusive = true } }
+  // From the sign-in spinner, it opens only once its recent scans are loaded or have failed, so its
+  // first frame is complete; the profile it shows was already read by the profile check. From any
+  // other screen, such as onboarding, it opens at once and shows its own loading state until then,
+  // so the user is never left on a screen that does not respond.
+  LaunchedEffect(homeNavigationRequested, recentScansLoading) {
+    val waitsOnSignInSpinner = navController.currentDestination?.route == Routes.SignIn
+    if (homeNavigationRequested && (!recentScansLoading || !waitsOnSignInSpinner)) {
+      homeNavigationRequested = false
+      navController.navigate(Routes.Home) { popUpTo(navController.graph.id) { inclusive = true } }
+    }
   }
+  val navigateToHome = { homeNavigationRequested = true }
   val notificationPermissionController =
       rememberNotificationPermissionController(notificationPermissionDecisionRepository) {
         navigateToHome()
@@ -654,14 +693,21 @@ internal fun RoamApp(
           HomeViewModel(
               repository = authRepository,
               publicProfileRepository = publicProfileRepository,
+              initialProfile = profileUiState.profile,
           )
         }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        val recentScansViewModel: RecentScansViewModel = viewModel {
-          RecentScansViewModel(savedGuideRepository.value)
-        }
+        // The signed-in user's instance, already loaded before Home opened. It is kept while Home
+        // leaves on sign-out, and Home opened without a user falls back to its own entry.
+        val recentScansOwner =
+            remember { userSessionOwner } ?: checkNotNull(LocalViewModelStoreOwner.current)
+        val recentScansViewModel: RecentScansViewModel =
+            viewModel(viewModelStoreOwner = recentScansOwner) {
+              RecentScansViewModel(savedGuideRepository.value)
+            }
         val recentScans by recentScansViewModel.uiState.collectAsStateWithLifecycle()
+        val isProfileLoaded by homeViewModel.isProfileLoaded.collectAsState()
         // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
         LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
         RefreshProfileOnResume(homeViewModel)
@@ -671,23 +717,35 @@ internal fun RoamApp(
             containerColor = MaterialTheme.screenBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { innerPadding ->
-          HomeScreen(
-              modifier = Modifier.padding(innerPadding).background(MaterialTheme.screenBackground),
-              onScanClicked = onScanClick,
-              cameraAvailable = cameraAvailable,
-              userName = userName,
-              avatarBytes = avatarBytes,
-              onDockDestinationSelected = onDockDestinationSelected,
-              onProfileClicked = onProfileClicked,
-              isConnectedToInternet = isOnline,
-              recentScans = recentScans,
-              onRecentScanClick = { guideId ->
-                navController.navigate(Routes.monumentDetail(guideId))
-              },
-              onPresentationCardClick = {
-                navController.navigate(Routes.OnboardingReplay) { launchSingleTop = true }
-              },
-          )
+          // Sign-in opens Home with its data loaded. Home restored without sign-in, after the
+          // system ended the app in the background, loads it here before showing it.
+          if (!isProfileLoaded || recentScans.isLoading) {
+            Box(
+                modifier = Modifier.padding(innerPadding).fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+              RoamLoadingIndicator(testTag = C.Tag.home_loading_indicator)
+            }
+          } else {
+            HomeScreen(
+                modifier =
+                    Modifier.padding(innerPadding).background(MaterialTheme.screenBackground),
+                onScanClicked = onScanClick,
+                cameraAvailable = cameraAvailable,
+                userName = userName,
+                avatarBytes = avatarBytes,
+                onDockDestinationSelected = onDockDestinationSelected,
+                onProfileClicked = onProfileClicked,
+                isConnectedToInternet = isOnline,
+                recentScans = recentScans,
+                onRecentScanClick = { guideId ->
+                  navController.navigate(Routes.monumentDetail(guideId))
+                },
+                onPresentationCardClick = {
+                  navController.navigate(Routes.OnboardingReplay) { launchSingleTop = true }
+                },
+            )
+          }
         }
       }
       composable(Routes.EditShowcase) {

@@ -228,7 +228,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
@@ -247,7 +247,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val navController = arrayOfNulls<NavHostController>(1)
     renderApp(
-        MutableStateFlow(AuthUIState(user = mock())),
+        MutableStateFlow(AuthUIState(user = testUser())),
         onNavControllerReady = { navController[0] = it },
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
