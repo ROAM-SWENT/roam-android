@@ -13,6 +13,17 @@ class ExploreCameraTest {
   private val colosseum = ExploreMonument("guide-2", "Colosseum", Coordinates(41.89021, 12.49223))
 
   @Test
+  fun monumentOpenedFromAGuideIsFramedEvenWhenTheUserLocationIsKnown() {
+    val landmark = eiffel.coordinates
+    val expected = ExploreCameraTarget(landmark, EXPLORE_POINT_ZOOM)
+
+    assertEquals(ExploreCameraFocus.LANDMARK, exploreCameraFocus(null, emptyList(), landmark))
+    assertEquals(ExploreCameraFocus.LANDMARK, exploreCameraFocus(user, listOf(colosseum), landmark))
+    assertEquals(expected, exploreCameraTarget(null, emptyList(), landmark))
+    assertEquals(expected, exploreCameraTarget(user, listOf(colosseum), landmark))
+  }
+
+  @Test
   fun knownLocationIsFramedFirstEvenWithMonuments() {
     assertEquals(ExploreCameraFocus.USER, exploreCameraFocus(user, listOf(eiffel)))
     assertEquals(

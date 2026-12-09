@@ -460,6 +460,8 @@
     <string name="monument_detail_explore_unavailable_no_photo_location">This photo has no location data, so this monument can\'t be added to Explore.</string>
     <string name="monument_detail_explore_unavailable_photo_too_far">This photo doesn\'t seem to have been taken near this monument, so it can\'t be added to Explore.</string>
     <string name="monument_detail_explore_unavailable_too_far">You don\'t seem to be near this monument, so it can\'t be added to Explore.</string>
+    <string name="monument_detail_map_title">Explore nearby</string>
+    <string name="monument_detail_open_map">Open %1$s in Explore</string>
     <string name="monument_detail_continue">Continue</string>
     <string name="monument_detail_share_with_friends">Share with friends</string>
     <string name="monument_detail_manage_sharing">Manage sharing</string>
