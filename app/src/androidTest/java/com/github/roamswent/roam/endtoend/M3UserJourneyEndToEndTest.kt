@@ -26,6 +26,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -78,6 +80,8 @@ import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
+import com.github.roamswent.roam.ui.explore.ExploreFilteredMap
+import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.onboarding.OnboardingPage
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
@@ -110,6 +114,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
   private val world = JourneyWorld()
+  private lateinit var appNavController: NavHostController
 
   @Before
   fun prepareDevice() {
@@ -170,7 +175,7 @@ class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
     composeTestRule.runOnUiThread {
       composeTestRule.activity.setContent {
         SampleAppTheme {
-          val navController = rememberNavController()
+          val navController = rememberNavController().also { appNavController = it }
           RoamApp(
               authViewModel = authViewModel,
               navController = navController,
@@ -438,7 +443,8 @@ class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
 
   /**
    * Explore's Friends filter offers a chip per friend and summarises their shared monuments; Nearby
-   * lists the landmarks around the device; All resets both; Wishlist shows the wishlisted pins.
+   * lists the landmarks around the device; All resets both; Wishlist keeps only the wishlisted
+   * pins.
    */
   private fun filterExploreByFriendsNearbyAndWishlist() {
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
@@ -474,10 +480,13 @@ class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
     waitUntilTagAbsent(EXPLORE_FRIEND_SUMMARY)
     waitUntilTagAbsent(EXPLORE_NEARBY_SHEET)
     assertTagAbsent(EXPLORE_FRIEND_EVERYONE)
+    // All pins the user's own Pantheon guide next to the two monuments Taylor shared.
+    assertPinnedMonuments(PANTHEON, NOTRE_DAME, SAINTE_CHAPELLE)
 
     tapExploreChip(EXPLORE_FILTER_WISHLIST)
     composeTestRule.onNodeWithTag(EXPLORE_FILTER_WISHLIST).assertIsSelected()
-    // Both wishlisted monuments have a pin, so the filter is not empty.
+    // Only the two monuments wishlisted from Taylor keep a pin: the Pantheon's is gone.
+    assertPinnedMonuments(NOTRE_DAME, SAINTE_CHAPELLE)
     assertTagAbsent(EXPLORE_FILTER_EMPTY)
     tapExploreChip(EXPLORE_FILTER_ALL)
 
@@ -556,6 +565,32 @@ class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
             composeTestRule.onNodeWithTag(tag).assert(showsText("$value"))
           }
               .isSuccess
+    }
+  }
+
+  /**
+   * Asserts that Explore pins exactly the monuments of [guides] on the map. Maps markers have no
+   * Compose semantics, so this reads the filtered pins the Explore screen draws its markers from,
+   * as the M2 journey checks its marker data.
+   */
+  private fun assertPinnedMonuments(vararg guides: Guide) {
+    val expected = guides.mapTo(hashSetOf()) { it.monumentName }
+    // The pins update asynchronously after a chip is tapped; on timeout, report the difference.
+    runCatching { composeTestRule.waitUntil(TIMEOUT_MILLIS) { pinnedMonumentNames() == expected } }
+    assertEquals(expected, pinnedMonumentNames())
+  }
+
+  /** Names of the scans, friend shares and Wishlist pins Explore draws on the map. */
+  private fun pinnedMonumentNames(): Set<String> {
+    lateinit var map: ExploreFilteredMap
+    composeTestRule.runOnIdle {
+      val explore = checkNotNull(appNavController.currentBackStackEntry)
+      map = ViewModelProvider(explore)[ExploreViewModel::class.java].filteredMap.value
+    }
+    return buildSet {
+      map.personal.forEach { add(it.name) }
+      map.monumentGroups.forEach { group -> group.pins.forEach { add(it.monument.name) } }
+      map.wishlist.forEach { add(it.monument.name) }
     }
   }
 
