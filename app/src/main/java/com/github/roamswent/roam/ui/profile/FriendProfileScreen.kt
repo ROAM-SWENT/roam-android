@@ -13,13 +13,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -147,6 +154,13 @@ fun FriendProfileScreen(
           modifier
               .fillMaxSize()
               .verticalScroll(rememberScrollState())
+              // The docked scaffold leaves the top inset to the screen: keep the header clear
+              // of the status bar and of a camera cutout that reaches below it (#396).
+              .windowInsetsPadding(
+                  WindowInsets.statusBars
+                      .union(WindowInsets.displayCutout)
+                      .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+              )
               .padding(horizontal = 20.dp)
               .semantics { testTag = C.Tag.friend_profile_screen },
   ) {
