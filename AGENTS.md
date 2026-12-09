@@ -246,16 +246,15 @@ These rules are strict. A UI change that breaks one is not done, even if
   assertionless tests or vacuous negative tests that still pass if the
   guard is removed.
 - Diagnose flaky tests before widening timeouts.
-- **E2E scope:** author new full-journey E2E suites as dedicated tasks;
-  in regular feature PRs, only update existing E2E tests (e.g.
-  `UserJourneyEndToEndTest`) when the PR alters an existing flow.
+- **E2E scope:** do not add new full-journey E2E suites during a regular
+  feature task; only update existing E2E tests (e.g.
+  `UserJourneyEndToEndTest`) when your change alters an existing flow.
 
 ## How to work
 
-- Make one **bounded, reviewable** change per PR. If it sprawls across
-  unrelated files, split it. If a requested task sprawls across unrelated
-  files or concerns, **flag the scope issue and propose splitting it**
-  before implementing.
+- Keep each change **bounded and reviewable**. If a requested task sprawls
+  across unrelated files or concerns, **flag the scope issue and propose
+  splitting it** before implementing.
 - Read the failing tests carefully and iterate until `./gradlew check`
   passes.
 - Stage only the files you changed; never `git add .` or `git add -A` (it
@@ -264,19 +263,18 @@ These rules are strict. A UI change that breaks one is not done, even if
 - Commit with a conventional-commit type, imperative subject of at most 50
   characters, description in lowercase (e.g. `feat: add photo capture`).
   Add a body wrapped at 72 characters when the subject is not enough.
-- **Acknowledge your contributors** at the top of the file: credit the AI
-  that wrote it with a `Co-authored-by` line naming the agent's **real
-  model/tool name and vendor noreply email** (never a placeholder), both
-  in commit trailers and top-of-file headers. An AI agent is a
-  contributor, so credit it.
+- **Credit AI contributions:** add a `Co-authored-by` line with your
+  **real model/tool name and vendor noreply email** (never a placeholder)
+  at the top of files you create or modify and in commit trailers.
 - **Scope & seams:** when touching a boundary with another feature, add
   clean seams (interfaces, constants) rather than implementing adjacent
   features.
-- **Issue linking & screenshots:** When opening a PR, link it to its
-  tracked issue (`Closes #<id>`) and attach screenshots for UI changes
-  in the PR description (never commit screenshots to the repo).
-- **Verify before pushing:** run the relevant checks on the final commit
-  before pushing.
+- **PR descriptions & screenshots:** never commit screenshots to the
+  repo. When drafting a PR description, link the tracked issue
+  (`Closes #<id>`) and note which UI changes need a screenshot attached
+  by the developer.
+- **Verify at final head:** run the relevant checks on the final commit
+  before reporting done (and before pushing, if asked to push).
 
 ## Your role
 
