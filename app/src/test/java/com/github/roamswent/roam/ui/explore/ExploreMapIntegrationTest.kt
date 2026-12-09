@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.ui.explore
 
 import android.Manifest
@@ -115,6 +116,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -734,6 +736,7 @@ class ExploreMapIntegrationTest {
       whenever(friends.getFriends()).thenReturn(listOf(Friendship("friendship", "owner")))
       whenever(profiles.getCurrentProfile()).thenReturn(profile)
       whenever(profiles.getProfile("owner")).thenReturn(PublicProfile("owner", "Alice"))
+      whenever(profiles.observeProfileChanges()).thenReturn(emptyFlow())
     }
     val auth = mock<SignInViewModel>()
     whenever(auth.uiState).thenReturn(MutableStateFlow(AuthUIState(user = mock())))

@@ -91,6 +91,7 @@ import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileChange
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
@@ -2290,6 +2291,50 @@ class MainActivityNavigationTest {
     )
   }
 
+  /**
+   * Issue #394: an avatar removal whose Firestore write is still pending when Settings is popped
+   * updates Home as soon as the write commits, without Settings being composed or a resume.
+   */
+  @Test
+  fun avatarRemovalCommittingAfterLeavingSettingsUpdatesHome() {
+    HomeViewModel.clearProfileCacheForTests()
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val repository =
+        TestPublicProfileRepository(
+            initialProfile =
+                PublicProfile("test-user", "test_user", avatarBytes = pngAvatarBytes()),
+        )
+    lateinit var navController: NavHostController
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser(displayName = "Test User"))),
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(),
+        publicProfileRepositoryOverride = repository,
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    // Home shows the profile photo, not the fallback initial.
+    composeTestRule.waitUntil { profileBubbleTexts().isEmpty() }
+
+    // Open Settings, then leave it while the avatar removal write is still in flight.
+    composeTestRule.runOnIdle { navController.navigate(Routes.Settings) }
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnIdle {
+      assertEquals(Routes.Settings, navController.currentDestination?.route)
+    }
+    composeTestRule.runOnIdle { navController.popBackStack() }
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.waitForIdle()
+
+    // The removal commits now, with Settings long gone from composition.
+    composeTestRule.runOnIdle {
+      repository.commitProfileChange(PublicProfileChange.AvatarUpdated("test-user", null))
+    }
+
+    // Home falls back to the profile initial, without any activity resume.
+    composeTestRule.waitUntil { profileBubbleTexts().isNotEmpty() }
+    assertEquals(listOf("T"), profileBubbleTexts())
+  }
+
   private fun assertAvatarRefreshOnResume(
       initialAvatar: ByteArray?,
       updatedAvatar: ByteArray?,
@@ -3427,12 +3472,20 @@ class MainActivityNavigationTest {
       private val profiles: Map<String, PublicProfile> = emptyMap(),
   ) : PublicProfileRepository {
     private var profile = initialProfile
+    private val profileChanges = MutableSharedFlow<PublicProfileChange>(extraBufferCapacity = 16)
     var registeredUsername: String? = null
       private set
 
     override suspend fun getCurrentProfile(): PublicProfile? {
       profileCheckFailure?.let { throw it }
       return profile
+    }
+
+    override fun observeProfileChanges(): Flow<PublicProfileChange> = profileChanges
+
+    /** Simulates a Firestore write committing the given field-scoped change. */
+    fun commitProfileChange(change: PublicProfileChange) {
+      profileChanges.tryEmit(change)
     }
 
     override suspend fun getProfile(uid: String): PublicProfile? = profiles[uid]

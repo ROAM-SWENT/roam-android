@@ -1,9 +1,11 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 
 package com.github.roamswent.roam.model.profile
 
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -20,13 +22,21 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FirestorePublicProfileRepositoryTest {
   private val firestore = mockk<FirebaseFirestore>()
   private val auth = mockk<FirebaseAuth>()
@@ -874,6 +884,194 @@ class FirestorePublicProfileRepositoryTest {
     val error = captureFailure { repository.removeAvatar() }
 
     assertTrue(error is CancellationException)
+  }
+
+  @Test
+  fun registerUsername_emitsCommittedUsernameChange() = runTest {
+    val claim = mockk<DocumentReference>()
+    val transaction = mockk<Transaction>(relaxed = true)
+    val profileSnapshot = mockk<DocumentSnapshot>()
+    val claimSnapshot = mockk<DocumentSnapshot>()
+    every { claims.document("traveler") } returns claim
+    every { transaction.get(profileReference) } returns profileSnapshot
+    every { transaction.get(claim) } returns claimSnapshot
+    every { profileSnapshot.exists() } returns false
+    every { claimSnapshot.exists() } returns false
+    runTransactionWith(transaction)
+    val (changes, collector) = collectProfileChanges()
+
+    repository.registerUsername("Traveler")
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf(PublicProfileChange.UsernameUpdated("user-id", "Traveler")),
+        changes,
+    )
+    collector.cancel()
+  }
+
+  @Test
+  fun renameUsername_emitsCommittedUsernameChange() = runTest {
+    val transaction = mockk<Transaction>(relaxed = true)
+    every { transaction.get(profileReference) } returns
+        profileSnapshot("user-id", "Traveler", "traveler")
+    runTransactionWith(transaction)
+    val (changes, collector) = collectProfileChanges()
+
+    repository.renameUsername("TRAVELER")
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf(PublicProfileChange.UsernameUpdated("user-id", "TRAVELER")),
+        changes,
+    )
+    collector.cancel()
+  }
+
+  @Test
+  fun uploadAvatar_emitsCommittedAvatarChangeWithCopiedBytes() = runTest {
+    val snapshot = profileSnapshot("user-id", "Traveler", "traveler")
+    every { profileReference.get() } returns Tasks.forResult(snapshot)
+    val imageBytes = byteArrayOf(1, 2, 3)
+    every { profileReference.update("avatar", any<Blob>()) } returns Tasks.forResult(null)
+    val (changes, collector) = collectProfileChanges()
+
+    repository.uploadAvatar(imageBytes)
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf(PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2, 3))),
+        changes,
+    )
+
+    // The emission holds a defensive copy, so the caller mutating its array is not reflected.
+    imageBytes[0] = 9
+    assertEquals(
+        PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2, 3)),
+        changes.single(),
+    )
+    collector.cancel()
+  }
+
+  @Test
+  fun removeAvatar_emitsCommittedAvatarRemovalChange() = runTest {
+    val snapshot = profileSnapshot("user-id", "Traveler", "traveler")
+    every { profileReference.get() } returns Tasks.forResult(snapshot)
+    every { profileReference.update("avatar", any<FieldValue>()) } returns Tasks.forResult(null)
+    val (changes, collector) = collectProfileChanges()
+
+    repository.removeAvatar()
+    advanceUntilIdle()
+
+    assertEquals(listOf(PublicProfileChange.AvatarUpdated("user-id", null)), changes)
+    collector.cancel()
+  }
+
+  /**
+   * Settings can be popped while an avatar removal is still in flight, cancelling the caller's
+   * coroutine. The change flow must still emit once the Firestore write commits.
+   */
+  @Test
+  fun removeAvatar_emitsChangeEvenWhenCallerScopeIsCancelledMidWrite() = runTest {
+    val snapshot = profileSnapshot("user-id", "Traveler", "traveler")
+    every { profileReference.get() } returns Tasks.forResult(snapshot)
+    val updateSource = TaskCompletionSource<Void>()
+    every { profileReference.update("avatar", any<FieldValue>()) } returns updateSource.task
+    val (changes, collector) = collectProfileChanges()
+
+    val write = launch { repository.removeAvatar() }
+    advanceUntilIdle()
+
+    // The Settings screen is popped while the write is still pending.
+    write.cancel()
+    advanceUntilIdle()
+    assertTrue(changes.isEmpty())
+
+    updateSource.setResult(null)
+    advanceUntilIdle()
+
+    assertEquals(listOf(PublicProfileChange.AvatarUpdated("user-id", null)), changes)
+    collector.cancel()
+  }
+
+  @Test
+  fun avatarUpdated_equalsComparesByteContentAndUid() {
+    val change = PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2))
+
+    assertEquals(change, change)
+    assertEquals(change, PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2)))
+    assertNotEquals(change, PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(9)))
+    assertNotEquals(change, PublicProfileChange.AvatarUpdated("other-user", byteArrayOf(1, 2)))
+  }
+
+  @Test
+  fun avatarUpdated_equalsHandlesNullVersusNonNullAvatarBytes() {
+    val removal = PublicProfileChange.AvatarUpdated("user-id", null)
+
+    assertEquals(removal, PublicProfileChange.AvatarUpdated("user-id", null))
+    assertNotEquals(removal, PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1)))
+    assertNotEquals(PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1)), removal)
+  }
+
+  @Test
+  fun avatarUpdated_equalsRejectsOtherTypes() {
+    val change = PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1))
+
+    assertFalse(change.equals(null))
+    assertFalse(change.equals("user-id"))
+    assertFalse(change.equals(PublicProfileChange.UsernameUpdated("user-id", "name")))
+  }
+
+  @Test
+  fun avatarUpdated_hashCodeMatchesEqualChanges() {
+    val change = PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2))
+
+    assertEquals(
+        change.hashCode(),
+        PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2)).hashCode(),
+    )
+    assertEquals(
+        PublicProfileChange.AvatarUpdated("user-id", null).hashCode(),
+        PublicProfileChange.AvatarUpdated("user-id", null).hashCode(),
+    )
+  }
+
+  @Test
+  fun defaultObserveProfileChangesNeverEmits() = runTest {
+    val repository = DefaultFlowPublicProfileRepository()
+
+    assertEquals(emptyList<PublicProfileChange>(), repository.observeProfileChanges().toList())
+  }
+
+  /** Starts collecting [repository]'s change flow; the test must cancel the returned job. */
+  private suspend fun TestScope.collectProfileChanges():
+      Pair<MutableList<PublicProfileChange>, Job> {
+    val changes = mutableListOf<PublicProfileChange>()
+    val collector = launch { repository.observeProfileChanges().collect { changes.add(it) } }
+    advanceUntilIdle()
+    return changes to collector
+  }
+
+  /** A repository that relies on the interface's default [observeProfileChanges]. */
+  private class DefaultFlowPublicProfileRepository : PublicProfileRepository {
+    override suspend fun getCurrentProfile(): PublicProfile? = null
+
+    override suspend fun getProfile(uid: String): PublicProfile? = null
+
+    override suspend fun registerUsername(username: String): PublicProfile = error("unused")
+
+    override suspend fun renameUsername(username: String): PublicProfile = error("unused")
+
+    override suspend fun uploadAvatar(imageBytes: ByteArray): PublicProfile = error("unused")
+
+    override suspend fun removeAvatar(): PublicProfile = error("unused")
+
+    override suspend fun searchProfiles(prefix: String): List<PublicProfile> = emptyList()
+
+    override suspend fun updatePrivacySettings(
+        isPublic: Boolean,
+        allowFriendRequests: Boolean,
+    ): PublicProfile = error("unused")
   }
 
   private fun profileSnapshot(
