@@ -182,6 +182,7 @@
     <string name="explore_compact_nearby_card">Return to compact Nearby recommendations</string>
     <string name="explore_friends_loading">Loading shared monuments…</string>
     <string name="explore_friends_load_error">Couldn’t load shared monuments.</string>
+    <string name="explore_monuments_load_error">Couldn’t load your monuments.</string>
     <string name="explore_filter_empty">No monuments match these filters.</string>
     <plurals name="explore_summary_monuments">
         <item quantity="one">%d shared monument</item>

@@ -340,6 +340,7 @@ fun ExploreScreen(
       var topOverlayHeight by remember { mutableIntStateOf(0) }
       val mapTopPadding = with(LocalDensity.current) { topOverlayHeight.toDp() }
       val monumentsLoaded by exploreViewModel.monumentsLoaded.collectAsState()
+      val monumentsFailed by exploreViewModel.monumentsFailed.collectAsState()
       val userLocation = exploreUserLocation(uiState)
       val cameraFocus = exploreCameraFocus(userLocation, monuments)
       val cameraPositionState = rememberCameraPositionState {
@@ -609,10 +610,24 @@ fun ExploreScreen(
               }
             }
           }
+          if (monumentsFailed && filtered.selection.includes(ExploreFilter.MINE)) {
+            ExplorePreviewSurface(
+                Modifier.testTag("explore_monuments_status"),
+                isExpanded = false,
+            ) {
+              Text(
+                  stringResource(R.string.explore_monuments_load_error),
+                  modifier = Modifier.padding(12.dp),
+                  style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+          }
           if (
               !nearbySelected &&
                   (!filtered.selection.includes(ExploreFilter.FRIENDS) || friendsLoaded) &&
                   monumentsLoaded &&
+                  // An unreadable collection is not an empty one.
+                  !monumentsFailed &&
                   visibleMonuments.isEmpty() &&
                   filtered.monumentGroups.isEmpty() &&
                   filtered.wishlist.isEmpty() &&
