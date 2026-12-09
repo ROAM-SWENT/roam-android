@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
@@ -206,6 +207,11 @@ class FirestoreMonumentSharingRepository(
     }
   }
 
+  /**
+   * For another owner's collection, queries each supported audience concurrently. A denied query
+   * contributes an empty list. Other failures propagate. Results are deduplicated and dismissed
+   * guides are filtered out.
+   */
   override suspend fun getSharedGuidesFrom(ownerUid: String): List<Guide> {
     val currentUid = requireCurrentUid()
     validateUid(ownerUid)
@@ -250,6 +256,11 @@ class FirestoreMonumentSharingRepository(
     }
   }
 
+  /**
+   * Captures the signed-in UID when called. Collection attaches Firestore listeners and combines
+   * their snapshots. An audience denied by the rules contributes no guides while other audiences
+   * remain readable. If all audiences are denied, the flow fails. Cancellation removes listeners.
+   */
   override fun observeSharedGuidesFrom(ownerUid: String): Flow<List<Guide>> {
     val currentUid = requireCurrentUid()
     validateUid(ownerUid)

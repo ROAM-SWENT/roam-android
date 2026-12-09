@@ -63,4 +63,11 @@ object Routes {
   /** Route that opens the monument [guideId] shared by [friendUid]. */
   fun sharedMonumentDetail(friendUid: String, guideId: String): String =
       "$SharedMonumentDetail/${Uri.encode(friendUid)}/${Uri.encode(guideId)}"
+
+  const val ShowcasedGuide = "showcased_guide"
+  const val ShowcasedGuidePattern = "$ShowcasedGuide/{$FriendUidArg}/{$MonumentDetailGuideIdArg}"
+
+  /** Route that opens the guide [guideId] that [friendUid] shows in their showcase. */
+  fun showcasedGuide(friendUid: String, guideId: String): String =
+      "$ShowcasedGuide/${Uri.encode(friendUid)}/${Uri.encode(guideId)}"
 }

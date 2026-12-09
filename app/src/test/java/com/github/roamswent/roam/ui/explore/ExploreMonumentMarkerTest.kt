@@ -62,10 +62,39 @@ class ExploreMonumentMarkerTest {
     assertEquals(thumbnailColor, bitmap.getPixel(64, 86))
   }
 
+  @Test
+  fun drawsStackedAvatarsAndSharedBorderWithoutComposition() {
+    val first = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    first.eraseColor(thumbnailColor)
+    val second = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    second.eraseColor(pointerColor)
+    val bitmap =
+        createMarkerAvatarStack(
+            avatars =
+                listOf(
+                    MarkerAvatarArtwork(first, "A") { null },
+                    MarkerAvatarArtwork(second, "B") { null },
+                ),
+            badge = "",
+            density = Density(1f),
+            badgeColor = placeholderColor,
+            pinColor = pinColor,
+            borderColor = borderColor,
+            textSize = 14f,
+            initialSize = 18f,
+            size = null,
+        )
+
+    val avatarCenterY = 28
+    assertEquals(thumbnailColor, bitmap.getPixel(24, avatarCenterY))
+    assertEquals(pointerColor, bitmap.getPixel(50, avatarCenterY))
+    assertEquals(borderColor, bitmap.getPixel(1, avatarCenterY))
+  }
+
   private fun renderMarker(thumbnail: Bitmap?): Bitmap =
       createMonumentMarkerBitmap(
           thumbnail = thumbnail,
-          placeholderPainter = placeholderPainter,
+          placeholder = MarkerPlaceholder.Picture(placeholderPainter),
           density = density,
           pinColor = pinColor,
           borderColor = borderColor,

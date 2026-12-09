@@ -12,6 +12,7 @@ import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.monument.WikidataId
+import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
@@ -40,6 +41,10 @@ class FirestoreSavedGuideRepository(
     return savedGuide
   }
 
+  /**
+   * Deletes the saved guide and any showcased copy in one transaction, also removing [guideId] from
+   * the showcase selection and its display metadata.
+   */
   override suspend fun removeGuide(guideId: String) {
     val ownerUid = currentUid()
     val guideDocument = savedGuidesCollection().document(guideId)
@@ -48,6 +53,10 @@ class FirestoreSavedGuideRepository(
         .runTransaction { transaction ->
           val selectionSnapshot = transaction.get(selectionDocument)
           transaction.delete(guideDocument)
+          // A showcase that shared the guide keeps a copy of it: delete it with the guide.
+          transaction.delete(
+              selectionDocument.collection(ShowcasedGuides.COLLECTION).document(guideId)
+          )
           if (selectionSnapshot.exists()) {
             val originalSelectedIds = selectionSnapshot.get(SHOWCASE_FIELD).asStringList()
             val originalMetadata = selectionSnapshot.get(SHOWCASE_METADATA_FIELD).asMetadataList()
@@ -232,6 +241,14 @@ internal object GuideFirestoreMapper {
     }
   }
 
+  /**
+   * Rebuilds guide [id] from Firestore fields, applying legacy defaults for optional metadata.
+   * Invalid Wikidata IDs are treated as absent. Invalid optional section and timeline entries are
+   * skipped.
+   *
+   * @throws IllegalStateException If a required field or the stored location cannot be decoded.
+   * @throws IllegalArgumentException If decoded coordinates are outside their valid ranges.
+   */
   fun fromFields(id: String, fields: Map<String, Any>): Guide {
     val rawAudience = fields[SHARE_AUDIENCE_FIELD]
     val audience =

@@ -135,6 +135,9 @@
     <string name="edit_showcase_search_collection">Rechercher dans votre collection</string>
     <string name="edit_showcase_selection_footer">%1$d sur 3 sélectionnés · Vous pouvez modifier cela à tout moment</string>
     <string name="edit_showcase_drag_to_reorder">Faites glisser pour réorganiser vos découvertes.</string>
+    <string name="edit_showcase_share_guides_title">Permettre à vos amis de lire ces guides</string>
+    <string name="edit_showcase_share_guides_on">Les amis qui voient votre vitrine peuvent ouvrir et lire le guide complet de chaque monument, même si vous ne l’avez pas partagé avec eux.</string>
+    <string name="edit_showcase_share_guides_off">Vos amis ne voient que le nom, la photo et la ville de chaque monument. Vos guides restent privés.</string>
     <string name="profile_showcase_title">Vitrine de monuments</string>
     <string name="profile_showcase_subtitle">Vos meilleures découvertes</string>
     <string name="profile_showcase_edit">Modifier la vitrine</string>
@@ -302,6 +305,9 @@
     </plurals>
     <string name="collection_delete">Supprimer le guide</string>
     <string name="collection_delete_error">Impossible de supprimer ce guide. Veuillez réessayer.</string>
+    <string name="collection_delete_confirmation_title">Supprimer ce guide ?</string>
+    <string name="collection_delete_confirmation_message">Cette action supprimera définitivement %1$s de votre collection. Elle est irréversible.</string>
+    <string name="collection_delete_cancel">Annuler</string>
     <string name="camera_permission_title">Autorisation de l\'appareil photo requise</string>
     <string name="camera_permission_message">Autorisez l\'accès à l\'appareil photo dans les Paramètres pour scanner des monuments.</string>
     <string name="camera_permission_open_settings">Ouvrir les Paramètres</string>

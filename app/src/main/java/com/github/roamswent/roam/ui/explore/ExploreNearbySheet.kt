@@ -94,7 +94,7 @@ internal fun ExploreNearbySheet(
                     R.plurals.explore_nearby_radius,
                     entries.size,
                     entries.size,
-                    NearbySearchPolicy.RADIUS_METERS / 1000,
+                    NearbySearchPolicy.RADIUS_METERS / METRES_PER_KILOMETRE,
                 ),
                 style = MaterialTheme.typography.bodySmall,
             )

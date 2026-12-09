@@ -8,9 +8,7 @@ import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
-import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
-import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -760,16 +758,9 @@ class ExploreFriendMonumentsTest {
       )
 
   private fun guide(id: String, location: Coordinates?) =
-      Guide(
-          id = id,
-          photoBytes = byteArrayOf(),
-          monumentName = id,
-          confidence = 1.0,
-          history = "",
-          facts = emptyList(),
-          culture = "",
-          location = location,
+      sharedExploreGuide(
+          id,
+          location,
           discoveryDate = if (id == "first") 1_700_000_000_000L else null,
-          shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS),
       )
 }

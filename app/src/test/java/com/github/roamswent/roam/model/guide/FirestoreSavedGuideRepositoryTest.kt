@@ -121,6 +121,8 @@ class FirestoreSavedGuideRepositoryTest {
     val profileDocument = mockk<DocumentReference>()
     val showcaseCollection = mockk<CollectionReference>()
     val selectionDocument = mockk<DocumentReference>()
+    val guideCopy = mockk<DocumentReference>()
+    every { selectionDocument.collection("guides").document("guide-id") } returns guideCopy
     val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
     val transaction = mockk<Transaction>(relaxed = true)
     val updateSlot = io.mockk.slot<Map<String, Any>>()
@@ -146,6 +148,8 @@ class FirestoreSavedGuideRepositoryTest {
     repository.removeGuide("guide-id")
 
     verify { transaction.delete(document) }
+    // The copy a showcase that shared the guide keeps of it is deleted with the guide.
+    verify { transaction.delete(guideCopy) }
     verify { transaction.update(selectionDocument, capture(updateSlot)) }
     assertEquals(
         mapOf(
@@ -163,6 +167,8 @@ class FirestoreSavedGuideRepositoryTest {
     val profileDocument = mockk<DocumentReference>()
     val showcaseCollection = mockk<CollectionReference>()
     val selectionDocument = mockk<DocumentReference>()
+    val guideCopy = mockk<DocumentReference>()
+    every { selectionDocument.collection("guides").document("guide-id") } returns guideCopy
     val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
     val transaction = mockk<Transaction>(relaxed = true)
     val updateSlot = io.mockk.slot<Map<String, Any>>()
@@ -193,6 +199,8 @@ class FirestoreSavedGuideRepositoryTest {
     val profileDocument = mockk<DocumentReference>()
     val showcaseCollection = mockk<CollectionReference>()
     val selectionDocument = mockk<DocumentReference>()
+    val guideCopy = mockk<DocumentReference>()
+    every { selectionDocument.collection("guides").document("guide-id") } returns guideCopy
     val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
     val transaction = mockk<Transaction>(relaxed = true)
     val updateSlot = io.mockk.slot<Map<String, Any>>()
@@ -235,6 +243,8 @@ class FirestoreSavedGuideRepositoryTest {
     val profileDocument = mockk<DocumentReference>()
     val showcaseCollection = mockk<CollectionReference>()
     val selectionDocument = mockk<DocumentReference>()
+    val guideCopy = mockk<DocumentReference>()
+    every { selectionDocument.collection("guides").document("guide-id") } returns guideCopy
     val selectionSnapshot = mockk<com.google.firebase.firestore.DocumentSnapshot>()
     val transaction = mockk<Transaction>(relaxed = true)
     every { savedGuidesCollection.document("guide-id") } returns document

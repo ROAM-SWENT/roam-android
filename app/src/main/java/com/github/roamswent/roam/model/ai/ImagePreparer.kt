@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.model.ai
 
 import android.graphics.Bitmap
@@ -48,8 +49,10 @@ class ImagePreparer(
   }
 
   /**
-   * Creates a centered 512 x 512 JPEG for a profile picture. Existing [prepare] behavior and limits
-   * are intentionally unchanged.
+   * Applies EXIF orientation, then crops the center of [raw] to a square and encodes a 512 x 512
+   * JPEG. Tries lower JPEG quality settings to fit [PROFILE_PICTURE_MAX_BYTES].
+   *
+   * @throws RejectedImageException If the input is invalid or the output exceeds the byte limit.
    */
   fun prepareProfilePicture(raw: ByteArray): ByteArray {
     ImageValidator.validate(raw)
@@ -161,8 +164,8 @@ class ImagePreparer(
   }
 
   /**
-   * Decodes the pixels, downsampled by a power of two so a huge photo never allocates its full
-   * size, then scales to exactly [maxSide] on the long side.
+   * Uses power-of-two subsampling to reduce the decode allocation for large photos, then scales
+   * down any decoded bitmap whose longest side still exceeds [maxSide].
    */
   private fun decodeScaled(raw: ByteArray, width: Int, height: Int): Bitmap {
     val sample = Integer.highestOneBit(max(1, max(width, height) / maxSide))

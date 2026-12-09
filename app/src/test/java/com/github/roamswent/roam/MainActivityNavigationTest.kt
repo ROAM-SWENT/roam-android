@@ -94,6 +94,8 @@ import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileChange
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
@@ -978,6 +980,33 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_back_button).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController.currentDestination?.route)
+  }
+
+  @Test
+  fun editShowcaseDestinationListsMonumentsFromTheInjectedShowcaseRepository() {
+    lateinit var navController: NavHostController
+    val showcase =
+        object : ShowcaseRepository {
+          override suspend fun getAvailableMonuments() =
+              listOf(ShowcaseMonument(id = "pantheon", name = "Pantheon"))
+
+          override suspend fun getSelectedMonumentIds() = emptyList<String>()
+
+          override suspend fun isSharingGuides() = false
+
+          override suspend fun saveSelectedMonumentIds(
+              monumentIds: List<String>,
+              shareGuides: Boolean,
+          ) = Unit
+        }
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        showcaseRepository = showcase,
+    )
+
+    composeTestRule.runOnIdle { navController.navigate(Routes.EditShowcase) }
+
+    waitAndAssertDisplayed(C.Tag.edit_showcase_monument_prefix + "pantheon")
   }
 
   @Test
@@ -2478,6 +2507,7 @@ class MainActivityNavigationTest {
       captureSender: CaptureSender? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ) {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     renderApp(
@@ -2488,6 +2518,7 @@ class MainActivityNavigationTest {
         isOnlineOverride = isOnlineOverride,
         captureSender = captureSender,
         activityResultRegistryOwner = activityResultRegistryOwner,
+        showcaseRepository = showcaseRepository,
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
   }
@@ -2588,6 +2619,17 @@ class MainActivityNavigationTest {
                               )
                           ),
                   )
+
+              override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide =
+                  Guide(
+                      id = guideId,
+                      photoBytes = byteArrayOf(),
+                      monumentName = "Louvre",
+                      confidence = 1.0,
+                      history = "History",
+                      facts = emptyList(),
+                      culture = "Culture",
+                  )
             },
         wishlistRepository = FakeWishlistRepository(),
     )
@@ -2606,10 +2648,13 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
 
+    // The guide comes from the friend's showcase, not from monument sharing.
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
-      navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+      navController[0]?.currentDestination?.route == Routes.ShowcasedGuidePattern
     }
+    waitAndAssertDisplayed(C.Tag.monument_detail_title)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertTextEquals("Louvre")
     composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
     waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
@@ -3298,6 +3343,7 @@ class MainActivityNavigationTest {
       friendProfileRepository: FriendProfileRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ) {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(authState)
@@ -3355,6 +3401,7 @@ class MainActivityNavigationTest {
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
                       friendProfileRepository = friendProfileRepository,
+                      showcaseRepository = showcaseRepository,
                       wishlistRepository = wishlistRepository,
                       authRepository = fakeAuthRepository(authState),
                   ),
