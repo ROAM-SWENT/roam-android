@@ -115,7 +115,7 @@ private fun RecentScansGrid(guides: List<Guide>, onGuideClick: (String) -> Unit)
  * so every card in the grid has the same height.
  */
 @Composable
-private fun RecentScanCard(guide: Guide, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RecentScanCard(guide: Guide, onClick: () -> Unit, modifier: Modifier) {
   Card(
       onClick = onClick,
       shape = RoundedCornerShape(16.dp),
@@ -161,7 +161,7 @@ private fun RecentScansMessage(message: Int, tag: String) {
   }
 }
 
-private val previewGuides =
+internal val previewRecentScans =
     listOf(
         previewGuide("pantheon", "Panthéon", 1_794_441_600_000L),
         previewGuide("lausanne", "Cathédrale Notre-Dame de Lausanne", 1_794_182_400_000L),
@@ -191,30 +191,30 @@ private fun RecentScansPreview(darkTheme: Boolean, state: RecentScansUiState) {
 
 @Preview(name = "Recently scanned grid · light", widthDp = 390)
 @Composable
-private fun RecentScansGridLightPreview() {
+internal fun RecentScansGridLightPreview() {
   RecentScansPreview(
       darkTheme = false,
-      RecentScansUiState(isLoading = false, guides = previewGuides),
+      RecentScansUiState(isLoading = false, guides = previewRecentScans),
   )
 }
 
 @Preview(name = "Recently scanned grid · dark", widthDp = 390)
 @Composable
-private fun RecentScansGridDarkPreview() {
+internal fun RecentScansGridDarkPreview() {
   RecentScansPreview(
       darkTheme = true,
-      RecentScansUiState(isLoading = false, guides = previewGuides),
+      RecentScansUiState(isLoading = false, guides = previewRecentScans),
   )
 }
 
 @Preview(name = "Recently scanned empty · light", widthDp = 390)
 @Composable
-private fun RecentScansEmptyLightPreview() {
+internal fun RecentScansEmptyLightPreview() {
   RecentScansPreview(darkTheme = false, RecentScansUiState(isLoading = false))
 }
 
 @Preview(name = "Recently scanned empty · dark", widthDp = 390)
 @Composable
-private fun RecentScansEmptyDarkPreview() {
+internal fun RecentScansEmptyDarkPreview() {
   RecentScansPreview(darkTheme = true, RecentScansUiState(isLoading = false))
 }
