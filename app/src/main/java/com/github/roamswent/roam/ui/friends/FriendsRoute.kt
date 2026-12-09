@@ -124,6 +124,8 @@ fun FriendsRoute(
           onToggleWishlist = { sharedViewModel?.toggleWishlist(it) },
           onReadGuide = { onSharedGuideClicked(it.ownerUid, it.guideId) },
       )
+  // The raw exception text is technical and untranslated, so only a generic message is shown.
+  val errorMessage = state.error?.let { stringResource(R.string.friends_error_generic) }
   val wishlistErrorMessage =
       if (sharedState.wishlistError) stringResource(R.string.friends_shared_wishlist_error)
       else null
@@ -154,11 +156,11 @@ fun FriendsRoute(
       isLoading = state.isLoading,
       hasLoaded = state.hasLoaded,
       onRefresh = viewModel::refresh,
-      errorMessage = state.error?.localizedMessage,
+      errorMessage = errorMessage,
       message = state.message ?: wishlistErrorMessage,
       onMessageDismiss = {
         when {
-          state.error?.localizedMessage != null -> viewModel.clearError()
+          state.error != null -> viewModel.clearError()
           state.message != null -> viewModel.clearMessage()
           wishlistErrorMessage != null -> sharedViewModel?.clearWishlistError()
         }

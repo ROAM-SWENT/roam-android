@@ -480,6 +480,7 @@
     <string name="friends_shared_empty_message">Quand un ami partage un monument avec vous, il apparaît ici et sur votre carte Explorer.</string>
     <string name="friends_shared_error">Impossible de charger les monuments partagés. Tirez vers le bas pour réessayer.</string>
     <string name="friends_shared_wishlist_error">Impossible de mettre à jour vos envies. Réessayez.</string>
+    <string name="friends_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
     <string name="friends_shared_page_description">Page %1$d sur %2$d</string>
     <string name="friends_shared_page_number">%1$d</string>
     <string name="friends_shared_previous_page">Page précédente</string>
