@@ -91,8 +91,8 @@ import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
-import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileChange
+import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
