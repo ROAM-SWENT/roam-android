@@ -1,8 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.model.leaderboard
 
 import com.github.roamswent.roam.model.profile.PublicProfile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -224,6 +226,87 @@ class LeaderboardRankingTest {
     val after = projectLeaderboard(before, "me", level = 2, verifiedMonumentCount = 4)
 
     assertEquals(listOf(1, 1), after.map { it.rank })
+  }
+
+  @Test
+  fun rankLeaderboardCopiesAvatarBytesIntoEntries() {
+    val avatarBytes = byteArrayOf(1, 2, 3)
+
+    val ranked =
+        rankLeaderboard(
+            listOf(
+                PublicProfile("a", "Ann", 4, avatarBytes = avatarBytes),
+                PublicProfile("b", "Bea", 2),
+            )
+        )
+
+    assertTrue(ranked.first { it.uid == "a" }.avatarBytes.contentEquals(avatarBytes))
+    assertEquals(null, ranked.first { it.uid == "b" }.avatarBytes)
+  }
+
+  @Test
+  fun projectionPreservesAvatarBytesAfterReranking() {
+    val annBytes = byteArrayOf(1, 2)
+    val meBytes = byteArrayOf(3, 4)
+    val before =
+        listOf(
+            LeaderboardEntry("ada", "Ada", 42, rank = 1, level = 4, avatarBytes = byteArrayOf(9)),
+            LeaderboardEntry("grace", "Grace", 5, rank = 2, level = 3, avatarBytes = annBytes),
+            LeaderboardEntry("me", "Victor", 5, rank = 3, level = 3, avatarBytes = meBytes),
+        )
+
+    val after = projectLeaderboard(before, "me", level = 3, verifiedMonumentCount = 6)
+
+    assertEquals(listOf("ada", "me", "grace"), after.map { it.uid })
+    assertTrue(after.first { it.uid == "me" }.avatarBytes.contentEquals(meBytes))
+    assertTrue(after.first { it.uid == "grace" }.avatarBytes.contentEquals(annBytes))
+    assertTrue(after.first { it.uid == "ada" }.avatarBytes.contentEquals(byteArrayOf(9)))
+  }
+
+  @Test
+  fun leaderboardEntryComparesAvatarBytesByContent() {
+    val base = LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 2)
+    val sameAvatar =
+        LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 2, avatarBytes = byteArrayOf(1))
+    val equalAvatar =
+        LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 2, avatarBytes = byteArrayOf(1))
+
+    assertEquals(sameAvatar, equalAvatar)
+    assertEquals(sameAvatar.hashCode(), equalAvatar.hashCode())
+    assertEquals(sameAvatar, sameAvatar)
+  }
+
+  @Test
+  fun leaderboardEntryDistinguishesDifferentAvatarBytes() {
+    val entry = LeaderboardEntry("uid", "Ann", 4, rank = 1, avatarBytes = byteArrayOf(1, 2))
+    val differentBytes =
+        LeaderboardEntry("uid", "Ann", 4, rank = 1, avatarBytes = byteArrayOf(2, 1))
+    val nullBytes = LeaderboardEntry("uid", "Ann", 4, rank = 1, avatarBytes = null)
+
+    assertNotEquals(entry, differentBytes)
+    assertNotEquals(entry, nullBytes)
+    assertNotEquals(nullBytes, entry)
+    assertNotEquals(entry, "not an entry")
+  }
+
+  @Test
+  fun leaderboardEntryEqualsChecksEveryField() {
+    val base = LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 2, avatarBytes = byteArrayOf(1))
+
+    assertNotEquals(base, LeaderboardEntry("other", "Ann", 4, rank = 1, level = 2))
+    assertNotEquals(base, LeaderboardEntry("uid", "Bea", 4, rank = 1, level = 2))
+    assertNotEquals(base, LeaderboardEntry("uid", "Ann", 5, rank = 1, level = 2))
+    assertNotEquals(base, LeaderboardEntry("uid", "Ann", 4, rank = 2, level = 2))
+    assertNotEquals(base, LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 3))
+  }
+
+  @Test
+  fun leaderboardEntryTreatsTwoNullAvatarsAsEqual() {
+    val base = LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 2)
+    val equal = LeaderboardEntry("uid", "Ann", 4, rank = 1, level = 2)
+
+    assertEquals(base, equal)
+    assertEquals(base.hashCode(), equal.hashCode())
   }
 
   @Test

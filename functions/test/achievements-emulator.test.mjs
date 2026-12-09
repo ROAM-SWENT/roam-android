@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
-import { unlockAchievementForUser } from "../lib/achievements.js";
+import { unlockAchievement, unlockAchievementForUser } from "../lib/achievements.js";
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-roam-functions";
 const app = getApps()[0] ?? initializeApp({ projectId });
@@ -254,4 +255,63 @@ test("rejects invalid share settings for first_share", async () => {
 
   const unlockedSnap = await firestore.collection("users").doc(uid).collection("achievements").get();
   assert.equal(unlockedSnap.empty, true);
+});
+
+test("unlockAchievement callable unlocks for an expectedUid matching the authenticated caller", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [makeValidGuide({ monumentName: "Eiffel Tower" })]);
+
+  const result = await unlockAchievement.run({
+    auth: { uid },
+    data: { achievementId: "first_discovery", expectedUid: uid },
+  });
+  assert.deepEqual(result, { status: "UNLOCKED" });
+
+  const doc = await firestore
+    .collection("users")
+    .doc(uid)
+    .collection("achievements")
+    .doc("first_discovery")
+    .get();
+  assert.equal(doc.exists, true);
+});
+
+test("unlockAchievement callable rejects a mismatched expectedUid without writing", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [makeValidGuide({ monumentName: "Eiffel Tower" })]);
+
+  await expectHttpsError(
+    unlockAchievement.run({
+      auth: { uid },
+      data: { achievementId: "first_discovery", expectedUid: "someone-else" },
+    }),
+    "unauthenticated",
+  );
+
+  const doc = await firestore
+    .collection("users")
+    .doc(uid)
+    .collection("achievements")
+    .doc("first_discovery")
+    .get();
+  assert.equal(doc.exists, false);
+});
+
+test("unlockAchievement callable still unlocks when expectedUid is omitted", async () => {
+  const uid = `ach-${randomUUID()}`;
+  await seedSavedGuides(uid, [makeValidGuide({ monumentName: "Eiffel Tower" })]);
+
+  const result = await unlockAchievement.run({
+    auth: { uid },
+    data: { achievementId: "first_discovery" },
+  });
+  assert.deepEqual(result, { status: "UNLOCKED" });
+
+  const doc = await firestore
+    .collection("users")
+    .doc(uid)
+    .collection("achievements")
+    .doc("first_discovery")
+    .get();
+  assert.equal(doc.exists, true);
 });

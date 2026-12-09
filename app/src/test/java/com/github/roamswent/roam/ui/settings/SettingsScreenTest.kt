@@ -3,6 +3,7 @@
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.settings

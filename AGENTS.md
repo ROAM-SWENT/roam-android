@@ -10,13 +10,52 @@ on an **MVVM** architecture and based on the SwEnt bootcamp B3 solution.
 
 - `model/` holds the data and repositories (Firestore, Location, ...).
 - `ui/` holds the screens and their **ViewModels**.
+- `data/` and `repository/` hold platform/device plumbing: captured
+  images (`CapturedImageManager`), location sources (`ScanLocationSource`),
+  capture senders (`CaptureSender`).
+- `resources/C.kt` holds the centralized Compose **test tags**.
+- `firebase/firestore/` holds the Firestore security rules, indexes, and
+  the emulator rule tests (`test-rules.mjs`).
+- `functions/` holds the TypeScript Firebase Cloud Functions and their
+  unit and emulator integration tests (`functions/test/`).
 
 ## Architecture rules
 
 - Keep the **MVVM** separation. **ViewModels never import Firebase** or a
   repository implementation; they depend on repository interfaces. Firebase
   lives only in the `model/` repositories.
+- The boundary cuts both ways: **business and domain logic** (permission
+  checks, filtering domain state, error mapping) belongs in ViewModels or
+  `model/`, not inside Composables.
+- Keep `MainActivity` **lean**: navigation graphs, route composables and
+  feature components live in `ui/navigation/` and the feature packages,
+  not in the activity.
+- Trace async operations in ViewModels so loading/busy/error flags are
+  cleared on **every exit path** (success, failure, cancellation, context
+  switch), and distinguish a failed load from genuinely empty data.
+- Network, auth and I/O failure paths must surface **actionable
+  user-facing feedback** (snackbars, dialogs or inline error states);
+  never fail silently.
 - Do not edit generated code.
+
+## Repository and Firebase conventions
+
+- Define repository **interfaces in `model/<feature>/`** (e.g.
+  `FriendRepository`, `SavedGuideRepository`, `PublicProfileRepository`)
+  with their Firebase implementations alongside them (`Firestore*`,
+  `*RepositoryFirebase`), obtaining Firestore via
+  `FirestoreInstanceProvider`.
+- Whenever a feature enforces privacy, permissions or access control,
+  enforce it in `firebase/firestore/firestore.rules` (and/or Cloud
+  Functions in `functions/src/`) **as well as** in client code, backed by
+  automated emulator/rule tests. Validate client-supplied IDs and payloads
+  server-side; never rely on client-only checks.
+- Keep documents under Firestore's size limit: store monument photos
+  separately from metadata (see `GuideDocumentSize.kt`), and avoid N+1
+  per-item Firestore/network loops inside collection iterations where
+  batching is possible.
+- Never commit `local.properties`, `app/google-services.json` or Firebase
+  App Check debug tokens.
 
 ## Text and typography rules
 
@@ -37,6 +76,13 @@ on an **MVVM** architecture and based on the SwEnt bootcamp B3 solution.
   than fixed `height(...)` when a container holds text.
 - Adding text or sizes for new features: extend `strings.xml` or the
   typography scale, never the call site.
+- **Test tags (`resources/C.kt`):** declare Compose `testTag` constants
+  in `resources/C.kt`. Treat `C.kt` and `strings.xml` as **append-only**
+  where possible to reduce merge conflicts, and attach every newly
+  declared tag to a real UI node in the same PR.
+- **Compose performance:** do not filter, sort or do heavy computation on
+  collections directly inside a Composable body on every recomposition;
+  remember or hoist the result.
 
 ## Color rules
 
@@ -155,6 +201,21 @@ These rules are strict. A UI change that breaks one is not done, even if
   screens need the same new block, extract it there rather than copying
   it.
 
+## Code quality and documentation
+
+- **SonarCloud gates (coverage & duplication):** CI runs JaCoCo and
+  SonarCloud (`./gradlew jacocoTestReport`). Avoid copy-pasted boilerplate
+  or repeated inline wrappers across Routes/ViewModels; extract small,
+  unit-testable helpers instead, and break down deeply nested monolithic
+  functions.
+- **KDoc on public APIs:** add concise KDoc (purpose plus `@param` /
+  `@return` where non-obvious) on new public classes, interfaces,
+  functions and Composables, and keep existing comments accurate when
+  modifying code.
+- **Typed domain models:** prefer enums, sealed types, data classes and
+  shared constants over repeated raw strings or functions taking many
+  same-type positional primitives.
+
 ## Definition of done
 
 - The feature works and matches its acceptance criteria.
@@ -162,17 +223,38 @@ These rules are strict. A UI change that breaks one is not done, even if
   Figma frame (linked in the PR), work in light and dark mode, and are
   translated into French.
 - **All new code comes with unit tests.**
-- `./gradlew check` is green (unit tests + lint) and `./gradlew ktfmtCheck`
-  passes (formatting) before you submit.
+- Formatting: run `./gradlew ktfmtFormat` to format and make
+  `./gradlew ktfmtCheck` pass before submitting.
+- `./gradlew check` is green (unit tests + lint) and
+  `./gradlew jacocoTestReport` produces coverage, before you submit.
+- When touching `firebase/firestore/`, also pass the Firestore security
+  rule tests:
+  `firebase emulators:exec --project demo-roam-rules --only auth,firestore "node firebase/firestore/test-rules.mjs"`.
+- When touching `functions/`, also pass `cd functions && npm test`
+  (unit tests) and `cd functions && npm run test:integration` (emulator
+  integration tests).
 - Features covered by instrumented tests (under `androidTest/`, e.g. the
   Firestore repository) must also pass `./gradlew
   connectedDebugAndroidTest`, with an Android emulator and the Firebase
-  emulator (`firebase emulators:start`) running.
+  emulator (`firebase emulators:start --only auth,firestore`) running.
+
+### Test quality
+
+- Test **edge cases and failure paths** (empty/blank inputs, boundary
+  values, network drops, invalid states), not just happy paths.
+- Assert observable behavior **after** the action under test; avoid
+  assertionless tests or vacuous negative tests that still pass if the
+  guard is removed.
+- Diagnose flaky tests before widening timeouts.
+- **E2E scope:** do not add new full-journey E2E suites during a regular
+  feature task; only update existing E2E tests (e.g.
+  `UserJourneyEndToEndTest`) when your change alters an existing flow.
 
 ## How to work
 
-- Make one **bounded, reviewable** change per PR. If it sprawls across
-  unrelated files, split it.
+- Keep each change **bounded and reviewable**. If a requested task sprawls
+  across unrelated files or concerns, **flag the scope issue and propose
+  splitting it** before implementing.
 - Read the failing tests carefully and iterate until `./gradlew check`
   passes.
 - Stage only the files you changed; never `git add .` or `git add -A` (it
@@ -181,9 +263,18 @@ These rules are strict. A UI change that breaks one is not done, even if
 - Commit with a conventional-commit type, imperative subject of at most 50
   characters, description in lowercase (e.g. `feat: add photo capture`).
   Add a body wrapped at 72 characters when the subject is not enough.
-- **Acknowledge your contributors** at the top of the file: credit the AI
-  that wrote it with a `Co-authored-by` line. An AI agent is a contributor,
-  so credit it.
+- **Credit AI contributions:** add a `Co-authored-by` line with your
+  **real model/tool name and vendor noreply email** (never a placeholder)
+  at the top of files you create or modify and in commit trailers.
+- **Scope & seams:** when touching a boundary with another feature, add
+  clean seams (interfaces, constants) rather than implementing adjacent
+  features.
+- **PR descriptions & screenshots:** never commit screenshots to the
+  repo. When drafting a PR description, link the tracked issue
+  (`Closes #<id>`) and note which UI changes need a screenshot attached
+  by the developer.
+- **Verify at final head:** run the relevant checks on the final commit
+  before reporting done (and before pushing, if asked to push).
 
 ## Your role
 

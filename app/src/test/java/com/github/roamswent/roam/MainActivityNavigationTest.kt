@@ -91,6 +91,7 @@ import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileChange
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
@@ -2324,6 +2325,50 @@ class MainActivityNavigationTest {
     )
   }
 
+  /**
+   * Issue #394: an avatar removal whose Firestore write is still pending when Settings is popped
+   * updates Home as soon as the write commits, without Settings being composed or a resume.
+   */
+  @Test
+  fun avatarRemovalCommittingAfterLeavingSettingsUpdatesHome() {
+    HomeViewModel.clearProfileCacheForTests()
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val repository =
+        TestPublicProfileRepository(
+            initialProfile =
+                PublicProfile("test-user", "test_user", avatarBytes = pngAvatarBytes()),
+        )
+    lateinit var navController: NavHostController
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser(displayName = "Test User"))),
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(),
+        publicProfileRepositoryOverride = repository,
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    // Home shows the profile photo, not the fallback initial.
+    composeTestRule.waitUntil { profileBubbleTexts().isEmpty() }
+
+    // Open Settings, then leave it while the avatar removal write is still in flight.
+    composeTestRule.runOnIdle { navController.navigate(Routes.Settings) }
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnIdle {
+      assertEquals(Routes.Settings, navController.currentDestination?.route)
+    }
+    composeTestRule.runOnIdle { navController.popBackStack() }
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.waitForIdle()
+
+    // The removal commits now, with Settings long gone from composition.
+    composeTestRule.runOnIdle {
+      repository.commitProfileChange(PublicProfileChange.AvatarUpdated("test-user", null))
+    }
+
+    // Home falls back to the profile initial, without any activity resume.
+    composeTestRule.waitUntil { profileBubbleTexts().isNotEmpty() }
+    assertEquals(listOf("T"), profileBubbleTexts())
+  }
+
   private fun assertAvatarRefreshOnResume(
       initialAvatar: ByteArray?,
       updatedAvatar: ByteArray?,
@@ -2691,6 +2736,77 @@ class MainActivityNavigationTest {
       unmockkStatic(FirebaseAuth::class)
       unmockkObject(RoamFirestore)
     }
+  }
+
+  /**
+   * Issue #394: the friend profile route reads the avatar passed through the navigation saved state
+   * only while the friend profile is still loading. Once the loaded profile has no avatar bytes,
+   * the screen must fall back to the initial instead of showing the stale saved-state avatar.
+   */
+  @Test
+  fun friendProfileUsesSavedStateAvatarOnlyWhileProfileIsLoading() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
+    val friendProfileData = CompletableDeferred<FriendProfileData>()
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        publicProfileRepositoryOverride =
+            TestPublicProfileRepository(
+                profiles =
+                    mapOf(
+                        "friend-uid" to
+                            PublicProfile(
+                                uid = "friend-uid",
+                                username = "Alice",
+                                avatarBytes = pngAvatarBytes(),
+                            )
+                    ),
+            ),
+        friendRepository = friendRepository,
+        friendProfileRepository =
+            object : FriendProfileRepository {
+              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
+                  friendProfileData.await()
+
+              override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? =
+                  null
+            },
+        wishlistRepository = FakeWishlistRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithTag(C.Tag.friends_friend_row).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).performClick()
+
+    // The friend profile is loading: the avatar argument comes from the saved state.
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_loading)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    friendProfileData.complete(
+        FriendProfileData(
+            profile = PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9),
+            showcase = emptyList(),
+        )
+    )
+
+    // The loaded profile has no avatar bytes, so the initial must replace the stale saved-state
+    // avatar instead of the pre-fix fallback to the bytes passed from the friends list.
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithText("A").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("A").assertIsDisplayed()
   }
 
   @Test
@@ -3411,12 +3527,20 @@ class MainActivityNavigationTest {
       private val profiles: Map<String, PublicProfile> = emptyMap(),
   ) : PublicProfileRepository {
     private var profile = initialProfile
+    private val profileChanges = MutableSharedFlow<PublicProfileChange>(extraBufferCapacity = 16)
     var registeredUsername: String? = null
       private set
 
     override suspend fun getCurrentProfile(): PublicProfile? {
       profileCheckFailure?.let { throw it }
       return profile
+    }
+
+    override fun observeProfileChanges(): Flow<PublicProfileChange> = profileChanges
+
+    /** Simulates a Firestore write committing the given field-scoped change. */
+    fun commitProfileChange(change: PublicProfileChange) {
+      profileChanges.tryEmit(change)
     }
 
     override suspend fun getProfile(uid: String): PublicProfile? = profiles[uid]

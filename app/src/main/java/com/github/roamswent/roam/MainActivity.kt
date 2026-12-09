@@ -304,6 +304,17 @@ internal fun RoamApp(
   }
   val profileUiState by registerProfileViewModel.uiState.collectAsStateWithLifecycle()
   val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
+  val homeViewModel: HomeViewModel = viewModel {
+    HomeViewModel(
+        repository = authRepository,
+        publicProfileRepository = publicProfileRepository,
+        initialProfile = profileUiState.profile,
+    )
+  }
+  LaunchedEffect(profileUiState.profile) {
+    profileUiState.profile?.let(homeViewModel::seedInitialProfile)
+  }
+  RefreshProfileOnResume(homeViewModel)
   var pendingNotificationNavigation by remember { mutableStateOf(notificationNavigationOnLaunch) }
   LaunchedEffect(notificationNavigationEvents) {
     notificationNavigationEvents.collect { pendingNotificationNavigation = it }
@@ -671,13 +682,6 @@ internal fun RoamApp(
         OnboardingRoute(onboardingViewModel, onFinished = { navController.popBackStack() })
       }
       composable(Routes.Home) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-              initialProfile = profileUiState.profile,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
         val recentScansViewModel: RecentScansViewModel = viewModel {
@@ -687,7 +691,6 @@ internal fun RoamApp(
         val isProfileLoaded by homeViewModel.isProfileLoaded.collectAsState()
         // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
         LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
-        RefreshProfileOnResume(homeViewModel)
         // HomeScreen and the dock apply their own status/nav bar insets, so the
         // scaffold only contributes the ScreenBackground behind the status bar.
         Scaffold(
@@ -812,15 +815,8 @@ internal fun RoamApp(
       }
 
       composable(Routes.Collection) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        RefreshProfileOnResume(homeViewModel)
         val dockClearance = dockContentClearance()
         val onGalleryImagePicked: (Uri?) -> Unit = { uri ->
           uri?.let {
@@ -875,15 +871,8 @@ internal fun RoamApp(
       }
 
       composable(Routes.Friends) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        RefreshProfileOnResume(homeViewModel)
         val dockClearance = dockContentClearance()
         DockedScaffold(containerColor = dockedScreenBackground) { innerPadding ->
           FriendsRoute(
@@ -950,10 +939,13 @@ internal fun RoamApp(
           FriendProfileScreen(
               friendName = friendProfileState.profile?.profile?.username ?: friendName,
               avatarBytes =
-                  friendProfileState.profile?.profile?.avatarBytes
-                      ?: navController.previousBackStackEntry
-                          ?.savedStateHandle
-                          ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey),
+                  if (friendProfileState.profile != null) {
+                    friendProfileState.profile?.profile?.avatarBytes
+                  } else {
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.get<ByteArray>(Routes.FriendProfileAvatarStateKey)
+                  },
               stats =
                   FriendProfileStats(
                       monumentsScanned =
@@ -1076,15 +1068,8 @@ internal fun RoamApp(
       }
 
       composable(Routes.Explore) {
-        val homeViewModel: HomeViewModel = viewModel {
-          HomeViewModel(
-              repository = authRepository,
-              publicProfileRepository = publicProfileRepository,
-          )
-        }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        RefreshProfileOnResume(homeViewModel)
         val exploreViewModel: ExploreViewModel = viewModel {
           val filterPreferences =
               authUiState.user
