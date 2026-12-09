@@ -497,4 +497,118 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertEquals("name_b", viewModel.userName.value)
       }
+
+  @Test
+  fun onProfileUpdatedWithMatchingUidImmediatelyUpdatesStateAndCache() =
+      runTest(dispatcher) {
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
+        every { repository.currentUser() } returns user
+        every { repository.currentUserFlow() } returns emptyFlow()
+        val publicProfileRepository = mockk<PublicProfileRepository>()
+        coEvery { publicProfileRepository.getCurrentProfile() } returns
+            PublicProfile("uid", "old_name", avatarBytes = byteArrayOf(1))
+        val viewModel = HomeViewModel(repository, publicProfileRepository)
+        advanceUntilIdle()
+        val newAvatarBytes = byteArrayOf(7, 8, 9)
+
+        viewModel.onProfileUpdated(PublicProfile("uid", "new_name", avatarBytes = newAvatarBytes))
+
+        assertEquals("new_name", viewModel.userName.value)
+        assertEquals(true, viewModel.avatarBytes.value.contentEquals(newAvatarBytes))
+        assertTrue(viewModel.isProfileLoaded.value)
+
+        // The update also refreshed the in-memory cache used when the Home ViewModel is rebuilt.
+        val recreated = HomeViewModel(repository, publicProfileRepository)
+        assertEquals("new_name", recreated.userName.value)
+        assertEquals(true, recreated.avatarBytes.value.contentEquals(newAvatarBytes))
+        assertTrue(recreated.isProfileLoaded.value)
+      }
+
+  @Test
+  fun onProfileUpdatedWithNullAvatarBytesClearsStateAndCache() =
+      runTest(dispatcher) {
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
+        every { repository.currentUser() } returns user
+        every { repository.currentUserFlow() } returns emptyFlow()
+        val publicProfileRepository = mockk<PublicProfileRepository>()
+        coEvery { publicProfileRepository.getCurrentProfile() } returns
+            PublicProfile("uid", "old_name", avatarBytes = byteArrayOf(1))
+        val viewModel = HomeViewModel(repository, publicProfileRepository)
+        advanceUntilIdle()
+        assertEquals(true, viewModel.avatarBytes.value?.isNotEmpty() == true)
+
+        viewModel.onProfileUpdated(PublicProfile("uid", "new_name", avatarBytes = null))
+
+        assertEquals("new_name", viewModel.userName.value)
+        assertEquals(null, viewModel.avatarBytes.value)
+        assertTrue(viewModel.isProfileLoaded.value)
+
+        val recreated = HomeViewModel(repository, publicProfileRepository)
+        assertEquals("new_name", recreated.userName.value)
+        assertEquals(null, recreated.avatarBytes.value)
+      }
+
+  @Test
+  fun onProfileUpdatedIgnoresProfileOfAnotherUid() =
+      runTest(dispatcher) {
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
+        every { repository.currentUser() } returns user
+        every { repository.currentUserFlow() } returns emptyFlow()
+        val publicProfileRepository = mockk<PublicProfileRepository>()
+        coEvery { publicProfileRepository.getCurrentProfile() } returns
+            PublicProfile("uid", "old_name", avatarBytes = byteArrayOf(1))
+        val viewModel = HomeViewModel(repository, publicProfileRepository)
+        advanceUntilIdle()
+
+        viewModel.onProfileUpdated(
+            PublicProfile("other-uid", "other_name", avatarBytes = byteArrayOf(2))
+        )
+
+        assertEquals("old_name", viewModel.userName.value)
+        assertEquals(true, viewModel.avatarBytes.value.contentEquals(byteArrayOf(1)))
+      }
+
+  @Test
+  fun onProfileUpdatedWithoutPendingLookupStillAppliesTheProfile() =
+      runTest(dispatcher) {
+        val user = authenticatedUser(displayName = "Ada Lovelace", email = null, uid = "uid")
+        every { repository.currentUser() } returns user
+        every { repository.currentUserFlow() } returns emptyFlow()
+        val publicProfileRepository = mockk<PublicProfileRepository>()
+        // The initial profile is shown without launching a lookup, so no job is pending.
+        val viewModel =
+            HomeViewModel(
+                repository,
+                publicProfileRepository,
+                initialProfile = PublicProfile("uid", "given_name"),
+            )
+
+        viewModel.onProfileUpdated(
+            PublicProfile("uid", "updated_name", avatarBytes = byteArrayOf(3))
+        )
+
+        assertEquals("updated_name", viewModel.userName.value)
+        assertEquals(true, viewModel.avatarBytes.value.contentEquals(byteArrayOf(3)))
+        assertTrue(viewModel.isProfileLoaded.value)
+        coVerify(exactly = 0) { publicProfileRepository.getCurrentProfile() }
+      }
+
+  @Test
+  fun onProfileUpdatedIsIgnoredWhenSignedOut() =
+      runTest(dispatcher) {
+        every { repository.currentUser() } returns null
+        every { repository.currentUserFlow() } returns emptyFlow()
+        val publicProfileRepository = mockk<PublicProfileRepository>()
+        coEvery { publicProfileRepository.getCurrentProfile() } returns
+            PublicProfile("uid", "old_name", avatarBytes = byteArrayOf(1))
+        val viewModel = HomeViewModel(repository, publicProfileRepository)
+        advanceUntilIdle()
+        assertEquals(HomeViewModel.DEFAULT_USER_NAME, viewModel.userName.value)
+        assertEquals(null, viewModel.avatarBytes.value)
+
+        viewModel.onProfileUpdated(PublicProfile("uid", "new_name", avatarBytes = byteArrayOf(2)))
+
+        assertEquals(HomeViewModel.DEFAULT_USER_NAME, viewModel.userName.value)
+        assertEquals(null, viewModel.avatarBytes.value)
+      }
 }

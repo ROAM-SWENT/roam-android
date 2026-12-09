@@ -2643,6 +2643,74 @@ class MainActivityNavigationTest {
     }
   }
 
+  /**
+   * Issue #394: the friend profile route reads the avatar passed through the navigation saved state
+   * only while the friend profile is still loading. Once the loaded profile has no avatar bytes,
+   * the screen must fall back to the initial instead of showing the stale saved-state avatar.
+   */
+  @Test
+  fun friendProfileUsesSavedStateAvatarOnlyWhileProfileIsLoading() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
+    val friendProfileData = CompletableDeferred<FriendProfileData>()
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        publicProfileRepositoryOverride =
+            TestPublicProfileRepository(
+                profiles =
+                    mapOf(
+                        "friend-uid" to
+                            PublicProfile(
+                                uid = "friend-uid",
+                                username = "Alice",
+                                avatarBytes = pngAvatarBytes(),
+                            )
+                    ),
+            ),
+        friendRepository = friendRepository,
+        friendProfileRepository =
+            object : FriendProfileRepository {
+              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
+                  friendProfileData.await()
+            },
+        wishlistRepository = FakeWishlistRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithTag(C.Tag.friends_friend_row).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).performClick()
+
+    // The friend profile is loading: the avatar argument comes from the saved state.
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_loading)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    friendProfileData.complete(
+        FriendProfileData(
+            profile = PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9),
+            showcase = emptyList(),
+        )
+    )
+
+    // The loaded profile has no avatar bytes, so the initial must replace the stale saved-state
+    // avatar instead of the pre-fix fallback to the bytes passed from the friends list.
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithText("A").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("A").assertIsDisplayed()
+  }
+
   @Test
   fun wishlistCardOpensSharedGuideAndReturnsToCollection() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)

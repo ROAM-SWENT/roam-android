@@ -3,6 +3,7 @@
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Hydrogen <noreply@google.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -92,6 +93,7 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.ScreenBackground
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -355,6 +357,43 @@ class SettingsScreenTest {
     composeTestRule
         .onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun publicProfileUpdates_invokeOnPublicProfileUpdatedForEachChange() {
+    val uiState = MutableStateFlow(SettingsUIState())
+    val viewModel = mock<SettingsViewModel>()
+    whenever(viewModel.uiState).thenReturn(uiState)
+    val (cameraController, locationController) = permissionControllers()
+    val updates = CopyOnWriteArrayList<PublicProfile>()
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        SettingsScreen(
+            initialTab = ProfileTab.Settings,
+            settingsViewModel = viewModel,
+            cameraPermissionController = cameraController,
+            locationPermissionController = locationController,
+            onPublicProfileUpdated = { updates.add(it) },
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // A profile with a freshly uploaded avatar is reported to the caller (Home).
+    uiState.value =
+        SettingsUIState(
+            publicProfile = PublicProfile("uid", "roamer", avatarBytes = byteArrayOf(1, 2, 3))
+        )
+    composeTestRule.waitUntil(5_000) { updates.size == 1 }
+
+    // A profile whose avatar was removed is reported as well.
+    uiState.value = SettingsUIState(publicProfile = PublicProfile("uid", "roamer"))
+    composeTestRule.waitUntil(5_000) { updates.size == 2 }
+
+    assertEquals(listOf("roamer", "roamer"), updates.map { it.username })
+    assertEquals(true, updates[0].avatarBytes.contentEquals(byteArrayOf(1, 2, 3)))
+    assertEquals(null, updates[1].avatarBytes)
   }
 
   @Test
