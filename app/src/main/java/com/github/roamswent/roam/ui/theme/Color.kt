@@ -94,6 +94,13 @@ val MaterialTheme.monumentMarkerBorder: Color
 val MaterialTheme.cardContainer: Color
   @Composable get() = if (isDark) colorScheme.surfaceVariant else Color.White
 
+/**
+ * Fill behind a monument photo that is missing, loading or broken. In dark mode it stays distinct
+ * from both the screen background and a [cardContainer], so an empty photo never blends in.
+ */
+val MaterialTheme.photoPlaceholder: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainerHigh else CollectionPlaceholder
+
 /** Surface of the guide sheet over the monument photo. */
 val MaterialTheme.guidePanel: Color
   @Composable get() = if (isDark) colorScheme.surface else Color(0xFFF5F7F3)
