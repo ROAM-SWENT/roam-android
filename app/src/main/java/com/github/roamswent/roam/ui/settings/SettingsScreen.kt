@@ -124,6 +124,7 @@ import com.github.roamswent.roam.model.notification.FirestoreNotificationInstall
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepositoryFirebase
+import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
@@ -180,6 +181,11 @@ private data class ProfileDisplayData(
     val isAvatarSaving: Boolean,
 )
 
+/**
+ * Displays account settings and reports public-profile changes to its caller.
+ *
+ * @param onPublicProfileUpdated Called with each loaded or edited public profile.
+ */
 @Composable
 fun SettingsScreen(
     cameraPermissionController: CameraPermissionController,
@@ -202,6 +208,7 @@ fun SettingsScreen(
     onSeeAllAchievementsClick: () -> Unit = {},
     onEditShowcaseClick: () -> Unit = {},
     onMonumentClick: (guideId: String) -> Unit = {},
+    onPublicProfileUpdated: (PublicProfile) -> Unit = {},
 ) {
 
   val context = LocalContext.current
@@ -262,6 +269,7 @@ fun SettingsScreen(
   val xpUiState by resolvedXpViewModel.uiState.collectAsState()
   // Live balance: the Cloud Function awards XP a moment after a scan or an unlock.
   LaunchedEffect(resolvedXpViewModel) { resolvedXpViewModel.observe() }
+  LaunchedEffect(uiState.publicProfile) { uiState.publicProfile?.let(onPublicProfileUpdated) }
   var showChangePasswordDialog by remember { mutableStateOf(false) }
   var showDeleteAccountDialog by remember { mutableStateOf(false) }
   var isSettingPassword by remember { mutableStateOf(false) }

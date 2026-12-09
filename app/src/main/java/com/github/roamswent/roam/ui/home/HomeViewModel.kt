@@ -90,6 +90,20 @@ class HomeViewModel(
     refreshUserName(currentUser)
   }
 
+  /**
+   * Updates the displayed username, avatar, and in-memory cache immediately after the signed-in
+   * user edits their public profile (e.g., uploading/removing an avatar or renaming).
+   *
+   * @param profile The updated [PublicProfile] returned by the repository.
+   */
+  fun onProfileUpdated(profile: PublicProfile) {
+    val uid = currentUser?.uid ?: return
+    if (profile.uid != uid) return
+    profileJob?.cancel()
+    showProfile(uid, profile)
+    _isProfileLoaded.value = true
+  }
+
   private fun refreshUserName(user: AuthenticatedUser?) {
     val fallbackName = resolveDisplayName(user)
     profileJob?.cancel()
