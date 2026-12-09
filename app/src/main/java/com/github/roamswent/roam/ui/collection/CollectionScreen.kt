@@ -1944,30 +1944,6 @@ fun PreviewCollectionScreenEmptyDark() {
   }
 }
 
-@Preview(name = "Delete guide", showBackground = true)
-@Composable
-fun PreviewDeleteGuideDialog() {
-  SampleAppTheme {
-    DeleteGuideDialog(
-        monumentName = previewGuides.first().monumentName,
-        onConfirm = {},
-        onDismiss = {},
-    )
-  }
-}
-
-@Preview(name = "Delete guide - Dark", showBackground = true)
-@Composable
-fun PreviewDeleteGuideDialogDark() {
-  SampleAppTheme(darkTheme = true, dynamicColor = false) {
-    DeleteGuideDialog(
-        monumentName = previewGuides.first().monumentName,
-        onConfirm = {},
-        onDismiss = {},
-    )
-  }
-}
-
 @Preview(name = "Sharing - Select friends", showBackground = true)
 @Composable
 fun PreviewCollectionSharingSelection() {
