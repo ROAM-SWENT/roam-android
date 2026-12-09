@@ -1,6 +1,7 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.profile
@@ -202,6 +203,49 @@ class RegisterProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(ProfileRegistrationStatus.REGISTERED, viewModel.uiState.value.status)
+      }
+
+  @Test
+  fun checkCurrentProfile_keepsTheProfileFoundForHome() =
+      runTest(dispatcher) {
+        val profile = PublicProfile("uid", "traveler", avatarBytes = byteArrayOf(1, 2))
+        whenever(repository.getCurrentProfile()).thenReturn(profile)
+        val viewModel = RegisterProfileViewModel(repository)
+
+        viewModel.checkCurrentProfile()
+        advanceUntilIdle()
+
+        assertEquals(profile, viewModel.uiState.value.profile)
+      }
+
+  @Test
+  fun registerUsername_keepsTheRegisteredProfileForHome() =
+      runTest(dispatcher) {
+        val profile = PublicProfile("uid", "traveler")
+        whenever(repository.getCurrentProfile()).thenReturn(null)
+        whenever(repository.registerUsername("traveler")).thenReturn(profile)
+        val viewModel = RegisterProfileViewModel(repository)
+
+        viewModel.checkCurrentProfile()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.profile)
+        viewModel.registerUsername("traveler")
+        advanceUntilIdle()
+
+        assertEquals(profile, viewModel.uiState.value.profile)
+      }
+
+  @Test
+  fun reset_forgetsTheProfileOfThePreviousUser() =
+      runTest(dispatcher) {
+        whenever(repository.getCurrentProfile()).thenReturn(PublicProfile("uid", "traveler"))
+        val viewModel = RegisterProfileViewModel(repository)
+        viewModel.checkCurrentProfile()
+        advanceUntilIdle()
+
+        viewModel.reset()
+
+        assertNull(viewModel.uiState.value.profile)
       }
 
   @Test

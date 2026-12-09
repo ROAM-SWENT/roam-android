@@ -43,6 +43,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -60,7 +62,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
@@ -131,6 +136,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2940,6 +2946,127 @@ class MainActivityNavigationTest {
     assertFirstHomeFrameIsLoaded()
   }
 
+  /**
+   * Issue #415: after the system kills the app in the background, Android restores the navigation
+   * back stack straight to Home, without the sign-in screen. Every ViewModel, the profile cache and
+   * Firestore's listeners are new, so Home must still wait for its data before it appears.
+   */
+  @Test
+  fun homeRestoredAfterProcessDeathStaysHiddenUntilItsDataIsLoaded() {
+    val profiles = GatedPublicProfileRepository(coldStartProfile())
+    val savedGuides = GatedSavedGuideRepository(listOf(coldStartGuide()))
+    val restorationTester = StateRestorationTester(composeTestRule)
+    var processStore = ViewModelStore()
+    val processOwner = {
+      val store = processStore
+      object : ViewModelStoreOwner {
+        override val viewModelStore: ViewModelStore = store
+      }
+    }
+    savedGuides.releaseFirstResult()
+    renderColdStart(profiles, savedGuides, restorationTester, processOwner)
+    answerProfileRequestsWhileHomeIsHidden(profiles) {}
+    assertFirstHomeFrameIsLoaded()
+
+    val killedProcessStore = processStore
+    processStore = ViewModelStore()
+    HomeViewModel.clearProfileCacheForTests()
+    savedGuides.simulateNewProcess()
+    restorationTester.emulateSavedInstanceStateRestore()
+    composeTestRule.runOnIdle { killedProcessStore.clear() }
+
+    assertHomeHiddenWhilePending("the restored profile and recent scans are pending")
+    assertTrue("The restored app never asked for the profile.", profiles.hasPendingRequests)
+    answerProfileRequestsWhileHomeIsHidden(profiles) {
+      assertHomeHiddenWhilePending("the restored recent scans are pending")
+    }
+    savedGuides.releaseFirstResult()
+    assertFirstHomeFrameIsLoaded()
+  }
+
+  /**
+   * Issue #415: Home's preloaded recent scans belong to the signed-in user. After user A signs out
+   * and user B signs in, Home shows only B's scans and A's observation has stopped.
+   */
+  @Test
+  fun anotherUserSigningInGetsOnlyTheirOwnRecentScans() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val userA = testUser(uid = "uid-a")
+    val userB = testUser(uid = "uid-b")
+    val authState = MutableStateFlow(AuthUIState(user = userA))
+    val savedGuides =
+        PerUserSavedGuideRepository(
+            currentUid = { authState.value.user?.uid },
+            guidesByUid =
+                mapOf(
+                    "uid-a" to listOf(coldStartGuide()),
+                    "uid-b" to
+                        listOf(coldStartGuide().copy(id = "colosseum", monumentName = "Colosseum")),
+                ),
+        )
+    lateinit var navController: NavHostController
+    renderApp(
+        authState,
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = savedGuides,
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    assertTrue(hasRecentScan("Eiffel Tower"))
+
+    composeTestRule.runOnIdle {
+      authState.value = AuthUIState(signOutCompleted = true)
+      navController.navigate(Routes.SignIn) { popUpTo(navController.graph.id) { inclusive = true } }
+    }
+    waitForGone(C.Tag.home_screen_container)
+    composeTestRule.runOnIdle { authState.value = AuthUIState(user = userB) }
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+
+    assertTrue(hasRecentScan("Colosseum"))
+    assertFalse(hasRecentScan("Eiffel Tower"))
+    assertEquals(listOf("uid-b"), savedGuides.activeObservers)
+  }
+
+  private fun hasRecentScan(monumentName: String): Boolean =
+      composeTestRule
+          .onAllNodes(
+              hasAnyAncestor(hasTestTag(C.Tag.home_recent_scan_card)) and hasText(monumentName),
+              useUnmergedTree = true,
+          )
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+
+  /**
+   * Issue #415: a new account whose recent scans are still loading when onboarding ends gets Home's
+   * loading state at once, never an unresponsive onboarding page, and then a complete Home.
+   */
+  @Test
+  fun newAccountLeavingOnboardingSeesHomeLoadingUntilRecentScansLoad() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    HomeViewModel.clearProfileCacheForTests()
+    val savedGuides = GatedSavedGuideRepository(listOf(coldStartGuide()))
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        savedGuideRepository = savedGuides,
+        publicProfileRepositoryOverride = TestPublicProfileRepository(initialProfile = null),
+    )
+    registerUsername()
+    waitAndAssertDisplayed(C.Tag.onboarding_screen)
+
+    composeTestRule.onNodeWithTag(C.Tag.onboarding_skip).performClick()
+
+    waitAndAssertDisplayed(C.Tag.home_loading_indicator)
+    assertHomeHiddenWhilePending("recent scans are pending")
+    savedGuides.releaseFirstResult()
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    val frame = homeFrameDescription()
+    assertEquals(
+        frame,
+        composeTestRule.activity.getString(R.string.home_greeting_format, "traveler_1"),
+        greetingText(),
+    )
+    assertTrue("Home must show the recent scans. $frame", recentScanCardCount() > 0)
+  }
+
   private fun coldStartProfile() =
       PublicProfile(
           uid = "test-user",
@@ -2971,6 +3098,8 @@ class MainActivityNavigationTest {
   private fun renderColdStart(
       profiles: GatedPublicProfileRepository,
       savedGuides: GatedSavedGuideRepository,
+      restorationTester: StateRestorationTester? = null,
+      processViewModelStoreOwner: (() -> ViewModelStoreOwner)? = null,
   ) {
     HomeViewModel.clearProfileCacheForTests()
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
@@ -2978,6 +3107,8 @@ class MainActivityNavigationTest {
         MutableStateFlow(AuthUIState(user = testUser(displayName = "Test User"))),
         savedGuideRepository = savedGuides,
         publicProfileRepositoryOverride = profiles,
+        restorationTester = restorationTester,
+        processViewModelStoreOwner = processViewModelStoreOwner,
     )
     composeTestRule.waitForIdle()
   }
@@ -3110,19 +3241,50 @@ class MainActivityNavigationTest {
     ): PublicProfile = error("Not used in navigation tests")
   }
 
+  /**
+   * Saved guides that, like Firestore, read the signed-in user when an observation starts and keep
+   * observing that user's guides until it is cancelled.
+   */
+  private class PerUserSavedGuideRepository(
+      private val currentUid: () -> String?,
+      private val guidesByUid: Map<String, List<Guide>>,
+  ) : SavedGuideRepository by FakeSavedGuideRepository() {
+    val activeObservers = mutableListOf<String>()
+
+    override fun observeSavedGuides(): Flow<List<Guide>> = flow {
+      val uid = checkNotNull(currentUid()) { "No signed-in user" }
+      activeObservers += uid
+      try {
+        emit(guidesByUid[uid].orEmpty())
+        awaitCancellation()
+      } finally {
+        activeObservers -= uid
+      }
+    }
+
+    override fun observeRecentGuides(limit: Int): Flow<List<Guide>> =
+        observeSavedGuides().map { newestFirst(it, limit) }
+  }
+
   /** Saved guides whose observations emit nothing until [releaseFirstResult] is called. */
   private class GatedSavedGuideRepository(
       guides: List<Guide>,
       private val delegate: FakeSavedGuideRepository = FakeSavedGuideRepository(guides),
   ) : SavedGuideRepository by delegate {
-    private val firstResult = CompletableDeferred<Unit>()
+    private var firstResult = CompletableDeferred<Unit>()
 
     fun releaseFirstResult() {
       firstResult.complete(Unit)
     }
 
+    /** Like a new process, new observations emit nothing until [releaseFirstResult]. */
+    fun simulateNewProcess() {
+      firstResult = CompletableDeferred()
+    }
+
     override fun observeSavedGuides(): Flow<List<Guide>> = flow {
-      firstResult.await()
+      val gate = firstResult
+      gate.await()
       emitAll(delegate.observeSavedGuides())
     }
 
@@ -3158,6 +3320,8 @@ class MainActivityNavigationTest {
       friendProfileRepository: FriendProfileRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
+      restorationTester: StateRestorationTester? = null,
+      processViewModelStoreOwner: (() -> ViewModelStoreOwner)? = null,
   ) {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(authState)
@@ -3192,7 +3356,7 @@ class MainActivityNavigationTest {
     } else {
       doReturn(Result.failure<Unit>(signOutFailure)).whenever(authViewModel).signOut()
     }
-    composeTestRule.activity.setContent {
+    val content: @Composable () -> Unit = {
       val navController = rememberNavController()
       SideEffect { onNavControllerReady(navController) }
       val appContent: @Composable () -> Unit = {
@@ -3232,6 +3396,16 @@ class MainActivityNavigationTest {
           appContent()
         }
       }
+    }
+    // A test that emulates process death gives every simulated process its own ViewModels.
+    val processContent: @Composable () -> Unit =
+        processViewModelStoreOwner?.let { owner ->
+          { CompositionLocalProvider(LocalViewModelStoreOwner provides owner()) { content() } }
+        } ?: content
+    if (restorationTester == null) {
+      composeTestRule.activity.setContent(content = processContent)
+    } else {
+      restorationTester.setContent(processContent)
     }
   }
 
