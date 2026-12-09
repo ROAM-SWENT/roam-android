@@ -50,7 +50,6 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -224,10 +223,8 @@ class LoadingViewModel(
   private val _scanReward = MutableStateFlow<ScanRewardState>(ScanRewardState.None)
   /**
    * The reward of the latest discovery: [ScanRewardState.Pending] from the moment it is saved until
-   * its reward is known, then [ScanRewardState.Ready] or [ScanRewardState.None]. The wait ends
-   * after [SAVE_TIMEOUT_MILLIS] if the save is not confirmed by then, as when offline, and after
-   * [REWARD_TIMEOUT_MILLIS] in any case. Without an [xpRepository] it is always
-   * [ScanRewardState.None].
+   * its reward is known, for at most [REWARD_TIMEOUT_MILLIS], then [ScanRewardState.Ready] or
+   * [ScanRewardState.None]. Without an [xpRepository] it is always [ScanRewardState.None].
    */
   val scanReward: StateFlow<ScanRewardState> = _scanReward.asStateFlow()
 
@@ -424,8 +421,7 @@ class LoadingViewModel(
     // Results of requests made for a previous guide are now stale.
     confirmedLocationRequest = ++lastLocationRequest
     latestLocationRequestFailed = false
-    val saveConfirmed = CompletableDeferred<Unit>()
-    val rewardId = startRewardWait(saveConfirmed)
+    val rewardId = startRewardWait()
     val snapshot = rewardSnapshot
     // One proximity check decides both the Explore offer and whether the visit is verified.
     val proximity = ProximityPolicy.check(guide.location, guide.monumentLocation)
@@ -465,7 +461,6 @@ class LoadingViewModel(
             false
           }
       if (saved) {
-        saveConfirmed.complete(Unit)
         // The wishlist plays no part in the reward, so the reward does not wait for it.
         launch { removeFromWishlist(guide) }
         // The visit and the achievements do not depend on each other, so both run at once.
@@ -483,11 +478,8 @@ class LoadingViewModel(
     endRewardWait(ScanRewardState.None)
   }
 
-  /**
-   * Starts waiting for the reward of a new scan and returns its id. [saveConfirmed] completes once
-   * its guide is saved, which extends the wait past [SAVE_TIMEOUT_MILLIS].
-   */
-  private fun startRewardWait(saveConfirmed: Deferred<Unit>): Int {
+  /** Starts waiting for the reward of a new scan and returns its id. */
+  private fun startRewardWait(): Int {
     rewardTimeoutJob?.cancel()
     val id = ++rewardWaitId
     if (xpRepository == null) {
@@ -500,11 +492,7 @@ class LoadingViewModel(
       // Without the XP before the scan there is no level to show, so do not wait for the rest.
       launch { if (snapshot?.await()?.xp == null) endRewardWait(ScanRewardState.None) }
       // Offline, the save is never confirmed: the guide must not wait for it.
-      delay(SAVE_TIMEOUT_MILLIS)
-      if (saveConfirmed.isCompleted) {
-        // The achievements are unlocked by Cloud Functions, which can take seconds to start.
-        delay(REWARD_TIMEOUT_MILLIS - SAVE_TIMEOUT_MILLIS)
-      }
+      delay(REWARD_TIMEOUT_MILLIS)
       endRewardWait(ScanRewardState.None)
     }
     return id
@@ -769,11 +757,8 @@ class LoadingViewModel(
       }
 
   companion object {
-    /** Longest the guide waits for its save to be confirmed before giving up on the reward. */
-    const val SAVE_TIMEOUT_MILLIS = 5_000L
-
     /** Longest the guide waits for the reward of its scan, counted from when the save starts. */
-    const val REWARD_TIMEOUT_MILLIS = 15_000L
+    const val REWARD_TIMEOUT_MILLIS = 5_000L
     private const val DISCOVERY_TIMEOUT_MILLIS = 60_000L
     private const val TAG = "LoadingViewModel"
   }

@@ -178,7 +178,7 @@ class LoadingViewModelRewardTest {
       }
 
   @Test
-  fun unconfirmedSaveGivesUpAfterTheSaveTimeout() =
+  fun unconfirmedSaveGivesUpAfterTheTimeout() =
       runTest(dispatcher) {
         val save = CompletableDeferred<Unit>()
         val saves = mockk<SavedGuideRepository>()
@@ -189,7 +189,7 @@ class LoadingViewModelRewardTest {
             }
         val viewModel = createViewModel(savedGuideRepository = saves)
 
-        advanceTimeBy(LoadingViewModel.SAVE_TIMEOUT_MILLIS - 1)
+        advanceTimeBy(LoadingViewModel.REWARD_TIMEOUT_MILLIS - 1)
         assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
 
         advanceTimeBy(2)
@@ -198,29 +198,6 @@ class LoadingViewModelRewardTest {
         // A save confirmed later never brings the reward back once the guide is shown.
         save.complete(Unit)
         advanceUntilIdle()
-        assertEquals(ScanRewardState.None, viewModel.scanReward.value)
-      }
-
-  @Test
-  fun saveConfirmedJustBeforeTheSaveTimeoutGetsTheFullRewardWait() =
-      runTest(dispatcher) {
-        val save = CompletableDeferred<Unit>()
-        val saves = mockk<SavedGuideRepository>()
-        coEvery { saves.addGuide(any()) } coAnswers
-            {
-              save.await()
-              firstArg()
-            }
-        val evaluation = CompletableDeferred<AchievementEvaluationResult>()
-        coEvery { achievementEvaluator.evaluateAndUnlock() } coAnswers { evaluation.await() }
-        val viewModel = createViewModel(savedGuideRepository = saves)
-
-        advanceTimeBy(LoadingViewModel.SAVE_TIMEOUT_MILLIS - 1)
-        save.complete(Unit)
-        advanceTimeBy(LoadingViewModel.REWARD_TIMEOUT_MILLIS - LoadingViewModel.SAVE_TIMEOUT_MILLIS)
-        assertEquals(ScanRewardState.Pending, viewModel.scanReward.value)
-
-        advanceTimeBy(2)
         assertEquals(ScanRewardState.None, viewModel.scanReward.value)
       }
 
