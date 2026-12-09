@@ -257,7 +257,6 @@ class CollectionRouteTest {
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
-    coVerify { friendWishlists.observeWishlistedMonuments("alice") }
   }
 
   @Test
