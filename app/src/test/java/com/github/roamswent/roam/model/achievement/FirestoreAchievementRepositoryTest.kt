@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Mistral Vibe <noreply@mistral.ai>
 
 package com.github.roamswent.roam.model.achievement
 
@@ -6,6 +7,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GetTokenResult
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -170,6 +172,116 @@ class FirestoreAchievementRepositoryTest {
           assertTrue(error.cause is IllegalStateException)
         }
       }
+
+  @Test
+  fun unlockAchievement_retriesOnceWithForcedTokenRefreshOnUnauthenticatedFailure() = runTest {
+    every { user.getIdToken(true) } returns Tasks.forResult(mockk<GetTokenResult>())
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returnsMany
+        listOf(
+            Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED)),
+            Tasks.forResult(callableResult(mapOf("status" to "UNLOCKED"))),
+        )
+
+    assertEquals(UnlockAchievementResult.UNLOCKED, repository.unlockAchievement(VALID_ID))
+    verify(exactly = 1) { user.getIdToken(true) }
+    verify(exactly = 2) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returnsMany
+        listOf(
+            Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED)),
+            Tasks.forResult(callableResult(mapOf("status" to "ALREADY_UNLOCKED"))),
+        )
+
+    assertEquals(UnlockAchievementResult.ALREADY_UNLOCKED, repository.unlockAchievement(VALID_ID))
+    verify(exactly = 2) { user.getIdToken(true) }
+    verify(exactly = 4) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+  }
+
+  @Test
+  fun unlockAchievement_doesNotRetryThirdTimeWhenRefreshedAttemptStillFailsUnauthenticated() =
+      runTest {
+        every { user.getIdToken(true) } returns Tasks.forResult(mockk<GetTokenResult>())
+        every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+            Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED))
+
+        assertTrue(
+            captureFailure { repository.unlockAchievement(VALID_ID) }
+                is AchievementRepositoryException.UnauthenticatedUser,
+        )
+        verify(exactly = 1) { user.getIdToken(true) }
+        verify(exactly = 2) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+      }
+
+  @Test
+  fun unlockAchievement_tokenRefreshFailureRethrowsOriginalUnauthenticatedWithoutSecondCall() =
+      runTest {
+        every { user.getIdToken(true) } returns
+            Tasks.forException(IllegalStateException("token refresh failed"))
+        every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+            Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED))
+
+        assertTrue(
+            captureFailure { repository.unlockAchievement(VALID_ID) }
+                is AchievementRepositoryException.UnauthenticatedUser,
+        )
+        verify(exactly = 1) { user.getIdToken(true) }
+        verify(exactly = 1) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+      }
+
+  @Test
+  fun unlockAchievement_cancellationDuringTokenRefreshPropagatesUntouched() = runTest {
+    every { user.getIdToken(true) } returns Tasks.forCanceled()
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED))
+
+    assertTrue(
+        captureFailure { repository.unlockAchievement(VALID_ID) } is CancellationException,
+    )
+    verify(exactly = 1) { user.getIdToken(true) }
+    verify(exactly = 1) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+  }
+
+  @Test
+  fun unlockAchievement_doesNotRefreshTokenWhenUserSignedOutBeforeCatch() = runTest {
+    every { auth.currentUser } returnsMany listOf(user, null)
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED))
+
+    assertTrue(
+        captureFailure { repository.unlockAchievement(VALID_ID) }
+            is AchievementRepositoryException.UnauthenticatedUser,
+    )
+    verify(exactly = 0) { user.getIdToken(any()) }
+    verify(exactly = 1) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+  }
+
+  @Test
+  fun unlockAchievement_doesNotRefreshTokenForNonUnauthenticatedCallableFailure() = runTest {
+    val internal = functionsException(FirebaseFunctionsException.Code.INTERNAL)
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returns
+        Tasks.forException(internal)
+
+    val error = captureFailure { repository.unlockAchievement(VALID_ID) }
+    assertTrue(error is AchievementRepositoryException.FirestoreFailure)
+    assertSame(internal, error.cause)
+    verify(exactly = 0) { user.getIdToken(any()) }
+    verify(exactly = 1) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+  }
+
+  @Test
+  fun unlockAchievement_stillRetriesWithoutTokenRefreshWhenUserVanishesAfterNullCheck() = runTest {
+    // The user is present for the guard check but null when the token refresh runs.
+    every { auth.currentUser } returnsMany listOf(user, user, null)
+    every { unlockCallable.call(mapOf("achievementId" to VALID_ID)) } returnsMany
+        listOf(
+            Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED)),
+            Tasks.forResult(callableResult(mapOf("status" to "UNLOCKED"))),
+        )
+
+    assertEquals(UnlockAchievementResult.UNLOCKED, repository.unlockAchievement(VALID_ID))
+    verify(exactly = 0) { user.getIdToken(any()) }
+    verify(exactly = 2) { unlockCallable.call(mapOf("achievementId" to VALID_ID)) }
+  }
 
   @Test
   fun getUnlockedAchievements_returnsEmptySortsDeterministicallyAndSkipsMalformedDocs() = runTest {
