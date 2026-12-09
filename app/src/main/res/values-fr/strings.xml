@@ -305,6 +305,9 @@
     </plurals>
     <string name="collection_delete">Supprimer le guide</string>
     <string name="collection_delete_error">Impossible de supprimer ce guide. Veuillez réessayer.</string>
+    <string name="collection_delete_confirmation_title">Supprimer ce guide ?</string>
+    <string name="collection_delete_confirmation_message">Cette action supprimera définitivement %1$s de votre collection. Elle est irréversible.</string>
+    <string name="collection_delete_cancel">Annuler</string>
     <string name="camera_permission_title">Autorisation de l\'appareil photo requise</string>
     <string name="camera_permission_message">Autorisez l\'accès à l\'appareil photo dans les Paramètres pour scanner des monuments.</string>
     <string name="camera_permission_open_settings">Ouvrir les Paramètres</string>
@@ -577,4 +580,42 @@
     <string name="loading_leaderboard">Chargement du classement…</string>
     <string name="loading_profile">Chargement du profil…</string>
     <string name="loading_guide">Ouverture du guide…</string>
+    <string name="monument_detail_tts_play_description">Écouter le guide</string>
+    <string name="monument_detail_tts_pause_description">Mettre en pause le guide audio</string>
+    <string name="monument_detail_tts_resume_description">Reprendre le guide audio</string>
+    <string name="monument_detail_tts_stop_description">Arrêter le guide audio</string>
+    <string name="monument_detail_tts_loading_description">Chargement du guide audio</string>
+    <string name="monument_detail_tts_init_error">La synthèse vocale n\'est pas disponible sur cet appareil. Vérifiez vos paramètres de synthèse vocale.</string>
+    <string name="monument_detail_tts_playback_error">La lecture audio n\'a pas pu démarrer. Connectez-vous à Internet ou téléchargez la voix dans vos paramètres de synthèse vocale.</string>
+    <string name="monument_detail_tts_legacy_language_prompt">La détection automatique de la langue n\'est pas disponible pour les anciens guides. Choisissez une langue :</string>
+    <string name="monument_detail_tts_missing_voice_title">Audio indisponible</string>
+    <string name="monument_detail_tts_missing_voice_message">La voix pour la langue de ce guide n\'est pas installée sur votre appareil. Connectez-vous à Internet ou téléchargez-la dans vos paramètres de synthèse vocale.</string>
+    <string name="monument_detail_tts_open_settings">Ouvrir les paramètres</string>
+    <string name="monument_detail_tts_dismiss">Fermer</string>
+    <string name="monument_detail_tts_language_fallback">La voix pour la langue de ce guide n\'est pas installée ; utilisation de la voix par défaut.</string>
+
+    <!-- XP -->
+    <string name="xp_level">Niveau %1$d</string>
+    <string name="xp_progress">%1$d / %2$d XP · encore %3$d XP pour le niveau %4$d</string>
+    <string name="xp_gained">+%1$d XP</string>
+    <string name="xp_level_card_error">Impossible de charger votre XP.</string>
+    <string name="xp_level_card_retry">Réessayer</string>
+
+    <!-- Scan reward -->
+    <string name="scan_reward_monument_discovered">%1$s découvert !</string>
+    <string name="scan_reward_breakdown_discovery">+%1$d découverte</string>
+    <plurals name="scan_reward_breakdown_badges">
+        <item quantity="one">+%1$d badge</item>
+        <item quantity="many">+%1$d badges</item>
+        <item quantity="other">+%1$d badges</item>
+    </plurals>
+    <string name="scan_reward_breakdown">%1$s · %2$s</string>
+    <string name="scan_reward_level_up">Niveau supérieur !</string>
+    <string name="scan_reward_new_badge">NOUVEAU BADGE</string>
+    <plurals name="scan_reward_moved_up">
+        <item quantity="one">Vous avez gagné %1$d place</item>
+        <item quantity="many">Vous avez gagné %1$d places</item>
+        <item quantity="other">Vous avez gagné %1$d places</item>
+    </plurals>
+    <string name="scan_reward_continue">Continuer vers votre guide</string>
 </resources>

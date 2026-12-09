@@ -310,6 +310,9 @@
     </plurals>
     <string name="collection_delete">Delete guide</string>
     <string name="collection_delete_error">Couldn’t delete this guide. Please try again.</string>
+    <string name="collection_delete_confirmation_title">Delete this guide?</string>
+    <string name="collection_delete_confirmation_message">This permanently deletes %1$s from your collection. This action cannot be undone.</string>
+    <string name="collection_delete_cancel">Cancel</string>
     <string name="collection_search_hint">Search your collection</string>
     <string name="friend_collection_search_hint">Search their collection</string>
     <string name="collection_search_no_matches_title">No matches</string>
@@ -572,4 +575,40 @@
     <string name="loading_leaderboard">Loading the leaderboard…</string>
     <string name="loading_profile">Loading profile…</string>
     <string name="loading_guide">Opening the guide…</string>
+    <string name="monument_detail_tts_play_description">Listen to guide</string>
+    <string name="monument_detail_tts_pause_description">Pause audio guide</string>
+    <string name="monument_detail_tts_resume_description">Resume audio guide</string>
+    <string name="monument_detail_tts_stop_description">Stop audio guide</string>
+    <string name="monument_detail_tts_loading_description">Loading audio guide</string>
+    <string name="monument_detail_tts_init_error">Text-to-speech isn\'t available on this device. Check your text-to-speech settings.</string>
+    <string name="monument_detail_tts_playback_error">Audio playback couldn\'t start. Connect to the internet or download the voice pack in your text-to-speech settings.</string>
+    <string name="monument_detail_tts_legacy_language_prompt">Automatic language detection isn\'t supported on older guides. Choose a voice language:</string>
+    <string name="monument_detail_tts_missing_voice_title">Audio unavailable</string>
+    <string name="monument_detail_tts_missing_voice_message">The voice for this guide\'s language isn\'t installed on your device. Connect to the internet or download it in your text-to-speech settings.</string>
+    <string name="monument_detail_tts_open_settings">Open settings</string>
+    <string name="monument_detail_tts_dismiss">Dismiss</string>
+    <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
+
+    <!-- XP -->
+    <string name="xp_level">Level %1$d</string>
+    <string name="xp_progress">%1$d / %2$d XP · %3$d XP to Level %4$d</string>
+    <string name="xp_gained">+%1$d XP</string>
+    <string name="xp_level_card_error">Your XP could not be loaded.</string>
+    <string name="xp_level_card_retry">Retry</string>
+
+    <!-- Scan reward -->
+    <string name="scan_reward_monument_discovered">%1$s discovered!</string>
+    <string name="scan_reward_breakdown_discovery">+%1$d discovery</string>
+    <plurals name="scan_reward_breakdown_badges">
+        <item quantity="one">+%1$d badge</item>
+        <item quantity="other">+%1$d badges</item>
+    </plurals>
+    <string name="scan_reward_breakdown">%1$s · %2$s</string>
+    <string name="scan_reward_level_up">Level up!</string>
+    <string name="scan_reward_new_badge">NEW BADGE</string>
+    <plurals name="scan_reward_moved_up">
+        <item quantity="one">You moved up %1$d place</item>
+        <item quantity="other">You moved up %1$d places</item>
+    </plurals>
+    <string name="scan_reward_continue">Continue to your guide</string>
 </resources>

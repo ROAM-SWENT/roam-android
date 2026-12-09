@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -47,9 +48,14 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestsState
+import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
+import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
+import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.xp.UserXp
+import com.github.roamswent.roam.model.xp.XpRepository
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
@@ -61,6 +67,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -485,6 +492,176 @@ class ScanReviewScreenTest {
 
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     waitForDestination(Routes.Home)
+  }
+
+  @Test
+  fun reviewRouteCelebratesANewMonumentBeforeTheGuide() {
+    val nearGuide =
+        guide.copy(
+            location = Coordinates(48.8584, 2.2945),
+            monumentLocation = Coordinates(48.8583, 2.2944),
+            photo = ImagePayload(byteArrayOf(1), "image/jpeg"),
+        )
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> = Result.success(nearGuide)
+        }
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } returns UserXp(330)
+    val leaderboard = mockk<LeaderboardRepository>()
+    coEvery { leaderboard.recordVerifiedMonument(any()) } returns VerifiedMonumentResult.Counted(1)
+    coEvery { leaderboard.getFriendsLeaderboard() } returns emptyList()
+    showReviewRoute(sender, xpRepository = xp, leaderboardRepository = leaderboard)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.scan_reward_screen)
+    composeTestRule.onNodeWithTag(C.Tag.scan_reward_xp_gained).assertTextEquals("+20 XP")
+    waitAndAssertDisplayed(C.Tag.scan_reward_continue)
+    composeTestRule.onNodeWithTag(C.Tag.scan_reward_continue).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onAllNodesWithTag(C.Tag.scan_reward_screen).assertCountEquals(0)
+  }
+
+  @Test
+  fun reviewRouteBackOnTheRewardOpensTheGuide() {
+    val nearGuide =
+        guide.copy(
+            location = Coordinates(48.8584, 2.2945),
+            monumentLocation = Coordinates(48.8583, 2.2944),
+            photo = ImagePayload(byteArrayOf(1), "image/jpeg"),
+        )
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> = Result.success(nearGuide)
+        }
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } returns UserXp(80)
+    val leaderboard = mockk<LeaderboardRepository>()
+    coEvery { leaderboard.recordVerifiedMonument(any()) } returns VerifiedMonumentResult.Counted(1)
+    coEvery { leaderboard.getFriendsLeaderboard() } returns emptyList()
+    showReviewRoute(sender, xpRepository = xp, leaderboardRepository = leaderboard)
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+    waitAndAssertDisplayed(C.Tag.scan_reward_screen)
+
+    composeTestRule.runOnUiThread {
+      composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+    }
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+  }
+
+  @Test
+  fun reviewRouteShowsALoaderWhileTheRewardIsPending() {
+    val nearGuide =
+        guide.copy(
+            location = Coordinates(48.8584, 2.2945),
+            monumentLocation = Coordinates(48.8583, 2.2944),
+            photo = ImagePayload(byteArrayOf(1), "image/jpeg"),
+        )
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> = Result.success(nearGuide)
+        }
+    val verified = CompletableDeferred<VerifiedMonumentResult>()
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } returns UserXp(330)
+    val leaderboard = mockk<LeaderboardRepository>()
+    coEvery { leaderboard.recordVerifiedMonument(any()) } coAnswers { verified.await() }
+    coEvery { leaderboard.getFriendsLeaderboard() } returns emptyList()
+    showReviewRoute(sender, xpRepository = xp, leaderboardRepository = leaderboard)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.scan_reward_pending)
+    verified.complete(VerifiedMonumentResult.Counted(1))
+    waitAndAssertDisplayed(C.Tag.scan_reward_screen)
+  }
+
+  @Test
+  fun reviewRouteShowsTheFriendsLeaderboardMoveOnTheReward() {
+    val nearGuide =
+        guide.copy(
+            location = Coordinates(48.8584, 2.2945),
+            monumentLocation = Coordinates(48.8583, 2.2944),
+            photo = ImagePayload(byteArrayOf(1), "image/jpeg"),
+        )
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> = Result.success(nearGuide)
+        }
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } returns UserXp(330)
+    val leaderboard = mockk<LeaderboardRepository>()
+    coEvery { leaderboard.recordVerifiedMonument(any()) } returns VerifiedMonumentResult.Counted(6)
+    coEvery { leaderboard.getFriendsLeaderboard() } returns
+        listOf(
+            LeaderboardEntry("grace", "Grace", 5, rank = 1, level = 3),
+            LeaderboardEntry("me", "Victor", 5, rank = 2, level = 3),
+        )
+    val profiles = mockk<PublicProfileRepository>(relaxed = true)
+    coEvery { profiles.getCurrentProfile() } returns PublicProfile("me", "Victor")
+    showReviewRoute(
+        sender,
+        publicProfileRepository = profiles,
+        xpRepository = xp,
+        leaderboardRepository = leaderboard,
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.scan_reward_leaderboard)
+  }
+
+  @Test
+  fun reviewRouteWithoutAProfileStillCelebratesTheXp() {
+    val nearGuide =
+        guide.copy(
+            location = Coordinates(48.8584, 2.2945),
+            monumentLocation = Coordinates(48.8583, 2.2944),
+            photo = ImagePayload(byteArrayOf(1), "image/jpeg"),
+        )
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> = Result.success(nearGuide)
+        }
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } returns UserXp(330)
+    val leaderboard = mockk<LeaderboardRepository>()
+    coEvery { leaderboard.recordVerifiedMonument(any()) } returns VerifiedMonumentResult.Counted(6)
+    coEvery { leaderboard.getFriendsLeaderboard() } returns
+        listOf(LeaderboardEntry("grace", "Grace", 5, rank = 1, level = 3))
+    val profiles = mockk<PublicProfileRepository>(relaxed = true)
+    coEvery { profiles.getCurrentProfile() } returns null
+    showReviewRoute(
+        sender,
+        publicProfileRepository = profiles,
+        xpRepository = xp,
+        leaderboardRepository = leaderboard,
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.scan_reward_screen)
+    composeTestRule.onAllNodesWithTag(C.Tag.scan_reward_leaderboard).assertCountEquals(0)
+  }
+
+  @Test
+  fun reviewRouteWithoutXpGainGoesStraightToTheGuide() {
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> =
+              Result.success(guide.copy(photo = ImagePayload(byteArrayOf(1), "image/jpeg")))
+        }
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } returns UserXp(330)
+    showReviewRoute(sender, xpRepository = xp)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onAllNodesWithTag(C.Tag.scan_reward_screen).assertCountEquals(0)
   }
 
   @Test
@@ -988,6 +1165,8 @@ class ScanReviewScreenTest {
       friendRepository: FriendRepository? = null,
       publicProfileRepository: PublicProfileRepository? = null,
       monumentSharingProvider: MonumentSharingProvider? = null,
+      xpRepository: XpRepository? = null,
+      leaderboardRepository: LeaderboardRepository? = null,
   ) {
     val photo =
         File.createTempFile(
@@ -1037,6 +1216,8 @@ class ScanReviewScreenTest {
                 friendRepository = friendRepository,
                 publicProfileRepository = publicProfileRepository,
                 monumentSharingProvider = monumentSharingProvider,
+                xpRepositoryOverride = xpRepository,
+                leaderboardRepositoryOverride = leaderboardRepository,
                 isGalleryImage = entry.arguments?.getBoolean("gallery") ?: false,
                 fromCollection = entry.arguments?.getBoolean("fromCollection") ?: false,
             )

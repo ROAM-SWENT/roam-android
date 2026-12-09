@@ -129,6 +129,8 @@ import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.FirestoreShowcaseRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
+import com.github.roamswent.roam.model.xp.FirestoreXpRepository
+import com.github.roamswent.roam.model.xp.LazyXpRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
@@ -145,8 +147,11 @@ import com.github.roamswent.roam.ui.profile.ProfileOverviewShowcaseSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewStatsSection
 import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
+import com.github.roamswent.roam.ui.profile.ProfileOverviewXpSection
 import com.github.roamswent.roam.ui.profile.ProfileTab
 import com.github.roamswent.roam.ui.profile.ProfileTabSelector
+import com.github.roamswent.roam.ui.profile.XpUiState
+import com.github.roamswent.roam.ui.profile.XpViewModel
 import com.github.roamswent.roam.ui.scan.rememberGalleryImagePicker
 import com.github.roamswent.roam.ui.theme.GoogleBrandBlue
 import com.github.roamswent.roam.ui.theme.ScreenBackground
@@ -192,6 +197,7 @@ fun SettingsScreen(
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     initialTab: ProfileTab = ProfileTab.Overview,
     profileOverviewViewModel: ProfileOverviewViewModel? = null,
+    xpViewModel: XpViewModel? = null,
     isOnline: Boolean = true,
     onSeeAllAchievementsClick: () -> Unit = {},
     onEditShowcaseClick: () -> Unit = {},
@@ -249,8 +255,13 @@ fun SettingsScreen(
                     ),
             )
           }
+  val resolvedXpViewModel =
+      xpViewModel ?: viewModel { XpViewModel(LazyXpRepository { FirestoreXpRepository() }) }
   val uiState by resolvedSettingsViewModel.uiState.collectAsState()
   val overviewUiState by resolvedOverviewViewModel.uiState.collectAsState()
+  val xpUiState by resolvedXpViewModel.uiState.collectAsState()
+  // Live balance: the Cloud Function awards XP a moment after a scan or an unlock.
+  LaunchedEffect(resolvedXpViewModel) { resolvedXpViewModel.observe() }
   var showChangePasswordDialog by remember { mutableStateOf(false) }
   var showDeleteAccountDialog by remember { mutableStateOf(false) }
   var isSettingPassword by remember { mutableStateOf(false) }
@@ -382,6 +393,8 @@ fun SettingsScreen(
         isOnline = isOnline,
         overviewUiState = overviewUiState,
         onRefreshOverview = { resolvedOverviewViewModel.refresh(isOnline = isOnline) },
+        xpUiState = xpUiState,
+        onRetryXp = resolvedXpViewModel::observe,
         onSeeAllAchievementsClick = onSeeAllAchievementsClick,
         onEditShowcaseClick = onEditShowcaseClick,
         onMonumentClick = onMonumentClick,
@@ -489,6 +502,8 @@ private fun SettingsContent(
     isOnline: Boolean,
     overviewUiState: ProfileOverviewUiState,
     onRefreshOverview: () -> Unit,
+    xpUiState: XpUiState,
+    onRetryXp: () -> Unit,
     onSeeAllAchievementsClick: () -> Unit,
     onEditShowcaseClick: () -> Unit,
     onMonumentClick: (guideId: String) -> Unit,
@@ -576,6 +591,7 @@ private fun SettingsContent(
                         provider = profile.provider,
                         avatarBytes = profile.avatarBytes,
                     ),
+                xpSection = { ProfileOverviewXpSection(uiState = xpUiState, onRetry = onRetryXp) },
                 statsSection = {
                   ProfileOverviewStatsSection(
                       uiState = overviewUiState,

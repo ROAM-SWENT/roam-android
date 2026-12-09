@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
@@ -25,6 +26,7 @@ import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreFriendWishlistRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.FriendScannedMonumentsSource
+import com.github.roamswent.roam.model.wishlist.FriendWishlistRepository
 import com.github.roamswent.roam.model.wishlist.FriendWishlistedMonumentsSource
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.ui.guide.SavedGuidesViewModel
@@ -32,7 +34,8 @@ import com.github.roamswent.roam.ui.home.HomeViewModel
 
 /**
  * Loads the guides saved in [repository] and shows them in [CollectionScreen]. The ViewModel is
- * created once with the first [repository] and keeps it for its lifetime.
+ * created once with the first [repository] and keeps it for its lifetime. Without an
+ * [achievementEvaluator] or a [friendWishlistRepository], Firestore-backed ones are used.
  */
 @Composable
 fun CollectionRoute(
@@ -51,6 +54,8 @@ fun CollectionRoute(
     onWishlistGuideClick: (String, String) -> Unit = { _, _ -> },
     friendScansSource: FriendScannedMonumentsSource? = null,
     friendWishlistsSource: FriendWishlistedMonumentsSource? = null,
+    achievementEvaluator: AchievementEvaluator? = null,
+    friendWishlistRepository: FriendWishlistRepository? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -62,7 +67,7 @@ fun CollectionRoute(
       remember(monumentSharingProvider) {
         (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository()
       }
-  val resolvedAchievementEvaluator =
+  val defaultAchievementEvaluator =
       remember(repository, resolvedFriendRepository) {
         DefaultAchievementEvaluatorProvider(
                 savedGuideRepository = repository,
@@ -70,6 +75,7 @@ fun CollectionRoute(
             )
             .asLazyEvaluator()
       }
+  val resolvedAchievementEvaluator = achievementEvaluator ?: defaultAchievementEvaluator
   val viewModel: SavedGuidesViewModel = viewModel {
     SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator)
   }
@@ -102,7 +108,7 @@ fun CollectionRoute(
         friendWishlistsSource
             ?: FriendWishlistedMonumentsSource(
                 resolvedFriendRepository,
-                FirestoreFriendWishlistRepository(),
+                friendWishlistRepository ?: FirestoreFriendWishlistRepository(),
                 resolvedProfileRepository,
             )
       }

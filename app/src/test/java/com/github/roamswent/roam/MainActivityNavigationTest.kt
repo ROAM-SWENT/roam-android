@@ -32,12 +32,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -71,7 +76,9 @@ import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
+import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
+import com.github.roamswent.roam.model.guide.newestFirst
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
@@ -86,6 +93,8 @@ import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
+import com.github.roamswent.roam.model.showcase.ShowcaseMonument
+import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
@@ -123,10 +132,14 @@ import io.mockk.verify
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -966,6 +979,28 @@ class MainActivityNavigationTest {
     composeTestRule.onNodeWithTag(C.Tag.edit_showcase_back_button).performClick()
     waitAndAssertDisplayed(C.Tag.home_screen_container)
     assertEquals(Routes.Home, navController.currentDestination?.route)
+  }
+
+  @Test
+  fun editShowcaseDestinationListsMonumentsFromTheInjectedShowcaseRepository() {
+    lateinit var navController: NavHostController
+    val showcase =
+        object : ShowcaseRepository {
+          override suspend fun getAvailableMonuments() =
+              listOf(ShowcaseMonument(id = "pantheon", name = "Pantheon"))
+
+          override suspend fun getSelectedMonumentIds() = emptyList<String>()
+
+          override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) = Unit
+        }
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        showcaseRepository = showcase,
+    )
+
+    composeTestRule.runOnIdle { navController.navigate(Routes.EditShowcase) }
+
+    waitAndAssertDisplayed(C.Tag.edit_showcase_monument_prefix + "pantheon")
   }
 
   @Test
@@ -2422,6 +2457,7 @@ class MainActivityNavigationTest {
       captureSender: CaptureSender? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ) {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     renderApp(
@@ -2432,6 +2468,7 @@ class MainActivityNavigationTest {
         isOnlineOverride = isOnlineOverride,
         captureSender = captureSender,
         activityResultRegistryOwner = activityResultRegistryOwner,
+        showcaseRepository = showcaseRepository,
     )
     waitAndAssertDisplayed(C.Tag.home_screen_container)
   }
@@ -2903,6 +2940,264 @@ class MainActivityNavigationTest {
   }
 
   /**
+   * Issue #415: a returning user must not see Home before its recent scans arrive. The profile is
+   * answered first; Home must stay hidden until the first recent-scans result, and then show the
+   * username, the profile picture and the recent scans on its first visible frame.
+   */
+  @Test
+  fun homeStaysHiddenUntilRecentScansAreLoaded() {
+    val profiles = GatedPublicProfileRepository(coldStartProfile())
+    val savedGuides = GatedSavedGuideRepository(listOf(coldStartGuide()))
+    renderColdStart(profiles, savedGuides)
+
+    assertHomeHiddenWhilePending("profile and recent scans are pending")
+    assertTrue("The app never asked for the profile.", profiles.hasPendingRequests)
+
+    answerProfileRequestsWhileHomeIsHidden(profiles) {
+      assertHomeHiddenWhilePending("recent scans are pending")
+    }
+
+    savedGuides.releaseFirstResult()
+    assertFirstHomeFrameIsLoaded()
+  }
+
+  /**
+   * Issue #415: a returning user must not see Home before its profile arrives. The recent scans are
+   * available first; every profile request is answered one round at a time, and Home must show the
+   * username, the profile picture and the recent scans on its first visible frame.
+   */
+  @Test
+  fun homeStaysHiddenUntilProfileIsLoaded() {
+    val profiles = GatedPublicProfileRepository(coldStartProfile())
+    val savedGuides = GatedSavedGuideRepository(listOf(coldStartGuide()))
+    savedGuides.releaseFirstResult()
+    renderColdStart(profiles, savedGuides)
+
+    assertHomeHiddenWhilePending("the profile is pending")
+    assertTrue("The app never asked for the profile.", profiles.hasPendingRequests)
+
+    answerProfileRequestsWhileHomeIsHidden(profiles) {}
+    assertFirstHomeFrameIsLoaded()
+  }
+
+  /**
+   * Issue #415: Home opened without the sign-in path, as when Android restores the app after ending
+   * it in the background, shows its loading state until its own profile read and recent scans end.
+   */
+  @Test
+  fun homeOpenedDirectlyShowsLoadingUntilItsDataIsLoaded() {
+    HomeViewModel.clearProfileCacheForTests()
+    val profiles = GatedPublicProfileRepository(coldStartProfile())
+    val savedGuides = GatedSavedGuideRepository(listOf(coldStartGuide()))
+    lateinit var navController: NavHostController
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = savedGuides,
+        publicProfileRepositoryOverride = profiles,
+    )
+    composeTestRule.runOnIdle { navController.navigate(Routes.Home) }
+
+    waitAndAssertDisplayed(C.Tag.home_loading_indicator)
+    assertHomeHiddenWhilePending("profile and recent scans are pending")
+    savedGuides.releaseFirstResult()
+    assertHomeHiddenWhilePending("the profile is pending")
+
+    answerProfileRequestsWhileHomeIsHidden(profiles) {}
+    assertFirstHomeFrameIsLoaded()
+  }
+
+  private fun coldStartProfile() =
+      PublicProfile(
+          uid = "test-user",
+          username = "roam_explorer",
+          avatarBytes = pngAvatarBytes(),
+      )
+
+  private fun coldStartGuide() =
+      Guide(
+          id = "eiffel",
+          photoBytes = ByteArray(0),
+          monumentName = "Eiffel Tower",
+          confidence = 0.9,
+          history = "Built in 1889.",
+          facts = emptyList(),
+          culture = "A symbol of Paris.",
+          discoveryDate = 1_700_000_000_000L,
+      )
+
+  private fun pngAvatarBytes(): ByteArray {
+    val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+    val out = java.io.ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    bitmap.recycle()
+    return out.toByteArray()
+  }
+
+  /** Starts the app as on a cold launch: signed in, permissions already decided, no cache. */
+  private fun renderColdStart(
+      profiles: GatedPublicProfileRepository,
+      savedGuides: GatedSavedGuideRepository,
+  ) {
+    HomeViewModel.clearProfileCacheForTests()
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser(displayName = "Test User"))),
+        savedGuideRepository = savedGuides,
+        publicProfileRepositoryOverride = profiles,
+    )
+    composeTestRule.waitForIdle()
+  }
+
+  /**
+   * Answers every pending profile request, one round at a time, until the app stops asking or Home
+   * appears. [afterEachRound] runs after every round, whether Home appeared or not.
+   */
+  private fun answerProfileRequestsWhileHomeIsHidden(
+      profiles: GatedPublicProfileRepository,
+      afterEachRound: () -> Unit,
+  ) {
+    repeat(MAX_PROFILE_ROUNDS) {
+      if (!profiles.hasPendingRequests || isHomeVisible()) return
+      profiles.answerPendingRequests()
+      composeTestRule.waitForIdle()
+      afterEachRound()
+    }
+  }
+
+  private fun isHomeVisible(): Boolean =
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.home_screen_container)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+
+  private fun assertHomeHiddenWhilePending(pending: String) {
+    composeTestRule.waitForIdle()
+    if (isHomeVisible()) {
+      throw AssertionError("Home is visible while $pending. ${homeFrameDescription()}")
+    }
+  }
+
+  private fun assertFirstHomeFrameIsLoaded() {
+    composeTestRule.waitForIdle()
+    assertTrue("Home never appeared once its data was available.", isHomeVisible())
+    val frame = homeFrameDescription()
+    val expectedGreeting =
+        composeTestRule.activity.getString(R.string.home_greeting_format, "roam_explorer")
+    assertTrue(
+        "First Home frame must greet the user by username. $frame",
+        greetingText() == expectedGreeting,
+    )
+    assertTrue(
+        "First Home frame must show the profile picture, not the fallback initial. $frame",
+        profileBubbleTexts().isEmpty(),
+    )
+    assertTrue(
+        "First Home frame must show the recent scans. $frame",
+        recentScanCardCount() > 0,
+    )
+  }
+
+  private fun greetingText(): String? =
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.home_greeting_subtitle, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .firstOrNull()
+          ?.config
+          ?.getOrNull(SemanticsProperties.Text)
+          ?.joinToString("") { it.text }
+
+  /** Texts drawn inside the profile bubble; only the fallback initial draws one. */
+  private fun profileBubbleTexts(): List<String> =
+      composeTestRule
+          .onAllNodes(
+              hasAnyAncestor(hasTestTag(C.Tag.home_profile_button)) and
+                  SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+              useUnmergedTree = true,
+          )
+          .fetchSemanticsNodes()
+          .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
+
+  private fun recentScanCardCount(): Int =
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.home_recent_scan_card, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .size
+
+  private fun homeFrameDescription(): String =
+      "Home frame: greeting=${greetingText()}, profileBubbleTexts=${profileBubbleTexts()}, " +
+          "recentScanCards=${recentScanCardCount()}."
+
+  /**
+   * Public profiles answered like a network: every [getCurrentProfile] call waits until the test
+   * answers it with [answerPendingRequests], so no request is ever answered synchronously.
+   */
+  private class GatedPublicProfileRepository(private val profile: PublicProfile) :
+      PublicProfileRepository {
+    private val pendingRequests = mutableListOf<CompletableDeferred<Unit>>()
+
+    val hasPendingRequests: Boolean
+      get() = pendingRequests.isNotEmpty()
+
+    fun answerPendingRequests() {
+      val answered = pendingRequests.toList()
+      pendingRequests.clear()
+      answered.forEach { it.complete(Unit) }
+    }
+
+    override suspend fun getCurrentProfile(): PublicProfile? {
+      val response = CompletableDeferred<Unit>()
+      pendingRequests += response
+      try {
+        response.await()
+      } finally {
+        pendingRequests -= response
+      }
+      return profile
+    }
+
+    override suspend fun getProfile(uid: String): PublicProfile? = null
+
+    override suspend fun registerUsername(username: String): PublicProfile =
+        error("Not used in navigation tests")
+
+    override suspend fun renameUsername(username: String): PublicProfile =
+        error("Not used in navigation tests")
+
+    override suspend fun uploadAvatar(imageBytes: ByteArray): PublicProfile =
+        error("Not used in navigation tests")
+
+    override suspend fun removeAvatar(): PublicProfile = error("Not used in navigation tests")
+
+    override suspend fun searchProfiles(prefix: String): List<PublicProfile> = emptyList()
+
+    override suspend fun updatePrivacySettings(
+        isPublic: Boolean,
+        allowFriendRequests: Boolean,
+    ): PublicProfile = error("Not used in navigation tests")
+  }
+
+  /** Saved guides whose observations emit nothing until [releaseFirstResult] is called. */
+  private class GatedSavedGuideRepository(
+      guides: List<Guide>,
+      private val delegate: FakeSavedGuideRepository = FakeSavedGuideRepository(guides),
+  ) : SavedGuideRepository by delegate {
+    private val firstResult = CompletableDeferred<Unit>()
+
+    fun releaseFirstResult() {
+      firstResult.complete(Unit)
+    }
+
+    override fun observeSavedGuides(): Flow<List<Guide>> = flow {
+      firstResult.await()
+      emitAll(delegate.observeSavedGuides())
+    }
+
+    override fun observeRecentGuides(limit: Int): Flow<List<Guide>> =
+        observeSavedGuides().map { newestFirst(it, limit) }
+  }
+
+  /**
    * Returns the screen routes on the navigation back stack, read on the UI thread. The NavGraph
    * root entry has a null route and is not a screen, so it is filtered out.
    */
@@ -2917,9 +3212,9 @@ class MainActivityNavigationTest {
       onNavControllerReady: (NavHostController) -> Unit = {},
       settingsViewModel: SettingsViewModel? = null,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
-      savedGuideRepository: FakeSavedGuideRepository? = null,
+      savedGuideRepository: SavedGuideRepository? = null,
       isOnlineOverride: Boolean? = true,
-      publicProfileRepositoryOverride: TestPublicProfileRepository = TestPublicProfileRepository(),
+      publicProfileRepositoryOverride: PublicProfileRepository = TestPublicProfileRepository(),
       captureSender: CaptureSender? = null,
       signOutFailure: Throwable? = null,
       notificationNavigationOnLaunch: NotificationNavigationRequest? = null,
@@ -2930,6 +3225,7 @@ class MainActivityNavigationTest {
       friendProfileRepository: FriendProfileRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
+      showcaseRepository: ShowcaseRepository? = null,
   ) {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(authState)
@@ -2987,6 +3283,7 @@ class MainActivityNavigationTest {
                       monumentSharingRepository = monumentSharingRepository,
                       friendRepository = friends,
                       friendProfileRepository = friendProfileRepository,
+                      showcaseRepository = showcaseRepository,
                       wishlistRepository = wishlistRepository,
                       authRepository = fakeAuthRepository(authState),
                   ),
@@ -3190,3 +3487,5 @@ class MainActivityNavigationTest {
     }
   }
 }
+
+private const val MAX_PROFILE_ROUNDS = 5
