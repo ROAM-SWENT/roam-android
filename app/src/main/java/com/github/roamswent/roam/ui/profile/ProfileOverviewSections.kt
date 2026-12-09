@@ -1,9 +1,11 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +33,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.profile.EditShowcaseViewModel.Companion.MAX_SHOWCASE_SIZE
 import com.github.roamswent.roam.ui.theme.cardContainer
 import com.github.roamswent.roam.ui.theme.offlineNoticeContainer
 import com.github.roamswent.roam.ui.theme.offlineNoticeContent
@@ -143,6 +147,13 @@ fun ProfileOverviewAchievementsSection(
   }
 }
 
+/**
+ * Renders the monument showcase card on the Profile Overview tab once overview data has loaded.
+ *
+ * @param uiState Current [ProfileOverviewUiState].
+ * @param onEditClick Callback invoked when the user taps the edit button of the showcase card.
+ * @param modifier Modifier applied to the showcase card.
+ */
 @Composable
 fun ProfileOverviewShowcaseSection(
     uiState: ProfileOverviewUiState,
@@ -205,24 +216,30 @@ private fun ProfileOverviewShowcaseCard(
                 Modifier.fillMaxWidth().padding(top = 20.dp).testTag(C.Tag.profile_showcase_empty),
         )
       } else {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        ) {
-          monuments.forEach { monument ->
-            Column(
-                modifier =
-                    Modifier.width(96.dp).testTag("${C.Tag.profile_showcase_item}${monument.id}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-              ShowcaseMonumentImage(monument)
-              Text(
-                  text = monument.name,
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.SemiBold,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-              )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+          // Tiles keep their 96 dp on wide screens and shrink so three fit on narrow phones.
+          val tileSize = showcaseTileSize(maxWidth)
+          Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement =
+                  Arrangement.spacedBy(ShowcaseTileSpacing, Alignment.CenterHorizontally),
+          ) {
+            monuments.forEach { monument ->
+              Column(
+                  modifier =
+                      Modifier.width(tileSize)
+                          .testTag("${C.Tag.profile_showcase_item}${monument.id}"),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                ShowcaseMonumentImage(monument, tileSize)
+                Text(
+                    text = monument.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+              }
             }
           }
         }
@@ -231,15 +248,29 @@ private fun ProfileOverviewShowcaseCard(
   }
 }
 
+private val ShowcaseTileMaxSize = 96.dp
+
+private val ShowcaseTileSpacing = 10.dp
+
+/**
+ * Size of one showcase tile in a row [availableWidth] wide: 96 dp when three tiles and their gaps
+ * fit, smaller otherwise, so the last tile is never squeezed or clipped.
+ */
+internal fun showcaseTileSize(availableWidth: Dp): Dp =
+    minOf(
+        ShowcaseTileMaxSize,
+        (availableWidth - ShowcaseTileSpacing * (MAX_SHOWCASE_SIZE - 1)) / MAX_SHOWCASE_SIZE,
+    )
+
 @Composable
-private fun ShowcaseMonumentImage(monument: ShowcaseMonument) {
+private fun ShowcaseMonumentImage(monument: ShowcaseMonument, size: Dp) {
   if (monument.photoBytes?.isNotEmpty() == true) {
     SubcomposeAsyncImage(
         model = monument.photoBytes,
         contentDescription = monument.name,
         contentScale = ContentScale.Crop,
         modifier =
-            Modifier.size(96.dp)
+            Modifier.size(size)
                 .clip(RoundedCornerShape(12.dp))
                 .testTag("${C.Tag.profile_showcase_image}${monument.id}"),
     )
@@ -249,13 +280,13 @@ private fun ShowcaseMonumentImage(monument: ShowcaseMonument) {
         contentDescription = monument.name,
         contentScale = ContentScale.Crop,
         modifier =
-            Modifier.size(96.dp)
+            Modifier.size(size)
                 .clip(RoundedCornerShape(12.dp))
                 .testTag("${C.Tag.profile_showcase_image}${monument.id}"),
     )
   } else {
     Surface(
-        modifier = Modifier.size(96.dp).testTag("${C.Tag.profile_showcase_image}${monument.id}"),
+        modifier = Modifier.size(size).testTag("${C.Tag.profile_showcase_image}${monument.id}"),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {}
