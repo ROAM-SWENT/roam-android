@@ -48,10 +48,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -83,6 +86,8 @@ import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.secondaryText
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,16 +145,32 @@ internal fun FriendsContent(
     // The indicator follows what a pull reloads: the friends, or the leaderboard alone. In the
     // leaderboard it shows for any load the spinner does not cover, such as a retry after a failed
     // first load.
-    val isRefreshing =
+    val isLoadingNow =
         when (selectedTab) {
           FriendsTab.Leaderboard -> isLeaderboardLoading && !isLeaderboardInitialLoading
           FriendsTab.Shared -> sharedMonuments.isLoading && sharedMonuments.cards.isNotEmpty()
           FriendsTab.Friends -> isLoading && hasLoaded
         }
+    // Only a load started by the user's pull shows the indicator, not the load run on arrival.
+    var userRefreshRequested by remember(selectedTab) { mutableStateOf(false) }
+    val currentIsLoading by rememberUpdatedState(isLoadingNow)
+    LaunchedEffect(userRefreshRequested) {
+      if (!userRefreshRequested) return@LaunchedEffect
+      withTimeoutOrNull(REFRESH_START_TIMEOUT_MILLIS) {
+        snapshotFlow { currentIsLoading }.first { it }
+      }
+      snapshotFlow { currentIsLoading }.first { !it }
+      userRefreshRequested = false
+    }
+    val isRefreshing = userRefreshRequested && isLoadingNow
+    val refreshAction =
+        if (selectedTab == FriendsTab.Shared) sharedMonumentsActions.onRefresh else onRefresh
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh =
-            if (selectedTab == FriendsTab.Shared) sharedMonumentsActions.onRefresh else onRefresh,
+        onRefresh = {
+          userRefreshRequested = true
+          refreshAction()
+        },
         modifier = Modifier.fillMaxWidth().weight(1f),
         state = pullRefreshState,
         indicator = {
@@ -728,5 +749,6 @@ private fun FriendRow(
 internal fun screenBackgroundColor() =
     if (MaterialTheme.isDark) MaterialTheme.colorScheme.background else ScreenBackground
 
+private const val REFRESH_START_TIMEOUT_MILLIS = 1_000L
 private const val LEADERBOARD_ERROR_KEY = "leaderboard_error"
 private const val LEADERBOARD_EMPTY_KEY = "leaderboard_empty"
