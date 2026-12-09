@@ -2766,6 +2766,9 @@ class MainActivityNavigationTest {
             object : FriendProfileRepository {
               override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
                   friendProfileData.await()
+
+              override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? =
+                  null
             },
         wishlistRepository = FakeWishlistRepository(),
     )
