@@ -57,47 +57,60 @@ class FirestoreAchievementRepository(
    *   returns an unexpected response.
    */
   override suspend fun unlockAchievement(achievementId: String): UnlockAchievementResult {
-    requireCurrentUid()
+    val initiatingUid = requireCurrentUid()
     if (!AchievementCatalog.isValidId(achievementId)) {
       throw AchievementRepositoryException.UnknownAchievementId(achievementId)
     }
 
     return withFirestoreErrors(achievementId = achievementId) {
       try {
-        callUnlockAchievement(achievementId)
+        callUnlockAchievement(achievementId, initiatingUid)
       } catch (exception: FirebaseFunctionsException) {
+        val user = auth.currentUser
         if (
             exception.code != FirebaseFunctionsException.Code.UNAUTHENTICATED ||
-                auth.currentUser == null
+                user == null ||
+                user.uid != initiatingUid
         ) {
           throw exception
         }
         try {
-          auth.currentUser?.getIdToken(true)?.await()
+          user.getIdToken(true).await()
         } catch (cancellation: CancellationException) {
           throw cancellation
         } catch (_: Exception) {
           throw exception
         }
-        callUnlockAchievement(achievementId)
+        if (auth.currentUser?.uid != initiatingUid) throw exception
+        callUnlockAchievement(achievementId, initiatingUid)
       }
     }
   }
 
   /**
-   * Invokes the `unlockAchievement` callable Cloud Function for [achievementId] and parses its
-   * response status.
+   * Invokes the `unlockAchievement` callable Cloud Function for [achievementId] on behalf of
+   * [expectedUid] and parses its response status. The server rejects the call when it runs under a
+   * different signed-in user, so a token-refresh retry cannot land on another account.
    *
    * @param achievementId The catalog identifier of the achievement to unlock.
+   * @param expectedUid The UID of the user who initiated the unlock.
    * @return The [UnlockAchievementResult] reported by the Cloud Function.
    * @throws FirebaseFunctionsException if the call fails or the server returns an error code.
    * @throws IllegalStateException if the response carries an unexpected status.
    */
-  private suspend fun callUnlockAchievement(achievementId: String): UnlockAchievementResult {
+  private suspend fun callUnlockAchievement(
+      achievementId: String,
+      expectedUid: String,
+  ): UnlockAchievementResult {
     val result =
         functionsInstance
             .getHttpsCallable(UNLOCK_ACHIEVEMENT_FUNCTION)
-            .call(mapOf(ACHIEVEMENT_ID_FIELD to achievementId))
+            .call(
+                mapOf(
+                    ACHIEVEMENT_ID_FIELD to achievementId,
+                    EXPECTED_UID_FIELD to expectedUid,
+                )
+            )
             .await()
     return when (val status = (result.data as? Map<*, *>)?.get(STATUS_FIELD) as? String) {
       STATUS_ALREADY_UNLOCKED -> UnlockAchievementResult.ALREADY_UNLOCKED
@@ -278,6 +291,7 @@ class FirestoreAchievementRepository(
     const val FUNCTIONS_REGION = "europe-west1"
     const val UNLOCK_ACHIEVEMENT_FUNCTION = "unlockAchievement"
     const val ACHIEVEMENT_ID_FIELD = "achievementId"
+    const val EXPECTED_UID_FIELD = "expectedUid"
     const val STATUS_FIELD = "status"
     const val STATUS_UNLOCKED = "UNLOCKED"
     const val STATUS_ALREADY_UNLOCKED = "ALREADY_UNLOCKED"
