@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -41,6 +42,10 @@ class RegisterProfileViewModel(
   private val _uiState = MutableStateFlow(RegisterProfileUiState())
   val uiState: StateFlow<RegisterProfileUiState> = _uiState
 
+  /**
+   * Initializes the private profile when configured, then looks up the public profile to decide
+   * whether username registration is required. Repository failures are exposed in [uiState].
+   */
   fun checkCurrentProfile() {
     if (_uiState.value.isLoading || _uiState.value.status == ProfileRegistrationStatus.CHECKING) {
       return
@@ -81,6 +86,10 @@ class RegisterProfileViewModel(
     }
   }
 
+  /**
+   * Submits the trimmed [username] only while registration is required and idle. A successful claim
+   * publishes the registered profile. On failure the user can retry.
+   */
   fun registerUsername(username: String) {
     if (
         _uiState.value.isLoading ||

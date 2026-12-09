@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -13,6 +14,10 @@ if (getApps().length === 0) initializeApp();
 
 const firestore = getFirestore();
 
+/**
+ * Deletes matches in batches. A document changed after the read fails the batch precondition
+ * and stops the cleanup at that point.
+ */
 async function deleteQuery(query: Query): Promise<void> {
   while (true) {
     const snapshot = await query.limit(400).get();
@@ -25,6 +30,10 @@ async function deleteQuery(query: Query): Promise<void> {
   }
 }
 
+/**
+ * Removes the UID in batches. The query must stop matching each document once the UID is removed
+ * from the specified field.
+ */
 async function removeUidFromArray(
   query: Query,
   field: "sharedWithUids" | "dismissedByUids",
@@ -50,6 +59,11 @@ function isUserNotFound(error: unknown): boolean {
   );
 }
 
+/**
+ * Deletes the authenticated account and its Firestore data after verifying the expected UID and
+ * recent sign-in. The lock marks deletion as started and records completion after releasing username
+ * claims. Cleanup spans multiple commits, so a failure may leave some deletions applied.
+ */
 export const deleteAccount = onCall(
   { enforceAppCheck: true, region: "europe-west1", timeoutSeconds: 540 },
   async (request) => {

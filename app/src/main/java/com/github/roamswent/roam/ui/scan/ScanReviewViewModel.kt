@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.scan
 
 import android.net.Uri
@@ -59,6 +60,7 @@ class ScanReviewViewModel(
       MutableSharedFlow<ScanReviewNavigationEvent>(extraBufferCapacity = 1)
   val navigationEvents: SharedFlow<ScanReviewNavigationEvent> = _navigationEvents.asSharedFlow()
 
+  /** Initializes review for [uri] once. Later calls preserve the current review operation. */
   fun setUri(uri: Uri) {
     if (_state.value == null) {
       _state.value = ScanReviewUiState.Reviewing(uri)
@@ -80,6 +82,10 @@ class ScanReviewViewModel(
     deleteCapture(currentState.uri)
   }
 
+  /**
+   * Deletes the capture on the injected dispatcher. Success emits a return-to-camera event. Failure
+   * keeps [uri] in the error state for retry. Coroutine cancellation propagates.
+   */
   private fun deleteCapture(uri: Uri) {
     _state.value = ScanReviewUiState.Deleting(uri)
     viewModelScope.launch {
@@ -129,6 +135,11 @@ class ScanReviewViewModel(
     sendCapture(currentState.uri)
   }
 
+  /**
+   * Requests a guide on the injected dispatcher. Success publishes the guide in the review state.
+   * Failure keeps [uri] for retry and publishes a localized message resource. Cancellation
+   * propagates.
+   */
   private fun sendCapture(uri: Uri) {
     _state.value = ScanReviewUiState.Sending(uri)
     viewModelScope.launch {

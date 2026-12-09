@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -47,6 +48,10 @@ interface NotificationPermissionController {
   fun requestPermission()
 }
 
+/**
+ * Refreshes current notification access on resume and records request outcomes separately. Uses the
+ * app's notification settings on Android versions without a runtime prompt.
+ */
 @Composable
 fun rememberNotificationPermissionController(
     decisionRepository: NotificationPermissionDecisionRepository? = null,

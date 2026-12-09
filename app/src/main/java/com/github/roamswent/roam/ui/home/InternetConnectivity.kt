@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -16,6 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
+/**
+ * Reports whether Android has validated internet access on the default network. Initializes from
+ * current capabilities and unregisters the network callback when this leaves composition.
+ */
 @Composable
 internal fun rememberInternetConnectivity(): Boolean {
   val context = LocalContext.current

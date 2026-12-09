@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -110,6 +111,10 @@ internal class SharedMonumentsViewModel(
   }
 
   /** Reloads the shared monuments, unless a load is already running. */
+  /**
+   * Reloads shares and orders them by most recent share time. An active load absorbs duplicate
+   * requests. A failed refresh preserves the previous entries and exposes the error.
+   */
   fun refresh() {
     if (loadJob?.isActive == true) return
     isLoading = true
@@ -174,6 +179,10 @@ internal class SharedMonumentsViewModel(
     publish()
   }
 
+  /**
+   * Loads each distinct friend's shares concurrently. Returns successful results when some friend
+   * loads fail, or propagates the first failure when every friend load fails.
+   */
   private suspend fun loadEntries(): List<SharedEntry> {
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
     val results = coroutineScope {

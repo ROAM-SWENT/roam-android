@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam
 
 import android.app.Application
@@ -17,6 +18,10 @@ class RoamApplication : Application() {
   }
 
   internal companion object {
+    /**
+     * Sets the initial app language from [defaultLocale] when [currentLocales] is empty. French is
+     * selected for a French device locale and English is used otherwise.
+     */
     fun snapDefaultLocale(
         currentLocales: LocaleListCompat = AppCompatDelegate.getApplicationLocales(),
         defaultLocale: Locale = Locale.getDefault(),
