@@ -138,7 +138,7 @@ abstract class RoamEndToEndTest {
     composeTestRule.onNodeWithTag(C.Tag.dock_scan_button).performClick()
     if (!hasPermission(Manifest.permission.CAMERA)) {
       acceptPermissionDialog()
-      assertPermissionGranted(Manifest.permission.CAMERA)
+      waitUntilPermissionGranted(Manifest.permission.CAMERA)
     }
 
     waitAndAssertDisplayed(C.Tag.scan_camera_screen)

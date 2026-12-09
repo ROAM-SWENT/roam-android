@@ -6,14 +6,23 @@ package com.github.roamswent.roam.ui.scan
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import coil.compose.rememberAsyncImagePainter
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.appVersionName
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.data.GuideCaptureSender
@@ -47,12 +56,20 @@ import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistScanCleaner
+import com.github.roamswent.roam.model.xp.FirestoreXpRepository
+import com.github.roamswent.roam.model.xp.LazyXpRepository
+import com.github.roamswent.roam.model.xp.XpRepository
 import com.github.roamswent.roam.repository.CaptureSender
+import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionSharingViewModel
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
 import com.github.roamswent.roam.ui.loading.LoadingRoute
 import com.github.roamswent.roam.ui.loading.LoadingViewModel
+import com.github.roamswent.roam.ui.loading.ScanRewardState
 import com.github.roamswent.roam.ui.navigation.Routes
+import com.github.roamswent.roam.ui.scan.reward.ScanRewardScreen
+import com.github.roamswent.roam.ui.theme.screenBackground
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 
@@ -69,6 +86,7 @@ fun ScanReviewRoute(
     friendRepository: FriendRepository? = null,
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
+    xpRepositoryOverride: XpRepository? = null,
     onStartDiscovery: (() -> Unit) -> Unit = { proceed -> proceed() },
 ) {
   val context = LocalContext.current
@@ -141,6 +159,10 @@ fun ScanReviewRoute(
             .asLazyEvaluator()
       }
   val wishlistScanCleaner = remember { WishlistScanCleaner { FirestoreWishlistRepository() } }
+  // Both view models capture it once, so it needs no key.
+  val resolvedProfileRepository = remember {
+    publicProfileRepository ?: FirestorePublicProfileRepository()
+  }
   val loadingViewModel: LoadingViewModel =
       viewModel(key = uri.toString()) {
         LoadingViewModel(
@@ -155,11 +177,10 @@ fun ScanReviewRoute(
                 (monumentSharingProvider ?: DefaultMonumentSharingProvider()).repository(),
             achievementEvaluator = achievementEvaluator,
             wishlistScanCleaner = wishlistScanCleaner,
+            // Firestore is reached only when the discovery starts, inside its error handling.
+            xpRepository = xpRepositoryOverride ?: LazyXpRepository { FirestoreXpRepository() },
+            currentUserUid = { resolvedProfileRepository.getCurrentProfile()?.uid },
         )
-      }
-  val resolvedProfileRepository =
-      remember(publicProfileRepository) {
-        publicProfileRepository ?: FirestorePublicProfileRepository()
       }
   val sharingViewModel: CollectionSharingViewModel =
       viewModel(key = "scan-sharing-$uri") {
@@ -175,6 +196,7 @@ fun ScanReviewRoute(
   val exploreUnavailableReason by loadingViewModel.exploreUnavailableReason.collectAsState()
   val shareSettings by loadingViewModel.shareSettings.collectAsState()
   val savedGuideId by loadingViewModel.savedGuideId.collectAsState()
+  val scanReward by loadingViewModel.scanReward.collectAsState()
   val sharingError by loadingViewModel.sharingError.collectAsState()
   val isSharing by loadingViewModel.isSharing.collectAsState()
   val sharingFriends by sharingViewModel.uiState.collectAsState()
@@ -204,7 +226,10 @@ fun ScanReviewRoute(
   }
 
   BackHandler(enabled = !showLoading && !showInterestsPrompt) {
-    if (discoveredGuide != null) {
+    if (discoveredGuide != null && scanReward is ScanRewardState.Ready) {
+      // Back on the reward moves on to the guide, like Continue.
+      loadingViewModel.onRewardContinue()
+    } else if (discoveredGuide != null) {
       if (fromCollection) {
         returnToGalleryOrigin()
       } else {
@@ -217,12 +242,31 @@ fun ScanReviewRoute(
     }
   }
 
+  val readyGuide = discoveredGuide
+  val readyReward = scanReward as? ScanRewardState.Ready
   if (showLoading) {
     LoadingRoute(
         imageUri = uri,
         onCancel = { returnToGalleryOrigin() },
         onDiscoverySuccess = { guide, _ -> loadingViewModel.onDiscoverySuccess(guide) },
         loadingViewModel = loadingViewModel,
+    )
+  } else if (discoveredGuide != null && scanReward == ScanRewardState.Pending) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.screenBackground),
+        contentAlignment = Alignment.Center,
+    ) {
+      RoamLoadingIndicator(
+          message = stringResource(R.string.loading_guide),
+          testTag = C.Tag.scan_reward_pending,
+      )
+    }
+  } else if (readyGuide != null && readyReward != null) {
+    ScanRewardScreen(
+        reward = readyReward.reward,
+        monumentName = readyGuide.monumentName,
+        image = rememberAsyncImagePainter(uri),
+        onContinue = loadingViewModel::onRewardContinue,
     )
   } else {
     val currentState = discoveredGuide?.let { ScanReviewUiState.Sent(uri, it) } ?: state
