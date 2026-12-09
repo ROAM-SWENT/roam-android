@@ -63,6 +63,7 @@ internal class ExploreFilterPreferences(
     return ExploreFilterSelection(categories, friendUids)
   }
 
+  /** Restores the single category saved by earlier versions of Explore. */
   private fun loadLegacyCategory(): Set<ExploreFilter> {
     val name = preferences.getString("category_$accountUid", null)
     return when (name) {
@@ -148,6 +149,7 @@ internal data class ExploreMarkerTarget(
     val coordinates: Coordinates,
 )
 
+/** Reuses a visible scan or wishlist pin before falling back to a Nearby marker. */
 private fun ExploreFilteredMap.resolveNearbyMarker(landmark: NearbyLandmark): ExploreMarkerTarget {
   val monument = landmark.toExploreMonument()
   personal.firstOrNull(monument::matchesMapMonument)?.let { scan ->

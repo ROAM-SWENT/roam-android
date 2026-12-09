@@ -359,9 +359,12 @@ fun ExploreScreen(
       val scanKey = (selection as? ExploreMarkerSelection.Scan)?.key
       val personalId = scanKey?.takeIf { it.first == null }?.second
       val monumentGroups = filtered.monumentGroups
-      val selectedGroup = scanKey?.let { key ->
-        monumentGroups.firstOrNull { group -> group.pins.any { it.key == key } }
-      }
+      val selectedGroup =
+          remember(monumentGroups, scanKey) {
+            scanKey?.let { key ->
+              monumentGroups.firstOrNull { group -> group.pins.any { it.key == key } }
+            }
+          }
       val wishlistId = (selection as? ExploreMarkerSelection.Wishlist)?.key
       val selectedWishlist = filtered.wishlist.firstOrNull { it.item.monumentKey == wishlistId }
       val selectedPersonal = selectedMonumentForId(visibleMonuments, personalId)
@@ -502,7 +505,7 @@ fun ExploreScreen(
                   remember(first.monument.coordinates) { first.monument.coordinates.toLatLng() }
               val markerState = remember { MarkerState(position = position) }
               SideEffect { markerState.position = position }
-              val selected = group === selectedGroup
+              val selected = group == selectedGroup
               val icon =
                   if (group.ownerUids.size == 1) artwork.getValue(first.ownerUid).icon
                   else
@@ -582,13 +585,17 @@ fun ExploreScreen(
                 onRetry = exploreViewModel::retryNearbyLandmarks,
             )
           }
-          if (friendsSelected && !friendsLoaded && filtered.summaryOwners.isEmpty()) {
+          val friendsLoading = filtered.friendsStatus == ExploreFriendsStatus.LOADING
+          val friendsFailed = filtered.friendsStatus == ExploreFriendsStatus.FAILED
+          if (
+              (friendsSelected && friendsLoading && filtered.summaryOwners.isEmpty()) ||
+                  (filtered.selection.includes(ExploreFilter.FRIENDS) && friendsFailed)
+          ) {
             val message =
-                if (filtered.friendsStatus == ExploreFriendsStatus.LOADING)
-                    R.string.explore_friends_loading
+                if (friendsLoading) R.string.explore_friends_loading
                 else R.string.explore_friends_load_error
             ExplorePreviewSurface(Modifier.testTag("explore_friends_status"), isExpanded = false) {
-              if (filtered.friendsStatus == ExploreFriendsStatus.LOADING) {
+              if (friendsLoading) {
                 RoamLoadingIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     message = stringResource(message),
@@ -707,7 +714,10 @@ fun ExploreScreen(
       selectedNearby?.let { landmark ->
         ExploreNearbyPreview(
             landmark = landmark,
-            location = nearbyPosition,
+            distanceMetres =
+                remember(landmark, nearbyPosition, exploreViewModel) {
+                  exploreViewModel.nearbyDistanceMetres(landmark)
+                },
             onDismiss = { selection = null },
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -821,6 +831,7 @@ private fun ExploreLocationStatus(
   }
 }
 
+/** Shows the selected monument with the actions available for its source. */
 @Composable
 internal fun ExploreMonumentCard(
     modifier: Modifier = Modifier,
@@ -982,6 +993,7 @@ internal val EXPLORE_PREVIEW_PHOTO_HEIGHT = 220.dp
 internal val EXPLORE_PREVIEW_THUMBNAIL_SIZE = 96.dp
 private val EXPLORE_PREVIEW_RADIUS = 20.dp
 
+/** Displays the monument photo and handles loading or missing images. */
 @Composable
 internal fun ExploreMonumentPhoto(
     monument: ExploreMonument,
