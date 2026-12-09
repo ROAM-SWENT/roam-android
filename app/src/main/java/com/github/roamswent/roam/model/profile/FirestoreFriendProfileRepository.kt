@@ -16,7 +16,10 @@ import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -41,19 +44,26 @@ class FirestoreFriendProfileRepository(
     require(friendUid.isNotBlank()) { "A friend user ID is required." }
 
     val profile = publicProfileRepository.getProfile(friendUid) ?: return null
-    val acceptedFriendCount = loadAcceptedFriendCount(friendUid)
+    return coroutineScope {
+      val acceptedFriendCount = async { loadAcceptedFriendCount(friendUid) }
+      val showcase = async { loadShowcase(friendUid) }
+      FriendProfileData(
+          profile = profile,
+          showcase = showcase.await(),
+          acceptedFriendCount = acceptedFriendCount.await(),
+      )
+    }
+  }
+
+  private suspend fun loadShowcase(friendUid: String): List<FriendShowcaseEntry> {
     val selection =
         try {
-          Log.d(TAG, "Reading friend showcase selection.")
-          selectionDocument(friendUid).get().await().also {
-            Log.d(TAG, "Read friend showcase selection.")
-          }
+          selectionDocument(friendUid).get().await()
         } catch (exception: CancellationException) {
           throw exception
         } catch (exception: FirebaseFirestoreException) {
           if (exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-            Log.d(TAG, "Friend showcase selection read was denied.")
-            return FriendProfileData(profile, acceptedFriendCount = acceptedFriendCount)
+            return emptyList()
           }
           throw exception
         }
@@ -62,7 +72,7 @@ class FirestoreFriendProfileRepository(
     val metadataById = selection.get(SHOWCASE_METADATA_FIELD).asMetadataById()
     val sharesGuides = selection.getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
 
-    val showcase = selectedIds.mapNotNull { guideId ->
+    return selectedIds.mapNotNull { guideId ->
       val thumbnail = metadataById[guideId]
       val guide =
           if (sharesGuides) readShowcasedGuide(friendUid, guideId, thumbnail?.photoBytes) else null
@@ -92,12 +102,6 @@ class FirestoreFriendProfileRepository(
         }
       }
     }
-
-    return FriendProfileData(
-        profile = profile,
-        showcase = showcase,
-        acceptedFriendCount = acceptedFriendCount,
-    )
   }
 
   override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? {
@@ -117,7 +121,6 @@ class FirestoreFriendProfileRepository(
       guideId: String,
       thumbnail: ByteArray?,
   ): Guide? {
-    Log.d(TAG, "Reading showcased guide copy.")
     val copy = refusedAsNull {
       selectionDocument(friendUid)
           .collection(ShowcasedGuides.COLLECTION)
@@ -125,7 +128,6 @@ class FirestoreFriendProfileRepository(
           .get()
           .await()
     }
-    Log.d(TAG, "Finished reading showcased guide copy.")
     val fields = copy?.data ?: return null
     return ShowcasedGuides.fromFields(copy.id, fields, thumbnail)
   }
@@ -152,13 +154,15 @@ class FirestoreFriendProfileRepository(
   private suspend fun loadAcceptedFriendCount(friendUid: String): Int {
     val result =
         try {
-          Log.d(TAG, "Calling getAcceptedFriendCount Cloud Function.")
           functionsInstance
               .getHttpsCallable(FRIEND_COUNT_FUNCTION)
               .call(mapOf(FRIEND_UID_FIELD to friendUid))
               .await()
-              .also { Log.d(TAG, "getAcceptedFriendCount Cloud Function call completed.") }
         } catch (exception: CancellationException) {
+          throw exception
+        } catch (exception: FirebaseFunctionsException) {
+          if (exception.code == FirebaseFunctionsException.Code.PERMISSION_DENIED) return 0
+          Log.e(TAG, "getAcceptedFriendCount Cloud Function call failed.", exception)
           throw exception
         } catch (exception: Exception) {
           Log.e(TAG, "getAcceptedFriendCount Cloud Function call failed.", exception)
