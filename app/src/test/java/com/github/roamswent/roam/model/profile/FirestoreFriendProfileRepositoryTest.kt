@@ -25,10 +25,12 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,6 +113,94 @@ class FirestoreFriendProfileRepositoryTest {
     val sameWithoutPhoto = withoutPhoto.copy()
     assertEquals(withoutPhoto, sameWithoutPhoto)
     assertEquals(withoutPhoto.hashCode(), sameWithoutPhoto.hashCode())
+  }
+
+  @Test
+  fun friendCountCancellationIsPropagated() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val exception = CancellationException("Cancelled")
+
+    every { callable.call(any()) } throws exception
+
+    val result = runCatching {
+      repository(
+              profileRepository = profileRepository,
+              functions = functions,
+          )
+          .getFriendProfile("friend-1")
+    }
+
+    assertSame(exception, result.exceptionOrNull())
+  }
+
+  @Test
+  fun friendCountFailureIsPropagated() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val exception = IllegalStateException("Cloud Function failed")
+
+    every { callable.call(any()) } returns Tasks.forException(exception)
+
+    val result = runCatching {
+      repository(
+              profileRepository = profileRepository,
+              functions = functions,
+          )
+          .getFriendProfile("friend-1")
+    }
+
+    assertSame(exception, result.exceptionOrNull())
+  }
+
+  @Test
+  fun invalidFriendCountResponsesAreRejected() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+
+    val resultConstructor =
+        HttpsCallableResult::class.java.getDeclaredConstructor(Any::class.java).apply {
+          isAccessible = true
+        }
+
+    val invalidResponses =
+        listOf(
+            null,
+            "not-a-map",
+            emptyMap<String, Any>(),
+            mapOf("count" to "invalid"),
+            mapOf("count" to -1L),
+            mapOf("count" to (Int.MAX_VALUE.toLong() + 1)),
+        )
+
+    invalidResponses.forEach { response ->
+      val callableResult = resultConstructor.newInstance(response)
+
+      every { callable.call(any()) } returns Tasks.forResult(callableResult)
+
+      val result = runCatching {
+        repository(
+                profileRepository = profileRepository,
+                functions = functions,
+            )
+            .getFriendProfile("friend-1")
+      }
+
+      assertTrue(result.exceptionOrNull() is IllegalStateException)
+      assertEquals(
+          "Unexpected getAcceptedFriendCount response.",
+          result.exceptionOrNull()?.message,
+      )
+    }
   }
 
   @Test
