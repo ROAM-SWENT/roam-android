@@ -600,6 +600,7 @@
     <string name="monument_detail_tts_open_settings">Ouvrir les paramètres</string>
     <string name="monument_detail_tts_dismiss">Fermer</string>
     <string name="monument_detail_tts_language_fallback">La voix pour la langue de ce guide n\'est pas installée ; utilisation de la voix par défaut.</string>
+    <string name="monument_detail_save_error">Impossible d\'enregistrer ce guide dans votre collection.</string>
 
     <!-- XP -->
     <string name="xp_level">Niveau %1$d</string>

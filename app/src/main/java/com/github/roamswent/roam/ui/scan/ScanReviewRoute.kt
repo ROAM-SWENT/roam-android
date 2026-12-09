@@ -190,6 +190,7 @@ fun ScanReviewRoute(
   val showInterestsPrompt by loadingViewModel.showInterestsPrompt.collectAsState()
   val discoveredGuide by loadingViewModel.discoveredGuide.collectAsState()
   val saveError by loadingViewModel.saveError.collectAsState()
+  val showSaveError by loadingViewModel.showSaveError.collectAsState()
   val isFavorite by loadingViewModel.isFavorite.collectAsState()
   val favoriteError by loadingViewModel.favoriteError.collectAsState()
   val exploreOptIn by loadingViewModel.exploreOptIn.collectAsState()
@@ -294,6 +295,8 @@ fun ScanReviewRoute(
           onSkipInterests = loadingViewModel::onSkipInterests,
           // A guide that could not be saved is not in the collection, so it cannot be a favourite.
           isFavorite = isFavorite.takeIf { saveError == null },
+          showSaveError = showSaveError,
+          onSaveErrorShown = loadingViewModel::clearSaveErrorMessage,
           onFavoriteClick = loadingViewModel::toggleFavorite,
           showFavoriteError = favoriteError != null,
           onFavoriteErrorShown = loadingViewModel::clearFavoriteError,

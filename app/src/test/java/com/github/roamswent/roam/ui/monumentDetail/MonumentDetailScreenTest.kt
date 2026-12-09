@@ -608,6 +608,29 @@ class MonumentDetailScreenTest {
   }
 
   @Test
+  fun saveErrorShowsSnackbarAndReportsItShown() {
+    var errorShown = false
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            showSaveError = true,
+            onSaveErrorShown = { errorShown = true },
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithText("Couldn’t save this guide to your collection.")
+        .assertIsDisplayed()
+    composeTestRule.mainClock.advanceTimeBy(10_000)
+    composeTestRule.waitForIdle()
+    assertTrue(errorShown)
+  }
+
+  @Test
   fun favouriteErrorShowsSnackbarAndReportsItShown() {
     var errorShown = false
     composeTestRule.setContent {

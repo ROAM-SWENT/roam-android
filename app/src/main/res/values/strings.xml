@@ -595,6 +595,7 @@
     <string name="monument_detail_tts_open_settings">Open settings</string>
     <string name="monument_detail_tts_dismiss">Dismiss</string>
     <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
+    <string name="monument_detail_save_error">Couldn’t save this guide to your collection.</string>
 
     <!-- XP -->
     <string name="xp_level">Level %1$d</string>
