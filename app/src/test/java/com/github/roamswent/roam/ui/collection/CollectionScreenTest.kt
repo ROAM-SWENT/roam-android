@@ -4,6 +4,7 @@
 // Co-authored-by: Google Antigravity <noreply@google.com>
 package com.github.roamswent.roam.ui.collection
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import androidx.test.core.app.ApplicationProvider
 import coil.Coil
 import coil.ImageLoader
 import coil.intercept.Interceptor
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
@@ -175,7 +177,7 @@ class CollectionScreenTest {
   }
 
   @Test
-  fun clickingDeleteButtonReportsItsGuideIdWithoutOpeningTheCard() {
+  fun clickingDeleteButtonAsksForConfirmationWithoutDeletingOrOpeningTheCard() {
     val deleted = mutableListOf<String>()
     val clicked = mutableListOf<String>()
     setScreen(
@@ -186,8 +188,67 @@ class CollectionScreenTest {
 
     composeTestRule.onAllNodesWithTag(C.Tag.collection_card_delete)[1].performClick()
 
-    assertEquals(listOf("older"), deleted)
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_dialog).assertIsDisplayed()
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithText(
+            context.getString(R.string.collection_delete_confirmation_message, "Colosseum")
+        )
+        .assertIsDisplayed()
+    assertTrue(deleted.isEmpty())
     assertTrue(clicked.isEmpty())
+  }
+
+  @Test
+  fun confirmingDeleteReportsItsGuideIdAndClosesTheDialog() {
+    val deleted = mutableListOf<String>()
+    setScreen(
+        SavedGuidesUiState(guides = listOf(olderGuide, newerGuide)),
+        onDeleteGuide = deleted::add,
+    )
+
+    composeTestRule.onAllNodesWithTag(C.Tag.collection_card_delete)[1].performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_confirm).performClick()
+
+    assertEquals(listOf("older"), deleted)
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_dialog).assertDoesNotExist()
+  }
+
+  @Test
+  fun cancellingDeleteKeepsTheGuideAndClosesTheDialog() {
+    val deleted = mutableListOf<String>()
+    setScreen(
+        SavedGuidesUiState(guides = listOf(olderGuide, newerGuide)),
+        onDeleteGuide = deleted::add,
+    )
+
+    composeTestRule.onAllNodesWithTag(C.Tag.collection_card_delete)[1].performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_cancel).performClick()
+
+    assertTrue(deleted.isEmpty())
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_dialog).assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(C.Tag.collection_card).assertCountEquals(2)
+  }
+
+  @Test
+  fun deleteGuideDialogReportsConfirmAndCancel() {
+    var confirmed = 0
+    var dismissed = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        DeleteGuideDialog(
+            monumentName = "Colosseum",
+            onConfirm = { confirmed++ },
+            onDismiss = { dismissed++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_confirm).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_cancel).performClick()
+
+    assertEquals(1, confirmed)
+    assertEquals(1, dismissed)
   }
 
   @Test
@@ -204,6 +265,7 @@ class CollectionScreenTest {
     val buttons = composeTestRule.onAllNodesWithTag(C.Tag.collection_card_delete)
     buttons[1].assertIsNotEnabled()
     buttons[0].assertIsEnabled().performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_delete_confirm).performClick()
     assertEquals(listOf(newerGuide.id), deleted)
   }
 

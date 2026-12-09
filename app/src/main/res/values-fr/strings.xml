@@ -302,6 +302,9 @@
     </plurals>
     <string name="collection_delete">Supprimer le guide</string>
     <string name="collection_delete_error">Impossible de supprimer ce guide. Veuillez réessayer.</string>
+    <string name="collection_delete_confirmation_title">Supprimer ce guide ?</string>
+    <string name="collection_delete_confirmation_message">Cette action supprimera définitivement %1$s de votre collection. Elle est irréversible.</string>
+    <string name="collection_delete_cancel">Annuler</string>
     <string name="camera_permission_title">Autorisation de l\'appareil photo requise</string>
     <string name="camera_permission_message">Autorisez l\'accès à l\'appareil photo dans les Paramètres pour scanner des monuments.</string>
     <string name="camera_permission_open_settings">Ouvrir les Paramètres</string>
