@@ -51,6 +51,7 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.WikidataNearbyLandmarkRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -88,6 +89,8 @@ fun ScanReviewRoute(
     monumentSharingProvider: MonumentSharingProvider? = null,
     xpRepositoryOverride: XpRepository? = null,
     onStartDiscovery: (() -> Unit) -> Unit = { proceed -> proceed() },
+    isOnline: Boolean = true,
+    onOpenInExplore: ((Coordinates) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val capturedImageManager = remember(context) { FileCapturedImageManager(context, Dispatchers.IO) }
@@ -301,6 +304,9 @@ fun ScanReviewRoute(
           exploreOptIn = exploreOptIn,
           exploreUnavailableReason = exploreUnavailableReason,
           onShowInExploreChange = loadingViewModel::setShownInExplore,
+          isOnline = isOnline,
+          // Explore only knows the guide once it is saved.
+          onOpenInExplore = onOpenInExplore.takeIf { saveError == null },
           shareSettings = shareSettings,
           sharingRecipients = sharingRecipients,
           sharingFriends = sharingFriends.friends,
