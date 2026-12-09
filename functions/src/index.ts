@@ -19,13 +19,20 @@ import {
 } from "./monument-share-message.js";
 import { deleteAccount } from "./account-deletion.js";
 import { unlockAchievement } from "./achievements.js";
+import { getAcceptedFriendCount } from "./friend-count.js";
 import { onAchievementUnlocked, onMonumentDiscovered } from "./xp.js";
 
 if (getApps().length === 0) initializeApp();
 
 const firestore = getFirestore();
 
-export { deleteAccount, onAchievementUnlocked, onMonumentDiscovered, unlockAchievement };
+export {
+  deleteAccount,
+  getAcceptedFriendCount,
+  onAchievementUnlocked,
+  onMonumentDiscovered,
+  unlockAchievement,
+};
 
 /**
  * Sends a high-priority data push when a new pending friend-request document is created.
