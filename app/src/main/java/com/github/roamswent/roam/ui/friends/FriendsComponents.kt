@@ -180,8 +180,10 @@ internal fun FriendsContent(
               isRefreshing = isRefreshing,
               modifier =
                   Modifier.align(Alignment.TopCenter).semantics {
-                    contentDescription = refreshDescription
-                    testTag = C.Tag.friends_refresh_indicator
+                    if (isRefreshing) {
+                      contentDescription = refreshDescription
+                      testTag = C.Tag.friends_refresh_indicator
+                    }
                   },
           )
         },
