@@ -253,7 +253,9 @@ These rules are strict. A UI change that breaks one is not done, even if
 ## How to work
 
 - Make one **bounded, reviewable** change per PR. If it sprawls across
-  unrelated files, split it.
+  unrelated files, split it. If a requested task sprawls across unrelated
+  files or concerns, **flag the scope issue and propose splitting it**
+  before implementing.
 - Read the failing tests carefully and iterate until `./gradlew check`
   passes.
 - Stage only the files you changed; never `git add .` or `git add -A` (it
@@ -270,9 +272,9 @@ These rules are strict. A UI change that breaks one is not done, even if
 - **Scope & seams:** when touching a boundary with another feature, add
   clean seams (interfaces, constants) rather than implementing adjacent
   features.
-- **Issue linking & screenshots:** link the PR to its tracked issue
-  (`Closes #<id>`) and attach screenshots for UI changes in the PR
-  description; never commit screenshots to the repo.
+- **Issue linking & screenshots:** When opening a PR, link it to its
+  tracked issue (`Closes #<id>`) and attach screenshots for UI changes
+  in the PR description (never commit screenshots to the repo).
 - **Verify before pushing:** run the relevant checks on the final commit
   before pushing.
 
