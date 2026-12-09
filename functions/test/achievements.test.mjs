@@ -9,6 +9,7 @@ import {
   computeActivityCounts,
   countDistinctCityCells,
   isAchievementEarned,
+  isWarmUpRequest,
   isValidSavedGuideActivity,
   isValidSharedGuide,
 } from "../lib/achievements.js";
@@ -304,5 +305,24 @@ test("isAchievementEarned enforces exact threshold boundaries for every catalog 
       false,
       `Unknown ID '${unknownId}' should never be earned`,
     );
+  }
+});
+
+test("isWarmUpRequest accepts only an explicit warmUp: true", () => {
+  assert.equal(isWarmUpRequest({ warmUp: true }), true);
+  assert.equal(isWarmUpRequest({ warmUp: true, achievementId: "first_discovery" }), true);
+
+  for (const data of [
+    undefined,
+    null,
+    "warmUp",
+    true,
+    {},
+    { warmUp: false },
+    { warmUp: "true" },
+    { warmUp: 1 },
+    { achievementId: "first_discovery" },
+  ]) {
+    assert.equal(isWarmUpRequest(data), false, `expected false for ${JSON.stringify(data)}`);
   }
 });

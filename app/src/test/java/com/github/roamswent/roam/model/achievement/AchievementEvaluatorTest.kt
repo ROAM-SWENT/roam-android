@@ -505,6 +505,42 @@ class AchievementEvaluatorTest {
   }
 
   @Test
+  fun warmUp_isForwardedToTheRepositoryAndThroughTheLazyEvaluator() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    coEvery { achievementRepo.warmUp() } returns Unit
+    val evaluator =
+        DefaultAchievementEvaluator(achievementRepo, mockk<SavedGuideRepository>(), mockk())
+
+    AchievementEvaluatorProvider { evaluator }.asLazyEvaluator().warmUp()
+
+    coVerify(exactly = 1) { achievementRepo.warmUp() }
+  }
+
+  @Test
+  fun warmUp_doesNothingByDefault() = runTest {
+    val repository =
+        object : AchievementRepository {
+          override suspend fun unlockAchievement(achievementId: String) = error("not called")
+
+          override suspend fun getUnlockedAchievements() = error("not called")
+
+          override fun observeUnlockedAchievements() = error("not called")
+
+          override suspend fun getUnlockedAchievementsForUser(userUid: String) = error("not called")
+        }
+    val evaluator =
+        object : AchievementEvaluator {
+          override suspend fun getProgress() = error("not called")
+
+          override suspend fun evaluateAndUnlock() = error("not called")
+        }
+
+    // Neither default touches anything the implementation provides.
+    repository.warmUp()
+    evaluator.warmUp()
+  }
+
+  @Test
   fun evaluateSafely_handlesNullUnlocksEmptyErrorsCancellationAndDefaultOnStart() = runTest {
     val firstDef =
         requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_DISCOVERY))

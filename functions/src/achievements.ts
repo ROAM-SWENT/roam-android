@@ -43,6 +43,19 @@ export interface UnlockAchievementResponse {
   readonly status: "UNLOCKED" | "ALREADY_UNLOCKED";
 }
 
+/** Result returned by {@link unlockAchievement} for a warm-up request. */
+export interface WarmUpResponse {
+  readonly status: "WARM";
+}
+
+/**
+ * Whether callable request data only asks to start an instance, sent by the app while a scan is
+ * being identified so the unlocks after it do not wait for a cold start.
+ */
+export function isWarmUpRequest(data: unknown): boolean {
+  return typeof data === "object" && data !== null && (data as { warmUp?: unknown }).warmUp === true;
+}
+
 const CITY_CELL_DEGREES = 0.2;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -300,13 +313,15 @@ export async function unlockAchievementForUser(
 
 /**
  * Callable Cloud Function that verifies achievement requirements server-side before unlocking
- * an achievement for the authenticated caller.
+ * an achievement for the authenticated caller. A warm-up request (`{ warmUp: true }`) only starts
+ * the instance and returns without reading or writing anything.
  */
 export const unlockAchievement = onCall(
   { region: "europe-west1" },
-  async (request) => {
+  async (request): Promise<UnlockAchievementResponse | WarmUpResponse> => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to unlock achievements.");
+    if (isWarmUpRequest(request.data)) return { status: "WARM" };
     const achievementId = request.data?.achievementId;
     if (typeof achievementId !== "string") {
       throw new HttpsError("invalid-argument", "achievementId must be a string.");

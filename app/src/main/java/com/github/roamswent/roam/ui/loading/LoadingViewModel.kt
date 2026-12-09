@@ -361,6 +361,7 @@ class LoadingViewModel(
     discoveryJob?.cancel()
     resetDiscovery()
     rewardSnapshot = xpRepository?.let { xp -> viewModelScope.async { readRewardSnapshot(xp) } }
+    warmUpAchievements()
     navigationFinished = false
     discoveryStarted = true
     discoveryJob = viewModelScope.launch {
@@ -604,6 +605,24 @@ class LoadingViewModel(
       Log.w(TAG, "The verified monument could not be recorded on the leaderboard.", exception)
       _verifiedMonumentError.value = exception
       null
+    }
+  }
+
+  /**
+   * Unlocking an achievement after the save calls a Cloud Function that can take seconds to start.
+   * Starting it now, while the guide is generated, keeps that out of the reward wait. A failure
+   * only means the unlock may be slower, so it is logged and otherwise ignored.
+   */
+  private fun warmUpAchievements() {
+    val evaluator = achievementEvaluator ?: return
+    viewModelScope.launch {
+      try {
+        evaluator.warmUp()
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (exception: Exception) {
+        Log.w(TAG, "Could not warm up achievement unlocks.", exception)
+      }
     }
   }
 

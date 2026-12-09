@@ -71,6 +71,7 @@ class LoadingViewModelRewardTest {
     every { xpRepository.observeXp() } returns emptyFlow()
     coEvery { achievementEvaluator.evaluateAndUnlock() } returns
         AchievementEvaluationResult(emptyList(), emptyList())
+    coEvery { achievementEvaluator.warmUp() } returns Unit
   }
 
   @After
@@ -279,6 +280,36 @@ class LoadingViewModelRewardTest {
         viewModel.startDiscovery()
         runCurrent()
 
+        assertFalse(viewModel.rewardUnavailable.value)
+      }
+
+  @Test
+  fun achievementUnlocksAreWarmedUpWhileTheGuideIsGenerated() =
+      runTest(dispatcher) {
+        val generated = CompletableDeferred<MonumentGuide>()
+        coEvery { guideRepository.guideFor(request) } coAnswers { generated.await() }
+        val viewModel = createViewModel()
+
+        runCurrent()
+
+        coVerify(exactly = 1) { achievementEvaluator.warmUp() }
+        coVerify(exactly = 0) { achievementEvaluator.evaluateAndUnlock() }
+        generated.complete(nearGuide())
+        advanceUntilIdle()
+        assertTrue(viewModel.scanReward.value is ScanRewardState.Ready)
+      }
+
+  @Test
+  fun failedWarmUpDoesNotAffectTheScan() =
+      runTest(dispatcher) {
+        coEvery { achievementEvaluator.warmUp() } throws IllegalStateException("cold")
+        coEvery { achievementEvaluator.evaluateAndUnlock() } returns
+            AchievementEvaluationResult(listOf(firstDiscovery), emptyList())
+        val viewModel = createViewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(120L, (viewModel.scanReward.value as ScanRewardState.Ready).reward.xpGained)
         assertFalse(viewModel.rewardUnavailable.value)
       }
 
