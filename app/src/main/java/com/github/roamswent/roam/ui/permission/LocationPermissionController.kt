@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -35,6 +36,10 @@ interface LocationPermissionController {
   fun requestPermission()
 }
 
+/**
+ * Keeps the current location grant in sync on resume and persists outcomes of the app's requests.
+ * [onPermissionResult] receives true when either approximate or precise location is granted.
+ */
 @Composable
 fun rememberLocationPermissionController(
     decisionRepository: LocationPermissionDecisionRepository,
