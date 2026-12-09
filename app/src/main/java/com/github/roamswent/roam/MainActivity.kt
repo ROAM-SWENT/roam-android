@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -98,6 +99,7 @@ import com.github.roamswent.roam.ui.authentication.SignUpScreen
 import com.github.roamswent.roam.ui.authentication.isUnverifiedEmailPasswordUser
 import com.github.roamswent.roam.ui.collection.CollectionRoute
 import com.github.roamswent.roam.ui.collection.FriendCollectionRoute
+import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.components.bottomdock.AppBottomDock
 import com.github.roamswent.roam.ui.components.bottomdock.DockDestination
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
@@ -654,6 +656,7 @@ internal fun RoamApp(
           HomeViewModel(
               repository = authRepository,
               publicProfileRepository = publicProfileRepository,
+              initialProfile = profileUiState.profile,
           )
         }
         val userName by homeViewModel.userName.collectAsState()
@@ -662,6 +665,7 @@ internal fun RoamApp(
           RecentScansViewModel(savedGuideRepository.value)
         }
         val recentScans by recentScansViewModel.uiState.collectAsStateWithLifecycle()
+        val isProfileLoaded by homeViewModel.isProfileLoaded.collectAsState()
         // The ViewModel outlives visits to other tabs, so coming back retries a failed observation.
         LaunchedEffect(recentScansViewModel) { recentScansViewModel.observeRecentScans() }
         RefreshProfileOnResume(homeViewModel)
@@ -671,23 +675,34 @@ internal fun RoamApp(
             containerColor = MaterialTheme.screenBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { innerPadding ->
-          HomeScreen(
-              modifier = Modifier.padding(innerPadding).background(MaterialTheme.screenBackground),
-              onScanClicked = onScanClick,
-              cameraAvailable = cameraAvailable,
-              userName = userName,
-              avatarBytes = avatarBytes,
-              onDockDestinationSelected = onDockDestinationSelected,
-              onProfileClicked = onProfileClicked,
-              isConnectedToInternet = isOnline,
-              recentScans = recentScans,
-              onRecentScanClick = { guideId ->
-                navController.navigate(Routes.monumentDetail(guideId))
-              },
-              onPresentationCardClick = {
-                navController.navigate(Routes.OnboardingReplay) { launchSingleTop = true }
-              },
-          )
+          // Home is drawn only once its username, picture and recent scans are ready (#415).
+          if (!isProfileLoaded || recentScans.isLoading) {
+            Box(
+                modifier = Modifier.padding(innerPadding).fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+              RoamLoadingIndicator(testTag = C.Tag.home_loading_indicator)
+            }
+          } else {
+            HomeScreen(
+                modifier =
+                    Modifier.padding(innerPadding).background(MaterialTheme.screenBackground),
+                onScanClicked = onScanClick,
+                cameraAvailable = cameraAvailable,
+                userName = userName,
+                avatarBytes = avatarBytes,
+                onDockDestinationSelected = onDockDestinationSelected,
+                onProfileClicked = onProfileClicked,
+                isConnectedToInternet = isOnline,
+                recentScans = recentScans,
+                onRecentScanClick = { guideId ->
+                  navController.navigate(Routes.monumentDetail(guideId))
+                },
+                onPresentationCardClick = {
+                  navController.navigate(Routes.OnboardingReplay) { launchSingleTop = true }
+                },
+            )
+          }
         }
       }
       composable(Routes.EditShowcase) {
