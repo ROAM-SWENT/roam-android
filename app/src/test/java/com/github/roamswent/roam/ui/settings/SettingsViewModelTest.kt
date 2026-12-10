@@ -762,6 +762,81 @@ class SettingsViewModelTest {
         verifyNoInteractions(credentialManager)
       }
 
+  @Test
+  fun signOut_offline_staysSignedInAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        var isOnline = false
+        whenever(repository.signOut()).thenReturn(Result.success(Unit))
+        val viewModel = newViewModel(networkStatus = NetworkStatus { isOnline })
+
+        viewModel.signOut(credentialManager)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.signedOut)
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertNull(viewModel.uiState.value.errorMsg)
+        verify(notificationInstallationRepository, never()).removeCurrentInstallation()
+        verify(repository, never()).signOut()
+        verifyNoInteractions(credentialManager)
+
+        // Once back online, the next tap signs out.
+        viewModel.dismissOfflineDialog()
+        isOnline = true
+        viewModel.signOut(credentialManager)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.signedOut)
+        verify(repository).signOut()
+      }
+
+  @Test
+  fun signOut_notificationRemovalNotConfirmed_staysSignedInWithTheSignOutError() =
+      runTest(dispatcher) {
+        runBlocking {
+          whenever(notificationInstallationRepository.removeCurrentInstallation()).thenAnswer {
+            throw WriteNotConfirmedException()
+          }
+        }
+        val viewModel = newViewModel()
+
+        viewModel.signOut(credentialManager)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.signedOut)
+        assertEquals(R.string.settings_error_sign_out, viewModel.uiState.value.errorMsg)
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
+        verify(repository, never()).signOut()
+        verifyNoInteractions(credentialManager)
+      }
+
+  @Test
+  fun signOut_secondTapWhileSigningOutIsIgnored() =
+      runTest(dispatcher) {
+        val removal = CompletableDeferred<Unit>()
+        var removals = 0
+        val slowRepository =
+            object : NotificationInstallationRepository by notificationInstallationRepository {
+              override suspend fun removeCurrentInstallation() {
+                removals++
+                removal.await()
+              }
+            }
+        whenever(repository.signOut()).thenReturn(Result.success(Unit))
+        val viewModel = newViewModel(notificationInstallationRepository = slowRepository)
+
+        viewModel.signOut(credentialManager)
+        runCurrent()
+        viewModel.signOut(credentialManager)
+        runCurrent()
+        assertEquals(1, removals)
+
+        removal.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.signedOut)
+        verify(repository).signOut()
+      }
+
   /** Verifies that failed sign-out exposes the error without clearing the credential state. */
   @Test
   fun signOut_failure_setsErrorWithoutClearingCredentials() =

@@ -1,10 +1,12 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.notification
 
 import com.github.roamswent.roam.model.firestore.RoamFirestore
+import com.github.roamswent.roam.model.firestore.awaitWriteConfirmation
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -23,6 +25,9 @@ interface NotificationInstallationRepository {
   /**
    * Removes the server-side association for the signed-in user without unregistering this app
    * installation from FCM.
+   *
+   * @throws com.github.roamswent.roam.model.network.WriteNotConfirmedException when the server does
+   *   not confirm the removal in time; it is sent once back online.
    */
   suspend fun removeCurrentInstallation()
 }
@@ -63,7 +68,7 @@ class FirestoreNotificationInstallationRepository(
 
   override suspend fun removeCurrentInstallation() {
     val uid = auth.currentUser?.uid ?: return
-    installationDocument(uid, getInstallationId()).delete().await()
+    installationDocument(uid, getInstallationId()).delete().awaitWriteConfirmation()
   }
 
   private fun installationDocument(uid: String, installationId: String) =

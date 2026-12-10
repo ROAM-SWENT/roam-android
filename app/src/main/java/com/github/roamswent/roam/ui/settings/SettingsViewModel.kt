@@ -94,6 +94,8 @@ class SettingsViewModel(
       )
   val uiState: StateFlow<SettingsUIState> = _uiState.asStateFlow()
 
+  private var isSigningOut = false
+
   /** Clears the error message in the UI state. */
   fun clearErrorMsg() {
     _uiState.update { it.copy(errorMsg = null) }
@@ -554,32 +556,62 @@ class SettingsViewModel(
     }
   }
 
-  /** Initiates sign-out and updates the UI state on success or failure. */
+  /**
+   * Signs out after removing this device's notification registration, so the account stops sending
+   * notifications here. The user stays signed in when that cannot reach the server: offline,
+   * [SettingsUIState.showOfflineDialog] is set, and when the server does not confirm in time the
+   * sign-out error is shown. A sign-out already running ignores a second tap.
+   */
   fun signOut(credentialManager: CredentialManager) {
+    if (isSigningOut) return
+    isSigningOut = true
     viewModelScope.launch {
       try {
-        notificationInstallationRepository.removeCurrentInstallation()
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        Log.e("SettingsViewModel", "Failed to remove notification installation.", exception)
+        if (removeNotificationInstallation()) signOutOfAccount(credentialManager)
+      } finally {
+        isSigningOut = false
+      }
+    }
+  }
+
+  /** @return whether the sign-out can go on, after reporting why it cannot. */
+  private suspend fun removeNotificationInstallation(): Boolean =
+      when (
+          val removal = networkStatus.runServerWrite {
+            notificationInstallationRepository.removeCurrentInstallation()
+          }
+      ) {
+        is ServerWriteResult.Done -> true
+        ServerWriteResult.Offline -> {
+          _uiState.update { it.copy(showOfflineDialog = true) }
+          false
+        }
+        ServerWriteResult.NotConfirmed -> {
+          _uiState.update { it.copy(errorMsg = R.string.settings_error_sign_out) }
+          false
+        }
+        is ServerWriteResult.Failed -> {
+          // A rejected removal is not worth keeping the user signed in for.
+          Log.e("SettingsViewModel", "Failed to remove notification installation.", removal.error)
+          true
+        }
       }
 
-      authRepository
-          .signOut()
-          .fold(
-              onSuccess = {
-                try {
-                  credentialManager.clearCredentialState(ClearCredentialStateRequest())
-                } catch (e: ClearCredentialException) {
-                  Log.w("SettingsViewModel", "Failed to clear credentials", e)
-                }
-                _uiState.update { it.copy(signedOut = true) }
-              },
-              onFailure = { _ ->
-                _uiState.update { it.copy(errorMsg = R.string.settings_error_sign_out) }
-              },
-          )
-    }
+  private suspend fun signOutOfAccount(credentialManager: CredentialManager) {
+    authRepository
+        .signOut()
+        .fold(
+            onSuccess = {
+              try {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+              } catch (e: ClearCredentialException) {
+                Log.w("SettingsViewModel", "Failed to clear credentials", e)
+              }
+              _uiState.update { it.copy(signedOut = true) }
+            },
+            onFailure = { _ ->
+              _uiState.update { it.copy(errorMsg = R.string.settings_error_sign_out) }
+            },
+        )
   }
 }

@@ -1,9 +1,12 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.notification
 
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -151,6 +154,24 @@ class NotificationInstallationRepositoryTest {
     repository.removeCurrentInstallation()
 
     verify { installationDocument.delete() }
+  }
+
+  @Test
+  fun removeCurrentInstallation_theServerNeverConfirmsIsReportedAsNotConfirmed() = runTest {
+    every { auth.currentUser } returns user
+    // Offline, Firestore keeps the delete on the device and never completes its task.
+    every { installationDocument.delete() } returns TaskCompletionSource<Void>().task
+    val repository =
+        FirestoreNotificationInstallationRepository(
+            firestore,
+            auth,
+            registerWithFcm = {},
+            getInstallationId = { "fid-a" },
+        )
+
+    val error = runCatching { repository.removeCurrentInstallation() }.exceptionOrNull()
+
+    assertTrue(error is WriteNotConfirmedException)
   }
 
   @Test
