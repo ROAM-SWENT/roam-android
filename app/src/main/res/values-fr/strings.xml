@@ -335,9 +335,16 @@
     <string name="scan_review_error_parse">Le guide n\'a pas pu être généré. Veuillez réessayer.</string>
     <string name="scan_review_error_configuration">Le service n\'est pas configuré correctement.</string>
     <string name="scan_review_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
+    <string name="scan_capture_error">Impossible de prendre la photo. Veuillez réessayer.</string>
     <string name="sign_in_error_cancelled">Connexion annulée.</string>
-    <string name="sign_in_error_credentials">Échec de récupération des identifiants : %1$s</string>
-    <string name="sign_in_error_unexpected">Erreur inattendue : %1$s</string>
+    <string name="sign_in_error_credentials">Impossible de récupérer votre compte Google. Veuillez réessayer.</string>
+    <string name="auth_error_email_in_use">Un compte existe déjà avec cette adresse e-mail.</string>
+    <string name="auth_error_weak_password">Ce mot de passe est trop faible. Essayez-en un autre.</string>
+    <string name="auth_error_incorrect_credentials">L\'adresse e-mail ou le mot de passe est incorrect.</string>
+    <string name="auth_error_user_disabled">Ce compte a été désactivé.</string>
+    <string name="auth_error_too_many_requests">Trop de tentatives. Veuillez patienter avant de réessayer.</string>
+    <string name="auth_error_network">Aucune connexion Internet. Vérifiez votre connexion et réessayez.</string>
+    <string name="auth_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
     <string name="settings_error_profile_load">Impossible de charger votre profil.</string>
     <string name="settings_error_sign_out">Impossible de se déconnecter.</string>
     <string name="settings_change_password">Changer le mot de passe</string>
@@ -476,6 +483,7 @@
     <string name="friends_shared_empty_message">Quand un ami partage un monument avec vous, il apparaît ici et sur votre carte Explorer.</string>
     <string name="friends_shared_error">Impossible de charger les monuments partagés. Tirez vers le bas pour réessayer.</string>
     <string name="friends_shared_wishlist_error">Impossible de mettre à jour vos envies. Réessayez.</string>
+    <string name="friends_error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
     <string name="friends_shared_page_description">Page %1$d sur %2$d</string>
     <string name="friends_shared_page_number">%1$d</string>
     <string name="friends_shared_previous_page">Page précédente</string>
@@ -559,6 +567,7 @@
     <string name="explore_compact_nearby_card">Revenir aux recommandations compactes</string>
     <string name="explore_friends_loading">Chargement des monuments partagés…</string>
     <string name="explore_friends_load_error">Impossible de charger les monuments partagés.</string>
+    <string name="explore_monuments_load_error">Impossible de charger vos monuments.</string>
     <string name="explore_filter_empty">Aucun monument ne correspond à ces filtres.</string>
     <plurals name="explore_summary_monuments">
         <item quantity="one">%d monument partagé</item>
@@ -595,6 +604,7 @@
     <string name="monument_detail_tts_open_settings">Ouvrir les paramètres</string>
     <string name="monument_detail_tts_dismiss">Fermer</string>
     <string name="monument_detail_tts_language_fallback">La voix pour la langue de ce guide n\'est pas installée ; utilisation de la voix par défaut.</string>
+    <string name="monument_detail_save_error">Impossible d\'enregistrer ce guide dans votre collection.</string>
 
     <!-- XP -->
     <string name="xp_level">Niveau %1$d</string>

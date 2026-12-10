@@ -93,6 +93,7 @@ import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileChange
+import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
@@ -743,9 +744,10 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.register_profile_screen_container)
     composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
-    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == failure.localizedMessage }
+    val expectedMessage = composeTestRule.activity.getString(R.string.settings_error_sign_out)
+    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == expectedMessage }
 
-    assertEquals(failure.localizedMessage, ShadowToast.getTextOfLatestToast())
+    assertEquals(expectedMessage, ShadowToast.getTextOfLatestToast())
     composeTestRule.onNodeWithTag(C.Tag.register_profile_screen_container).assertIsDisplayed()
     assertTrue(
         composeTestRule
@@ -770,20 +772,20 @@ class MainActivityNavigationTest {
   }
 
   @Test
-  fun profileCheckFailureShowsRepositoryMessageToast() {
-    val failureMessage = "Unable to check profile"
+  fun profileCheckFailureShowsTranslatedToastInsteadOfRepositoryMessage() {
     val repository =
         TestPublicProfileRepository(
-            profileCheckFailure = IllegalStateException(failureMessage),
+            profileCheckFailure = IllegalStateException("Unable to check profile"),
         )
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
+    val expectedMessage = composeTestRule.activity.getString(R.string.register_profile_check_error)
 
-    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == failureMessage }
+    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == expectedMessage }
 
-    assertEquals(failureMessage, ShadowToast.getTextOfLatestToast())
+    assertEquals(expectedMessage, ShadowToast.getTextOfLatestToast())
   }
 
   @Test
@@ -807,9 +809,11 @@ class MainActivityNavigationTest {
         .onNodeWithText(composeTestRule.activity.getString(R.string.register_profile_error))
         .assertIsDisplayed()
 
-    repository.registrationFailure = IllegalStateException("That username is already taken.")
+    repository.registrationFailure = PublicProfileException.UsernameTaken()
     submitButton.performClick()
-    composeTestRule.onNodeWithText("That username is already taken.").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(composeTestRule.activity.getString(R.string.settings_username_error_taken))
+        .assertIsDisplayed()
   }
 
   private fun registerProfileAndContinue(repository: TestPublicProfileRepository) {

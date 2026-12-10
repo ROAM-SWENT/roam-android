@@ -1923,6 +1923,31 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithText("View guide").assertDoesNotExist()
   }
 
+  @Test
+  fun unreadableCollectionShowsAnErrorInsteadOfAnEmptyMap() {
+    grantAndroidLocation()
+    val failed = MutableStateFlow(true)
+    showExplore(monument, monumentsFailed = failed)
+
+    composeTestRule.onNodeWithTag("explore_monuments_status").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Couldn’t load your monuments.").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { failed.value = false }
+    composeTestRule.onNodeWithTag("explore_monuments_status").assertDoesNotExist()
+  }
+
+  @Test
+  fun unreadableCollectionDoesNotHideTheEmptyStateOfTheFriendsOnlyFilter() {
+    grantAndroidLocation()
+    showExplore(monument, monumentsFailed = MutableStateFlow(true))
+
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick().assertIsSelected()
+    composeTestRule.onNodeWithTag("explore_filter_mine").assertIsNotSelected()
+
+    composeTestRule.onNodeWithTag("explore_monuments_status").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("explore_filter_empty").assertIsDisplayed()
+  }
+
   /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
   private fun showExplore(
       monument: ExploreMonument,
@@ -1940,6 +1965,7 @@ class ExploreMapIntegrationTest {
       nearbyPosition: MutableStateFlow<Coordinates?> = MutableStateFlow(null),
       isOnline: () -> Boolean = { true },
       refreshing: MutableStateFlow<Boolean> = MutableStateFlow(false),
+      monumentsFailed: MutableStateFlow<Boolean> = MutableStateFlow(false),
       collectedWikidataIds: Set<String> = emptySet(),
       locationState: MutableStateFlow<ExploreUiState> =
           MutableStateFlow(ExploreUiState.LocationAvailable(coordinates)),
@@ -2008,6 +2034,7 @@ class ExploreMapIntegrationTest {
     whenever(viewModel.uiState).thenReturn(locationState)
     whenever(viewModel.monuments).thenReturn(MutableStateFlow(listOf(monument)))
     whenever(viewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(viewModel.monumentsFailed).thenReturn(monumentsFailed)
     whenever(viewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(viewModel.nearbyLandmarks).thenReturn(nearby)
     whenever(viewModel.nearbyLocation).thenReturn(nearbyPosition)

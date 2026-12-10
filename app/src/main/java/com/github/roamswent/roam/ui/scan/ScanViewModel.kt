@@ -1,3 +1,5 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.scan
 
@@ -6,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.repository.CapturedImageManager
 import com.github.roamswent.roam.ui.camera.CameraController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +46,10 @@ class ScanViewModel(
   private val _navigationEvents = Channel<ScanNavigationEvent>(Channel.BUFFERED)
   val navigationEvents: Flow<ScanNavigationEvent> = _navigationEvents.receiveAsFlow()
 
+  private val _captureFailures = Channel<Unit>(Channel.CONFLATED)
+  /** Emits each time a photo could not be taken, so the UI can tell the user to try again. */
+  val captureFailures: Flow<Unit> = _captureFailures.receiveAsFlow()
+
   private var captureGeneration = 0
 
   /**
@@ -59,9 +66,10 @@ class ScanViewModel(
       val uri =
           try {
             withContext(dispatcher) { capturedImageManager.newCaptureUri() }
-          } catch (_: Throwable) {
+          } catch (exception: Throwable) {
             if (generation == captureGeneration) {
               _state.value = ScanUiState.Streaming
+              if (exception !is CancellationException) _captureFailures.trySend(Unit)
             }
             return@launch
           }
@@ -80,7 +88,10 @@ class ScanViewModel(
           },
           onError = {
             if (generation == captureGeneration) {
-              viewModelScope.launch { _state.value = ScanUiState.Streaming }
+              viewModelScope.launch {
+                _state.value = ScanUiState.Streaming
+                _captureFailures.send(Unit)
+              }
             }
           },
       )
