@@ -246,6 +246,7 @@ internal fun RoamApp(
   }
   val permissionState by permissionController.state.collectAsState()
   val currentBackStackEntry by navController.currentBackStackEntryAsState()
+  val currentRoute = currentBackStackEntry?.destination?.route
   val cancelProfileRegistration: () -> Unit = {
     if (authViewModel.signOut().isSuccess) {
       registerProfileViewModel.reset()
@@ -257,31 +258,35 @@ internal fun RoamApp(
   LaunchedEffect(
       profileUiState.status,
       profileUiState.errorMessageRes,
-      currentBackStackEntry?.destination?.route,
+      currentRoute,
       authUiState.user,
   ) {
     if (isUnverifiedEmailPasswordUser(authUiState.user)) {
-      if (currentBackStackEntry?.destination?.route != Routes.EmailVerification) {
+      if (currentRoute != Routes.EmailVerification) {
         navController.navigate(Routes.EmailVerification)
       }
       return@LaunchedEffect
     }
     when (profileUiState.status) {
       ProfileRegistrationStatus.REGISTRATION_REQUIRED -> {
-        if (currentBackStackEntry?.destination?.route != Routes.RegisterProfile) {
+        if (currentRoute != Routes.RegisterProfile) {
           navController.navigate(Routes.RegisterProfile)
         }
       }
       ProfileRegistrationStatus.REGISTERED -> {
         if (
-            currentBackStackEntry?.destination?.route == Routes.SignIn ||
-                currentBackStackEntry?.destination?.route == Routes.SignUp ||
-                currentBackStackEntry?.destination?.route == Routes.EmailVerification ||
-                currentBackStackEntry?.destination?.route == Routes.RegisterProfile
+            currentRoute != null &&
+                currentRoute in
+                    setOf(
+                        Routes.SignIn,
+                        Routes.SignUp,
+                        Routes.EmailVerification,
+                        Routes.RegisterProfile,
+                    )
         ) {
           // Only a new account passes through profile registration, so returning users who sign
           // in, on any device, skip onboarding.
-          if (currentBackStackEntry?.destination?.route == Routes.RegisterProfile) {
+          if (currentRoute == Routes.RegisterProfile) {
             navController.navigate(Routes.Onboarding) {
               popUpTo(navController.graph.id) { inclusive = true }
             }
@@ -299,13 +304,12 @@ internal fun RoamApp(
   LaunchedEffect(
       profileUiState.status,
       pendingNotificationNavigation,
-      currentBackStackEntry?.destination?.route,
+      currentRoute,
   ) {
-    val route = currentBackStackEntry?.destination?.route
     if (
         profileUiState.status == ProfileRegistrationStatus.REGISTERED &&
-            route != null &&
-            route !in
+            currentRoute != null &&
+            currentRoute !in
                 setOf(
                     Routes.SignIn,
                     Routes.SignUp,
@@ -319,7 +323,7 @@ internal fun RoamApp(
       val notification = checkNotNull(pendingNotificationNavigation)
       when (val navigation = notification.navigation) {
         NotificationNavigation.Friends -> {
-          if (route != Routes.Friends) {
+          if (currentRoute != Routes.Friends) {
             navController.navigate(Routes.Friends) {
               if (!notification.preserveBackStack) {
                 popUpTo(Routes.Home) { inclusive = false }
@@ -343,7 +347,7 @@ internal fun RoamApp(
       pendingNotificationNavigation = null
     }
   }
-  val currentDestination = dockDestinationForRoute(currentBackStackEntry?.destination?.route)
+  val currentDestination = dockDestinationForRoute(currentRoute)
   val dockedScreenBackground = MaterialTheme.screenBackground
   val onScanClick = {
     if (cameraAvailable) {
