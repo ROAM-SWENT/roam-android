@@ -65,7 +65,6 @@ import coil.size.Size
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.RoamApp
 import com.github.roamswent.roam.RoamAppTestOverrides
-import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -870,17 +869,7 @@ class ExploreMapIntegrationTest {
                     authViewModel = mock(),
                     registerProfileViewModel = mock<RegisterProfileViewModel>(),
                     homeViewModel = homeViewModel,
-                    authUiState =
-                        AuthUIState(
-                            user =
-                                AuthenticatedUser(
-                                    uid = uid,
-                                    displayName = "Traveler",
-                                    email = null,
-                                    isEmailVerified = true,
-                                    hasEmailPasswordProvider = false,
-                                )
-                        ),
+                    exploreAccountUid = mutableStateOf(uid),
                     testOverrides = null,
                     overrides = RoamAppTestOverrides(),
                     savedGuideRepository = lazy { FakeSavedGuideRepository() },
@@ -888,7 +877,6 @@ class ExploreMapIntegrationTest {
                     publicProfileRepository = mock(),
                     monumentSharingRepository = sharingRepository,
                     monumentSharingProvider = MonumentSharingProvider { sharingRepository },
-                    nearbyLandmarkRepository = null,
                     notificationInstallationRepository = mock<NotificationInstallationRepository>(),
                     locationPermissionController = mock<LocationPermissionController>(),
                     notificationPermissionController = mock<NotificationPermissionController>(),

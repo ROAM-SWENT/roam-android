@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -40,7 +41,7 @@ internal fun NavGraphBuilder.registerHomeAndScanDestinations(
     dependencies: AppNavigationDependencies
 ) {
   with(dependencies) {
-    composable(Routes.Home) {
+    composable(Routes.Home) { entry ->
       val userName by homeViewModel.userName.collectAsState()
       val avatarBytes by homeViewModel.avatarBytes.collectAsState()
       val recentScansViewModel: RecentScansViewModel = viewModel {
@@ -65,6 +66,10 @@ internal fun NavGraphBuilder.registerHomeAndScanDestinations(
             RoamLoadingIndicator(testTag = C.Tag.home_loading_indicator)
           }
         } else {
+          if (exploreAccountUid.value != null && testOverrides == null) {
+            val explore = exploreViewModel(entry)
+            LaunchedEffect(explore) { explore.prefetchPersonalMonuments() }
+          }
           HomeScreen(
               modifier = Modifier.padding(innerPadding).background(MaterialTheme.screenBackground),
               onScanClicked = onScanClick,

@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -22,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,8 +42,6 @@ import com.github.roamswent.roam.model.guide.DefaultMonumentSharingProvider
 import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.location.Coordinates
-import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
-import com.github.roamswent.roam.model.nearby.WikidataNearbyLandmarkRepository
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
@@ -181,18 +181,7 @@ internal fun RoamApp(
         testOverrides?.notificationInstallationRepository
             ?: FirestoreNotificationInstallationRepository()
       }
-  // One cache for the whole app session, so reopening Explore does not search again. Test runs
-  // never reach the network unless they provide a repository.
-  val nearbyLandmarkRepository =
-      remember(testOverrides) {
-        if (testOverrides != null) testOverrides.nearbyLandmarkRepository
-        else
-            CachingNearbyLandmarkRepository(
-                WikidataNearbyLandmarkRepository(
-                    WikidataNearbyLandmarkRepository.userAgent(appVersionName(context))
-                )
-            )
-      }
+  val exploreAccountUid = rememberUpdatedState(authUiState.user?.uid)
   LaunchedEffect(
       profileUiState.status,
       notificationPermissionState.isGranted,
@@ -375,7 +364,7 @@ internal fun RoamApp(
           authViewModel = authViewModel,
           registerProfileViewModel = registerProfileViewModel,
           homeViewModel = homeViewModel,
-          authUiState = authUiState,
+          exploreAccountUid = exploreAccountUid,
           testOverrides = testOverrides,
           overrides = overrides,
           savedGuideRepository = savedGuideRepository,
@@ -383,7 +372,6 @@ internal fun RoamApp(
           publicProfileRepository = publicProfileRepository,
           monumentSharingRepository = monumentSharingRepository,
           monumentSharingProvider = monumentSharingProvider,
-          nearbyLandmarkRepository = nearbyLandmarkRepository,
           notificationInstallationRepository = notificationInstallationRepository,
           locationPermissionController = locationPermissionController,
           notificationPermissionController = notificationPermissionController,

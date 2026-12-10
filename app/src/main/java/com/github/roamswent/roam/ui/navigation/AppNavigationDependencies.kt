@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -5,6 +6,7 @@
 package com.github.roamswent.roam.ui.navigation
 
 import android.content.Context
+import androidx.compose.runtime.State
 import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavHostController
 import com.github.roamswent.roam.RoamAppTestOverrides
@@ -12,12 +14,10 @@ import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
-import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.theme.ThemeMode
-import com.github.roamswent.roam.ui.authentication.AuthUIState
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.components.bottomdock.DockDestination
 import com.github.roamswent.roam.ui.home.HomeViewModel
@@ -33,7 +33,7 @@ internal data class AppNavigationDependencies(
     val authViewModel: SignInViewModel,
     val registerProfileViewModel: RegisterProfileViewModel,
     val homeViewModel: HomeViewModel,
-    val authUiState: AuthUIState,
+    val exploreAccountUid: State<String?>,
     val testOverrides: RoamAppTestOverrides?,
     val overrides: RoamAppTestOverrides,
     val savedGuideRepository: Lazy<SavedGuideRepository>,
@@ -41,7 +41,6 @@ internal data class AppNavigationDependencies(
     val publicProfileRepository: PublicProfileRepository,
     val monumentSharingRepository: MonumentSharingRepository,
     val monumentSharingProvider: MonumentSharingProvider,
-    val nearbyLandmarkRepository: NearbyLandmarkRepository?,
     val notificationInstallationRepository: NotificationInstallationRepository,
     val locationPermissionController: LocationPermissionController,
     val notificationPermissionController: NotificationPermissionController,
