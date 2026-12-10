@@ -76,6 +76,30 @@ class FriendProfileScreenTest {
   }
 
   @Test
+  fun header_staysClearOfSideCutout() {
+    // Curved "waterfall" screens report side cutouts even in portrait.
+    val sideCutoutPx = 64
+    setContentWithInsets(
+        WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0))
+            .setInsets(
+                WindowInsetsCompat.Type.displayCutout(),
+                Insets.of(sideCutoutPx, 0, sideCutoutPx, 0),
+            )
+            .build()
+    )
+
+    val sideCutout = with(composeTestRule.density) { sideCutoutPx.toDp() }
+    val backLeft =
+        composeTestRule.onNodeWithTag(C.Tag.friend_profile_back_button).getBoundsInRoot().left
+    // The 20 dp screen margin starts after the cutout, not under it.
+    assertTrue(
+        "back left ($backLeft) must clear the side cutout ($sideCutout) and margin",
+        backLeft >= sideCutout + 20.dp,
+    )
+  }
+
+  @Test
   fun header_staysBelowStatusBarWithoutCutout() {
     val statusBarTopPx = 72
     setContentWithInsets(

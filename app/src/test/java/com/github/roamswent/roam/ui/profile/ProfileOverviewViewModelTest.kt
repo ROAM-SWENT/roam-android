@@ -161,17 +161,19 @@ class ProfileOverviewViewModelTest {
   fun loadShowcase_preservesSelectedOrderAndFiltersUnknownIds() =
       runTest(dispatcher) {
         val showcaseRepository = mockk<ShowcaseRepository>()
-        val monuments =
-            listOf(
-                ShowcaseMonument("m1", "Monument 1"),
-                ShowcaseMonument("m2", "Monument 2"),
-                ShowcaseMonument("m3", "Monument 3"),
-            )
-        coEvery { showcaseRepository.getAvailableMonuments() } returns monuments
         coEvery { showcaseRepository.getSelectedMonumentIds() } returns
             listOf("m3", "unknown", "m1", "m3")
 
-        val viewModel = createViewModel(showcaseRepository = showcaseRepository)
+        val viewModel =
+            createViewModel(
+                guides =
+                    listOf(
+                        guide("m1", "Monument 1"),
+                        guide("m2", "Monument 2"),
+                        guide("m3", "Monument 3"),
+                    ),
+                showcaseRepository = showcaseRepository,
+            )
         viewModel.load()
         advanceUntilIdle()
 
@@ -179,13 +181,43 @@ class ProfileOverviewViewModelTest {
       }
 
   @Test
+  fun loadShowcase_reusesLoadedGuidesWithoutResolvingLocations() =
+      runTest(dispatcher) {
+        val photo = byteArrayOf(1, 2, 3)
+        val guides = listOf(guide("m1", "Chillon Castle").copy(photoBytes = photo))
+        val savedGuideRepository = mockSavedGuideRepository(guides)
+        val showcaseRepository = mockk<ShowcaseRepository>()
+        coEvery { showcaseRepository.getSelectedMonumentIds() } returns listOf("m1")
+
+        val viewModel =
+            createViewModel(
+                savedGuideRepository = savedGuideRepository,
+                showcaseRepository = showcaseRepository,
+            )
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(ShowcaseMonument("m1", "Chillon Castle", photoBytes = photo)),
+            viewModel.uiState.value.showcase,
+        )
+        // The guides of the stats are reused: no second read, no reverse geocoding.
+        coVerify(exactly = 1) { savedGuideRepository.getSavedGuides() }
+        coVerify(exactly = 0) { showcaseRepository.getAvailableMonuments() }
+      }
+
+  @Test
   fun loadShowcaseFailure_keepsOverviewLoadedAndUsesEmptyShowcase() =
       runTest(dispatcher) {
         val showcaseRepository = mockk<ShowcaseRepository>()
-        coEvery { showcaseRepository.getAvailableMonuments() } throws
+        coEvery { showcaseRepository.getSelectedMonumentIds() } throws
             IllegalStateException("showcase unavailable")
 
-        val viewModel = createViewModel(showcaseRepository = showcaseRepository)
+        val viewModel =
+            createViewModel(
+                guides = listOf(guide("m1", "Monument 1")),
+                showcaseRepository = showcaseRepository,
+            )
         viewModel.load()
         advanceUntilIdle()
 

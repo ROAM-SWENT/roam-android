@@ -158,7 +158,7 @@ class ProfileOverviewViewModel(
         val progress = loadAchievementProgress(isOnline = isOnline)
 
         val wishlist = loadOptionalOrDefault(emptyList()) { wishlistRepository.getWishlist() }
-        val showcase = loadShowcaseOrDefault()
+        val showcase = loadShowcaseOrDefault(guides)
         val publicProfile =
             loadOptionalOrDefault(null) { publicProfileRepository?.getCurrentProfile() }
         val isPublicAccount = publicProfile?.isPublic == true
@@ -252,12 +252,20 @@ class ProfileOverviewViewModel(
         default
       }
 
-  private suspend fun loadShowcaseOrDefault(): List<ShowcaseMonument> {
+  /**
+   * Builds the showcase from the [guides] already loaded for the stats, so the guides are not read
+   * a second time. Only the selected ids come from the repository. The card shows only the name and
+   * the photo, so no location is resolved here.
+   */
+  private suspend fun loadShowcaseOrDefault(guides: List<Guide>): List<ShowcaseMonument> {
     val repository = showcaseRepository ?: return emptyList()
     return loadOptionalOrDefault(emptyList()) {
-      val available = repository.getAvailableMonuments()
-      val byId = available.associateBy(ShowcaseMonument::id)
-      repository.getSelectedMonumentIds().distinct().mapNotNull(byId::get)
+      val byId = guides.associateBy(Guide::id)
+      repository.getSelectedMonumentIds().distinct().mapNotNull { id ->
+        byId[id]?.let { guide ->
+          ShowcaseMonument(id = guide.id, name = guide.monumentName, photoBytes = guide.photoBytes)
+        }
+      }
     }
   }
 
