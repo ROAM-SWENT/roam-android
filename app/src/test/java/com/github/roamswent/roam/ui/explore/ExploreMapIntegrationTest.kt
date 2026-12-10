@@ -76,6 +76,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.resolveMonumentLocality
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
@@ -873,6 +874,7 @@ class ExploreMapIntegrationTest {
                     permissionController = mock<CameraPermissionController>(),
                     cameraAvailable = false,
                     isOnline = true,
+                    networkStatus = NetworkStatus.AlwaysOnline,
                     themeMode = ThemeMode.AUTO,
                     onThemeModeSelected = {},
                     currentDestination = DockDestination.EXPLORE,

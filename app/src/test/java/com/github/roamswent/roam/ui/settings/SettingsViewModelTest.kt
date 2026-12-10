@@ -31,6 +31,8 @@ import com.github.roamswent.roam.model.authentication.PasswordSetupException
 import com.github.roamswent.roam.model.authentication.PasswordSetupFailureReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestsState
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -62,6 +64,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -999,6 +1002,75 @@ class SettingsViewModelTest {
       }
 
   @Test
+  fun changeAvatar_offlineWritesNothingAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        val viewModel = newViewModel(networkStatus = NetworkStatus { false })
+
+        viewModel.uploadAvatar(byteArrayOf(1))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertFalse(viewModel.uiState.value.isAvatarSaving)
+        assertNull(viewModel.uiState.value.avatarErrorMsg)
+        verify(publicProfileRepository, never()).uploadAvatar(any())
+
+        viewModel.dismissOfflineDialog()
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
+
+        viewModel.removeAvatar()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertFalse(viewModel.uiState.value.isAvatarSaving)
+        verify(publicProfileRepository, never()).removeAvatar()
+      }
+
+  @Test
+  fun uploadAvatar_notConfirmedShowsTheNewPictureWithANotice() =
+      runTest(dispatcher) {
+        val newPhoto = byteArrayOf(4, 5, 6)
+        loadProfileOf(PublicProfile("uid", "traveler"))
+        whenever(publicProfileRepository.uploadAvatar(newPhoto)).thenAnswer {
+          throw PublicProfileException.AvatarFailure(WriteNotConfirmedException())
+        }
+        val viewModel = newViewModel()
+        viewModel.loadProfile()
+        advanceUntilIdle()
+
+        viewModel.uploadAvatar(newPhoto)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.publicProfile?.avatarBytes?.contentEquals(newPhoto) == true)
+        assertEquals(R.string.offline_change_pending, state.noticeMsg)
+        assertNull(state.avatarErrorMsg)
+        assertFalse(state.isAvatarSaving)
+        assertFalse(state.showOfflineDialog)
+
+        viewModel.clearNoticeMsg()
+        assertNull(viewModel.uiState.value.noticeMsg)
+      }
+
+  @Test
+  fun removeAvatar_notConfirmedHidesThePictureWithANotice() =
+      runTest(dispatcher) {
+        loadProfileOf(PublicProfile("uid", "traveler", avatarBytes = byteArrayOf(1)))
+        whenever(publicProfileRepository.removeAvatar()).thenAnswer {
+          throw PublicProfileException.AvatarFailure(WriteNotConfirmedException())
+        }
+        val viewModel = newViewModel()
+        viewModel.loadProfile()
+        advanceUntilIdle()
+
+        viewModel.removeAvatar()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.publicProfile?.avatarBytes)
+        assertEquals(R.string.offline_change_pending, viewModel.uiState.value.noticeMsg)
+        assertNull(viewModel.uiState.value.avatarErrorMsg)
+      }
+
+  @Test
   fun uploadAvatar_ignoresSecondModificationWhileSaving() =
       runTest(dispatcher) {
         val result = CompletableDeferred<PublicProfile>()
@@ -1453,6 +1525,7 @@ class SettingsViewModelTest {
           this.notificationInstallationRepository,
       pendingAchievementEvaluationStore: PendingAchievementEvaluationStore =
           this.pendingAchievementEvaluationStore,
+      networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
   ) =
       SettingsViewModel(
           authRepository = authRepository,
@@ -1461,6 +1534,7 @@ class SettingsViewModelTest {
           publicProfileRepository = publicProfileRepository,
           notificationInstallationRepository = notificationInstallationRepository,
           pendingAchievementEvaluationStore = pendingAchievementEvaluationStore,
+          networkStatus = networkStatus,
       )
 
   private class FakePendingAchievementEvaluationStore : PendingAchievementEvaluationStore {

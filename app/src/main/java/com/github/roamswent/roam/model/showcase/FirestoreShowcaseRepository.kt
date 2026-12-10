@@ -7,6 +7,7 @@ package com.github.roamswent.roam.model.showcase
 
 import com.github.roamswent.roam.model.ai.ImagePreparer
 import com.github.roamswent.roam.model.firestore.RoamFirestore
+import com.github.roamswent.roam.model.firestore.awaitWriteConfirmation
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.LocationNameResolver
 import com.github.roamswent.roam.model.monument.WikidataId
@@ -117,7 +118,7 @@ class FirestoreShowcaseRepository(
     batch.set(showcaseDocument(), payload, SetOptions.merge())
     copies.forEach { batch.set(guides.document(it.id), ShowcasedGuides.toFields(it)) }
     staleIds.forEach { batch.delete(guides.document(it)) }
-    batch.commit().await()
+    batch.commit().awaitWriteConfirmation()
   }
 
   private fun showcaseDocument() =

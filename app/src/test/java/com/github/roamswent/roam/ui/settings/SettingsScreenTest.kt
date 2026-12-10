@@ -1136,6 +1136,40 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun noticeState_displaysToastAndClearsIt() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(noticeMsg = R.string.offline_change_pending))
+    whenever(viewModel.uiState).thenReturn(state)
+
+    renderSettingsScreen(viewModel)
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+        context.getString(R.string.offline_change_pending),
+        ShadowToast.getTextOfLatestToast(),
+    )
+    verify(viewModel).clearNoticeMsg()
+  }
+
+  @Test
+  fun offlineDialogState_showsTheOfflineDialogUntilDismissed() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(showOfflineDialog = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    whenever(viewModel.dismissOfflineDialog()).then {
+      state.value = state.value.copy(showOfflineDialog = false)
+    }
+
+    renderSettingsScreen(viewModel)
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    composeTestRule.waitForIdle()
+
+    verify(viewModel).dismissOfflineDialog()
+    composeTestRule.onAllNodesWithTag(C.Tag.offline_action_dialog).assertCountEquals(0)
+  }
+
+  @Test
   fun avatarPicker_validImage_uploadsProcessedPicture() {
     val viewModel = mock<SettingsViewModel>()
     whenever(viewModel.uiState)

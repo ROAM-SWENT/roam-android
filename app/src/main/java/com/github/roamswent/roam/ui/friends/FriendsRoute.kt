@@ -30,10 +30,13 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.leaderboard.FirestoreLeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.location.geocoderLocalityResolver
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
+import com.github.roamswent.roam.ui.home.rememberNetworkStatus
 
 private val NO_PROFILE_CLICK: () -> Unit = {}
 private val NO_FRIEND_CLICK: (FriendUser) -> Unit = {}
@@ -47,6 +50,8 @@ private val NO_SHARED_GUIDE_CLICK: (ownerUid: String, guideId: String) -> Unit =
  * The Shared with you segment is only set up, and its monuments only loaded, once it is first
  * shown. [onSharedGuideClicked] receives the owner and the id of the guide to open. Without an
  * [achievementEvaluator], achievements are evaluated against Firestore, created on first use.
+ * [networkStatus] is checked before every friend change: offline, the change is refused with the
+ * offline dialog.
  */
 @Composable
 fun FriendsRoute(
@@ -63,6 +68,7 @@ fun FriendsRoute(
     wishlistRepository: WishlistRepository? = null,
     onSharedGuideClicked: (ownerUid: String, guideId: String) -> Unit = NO_SHARED_GUIDE_CLICK,
     achievementEvaluator: AchievementEvaluator? = null,
+    networkStatus: NetworkStatus = rememberNetworkStatus(),
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -96,6 +102,7 @@ fun FriendsRoute(
         resolvedLeaderboardRepository,
         achievementEvaluator = resolvedAchievementEvaluator,
         pendingAchievementEvaluationStore = pendingAchievementStore,
+        networkStatus = networkStatus,
     )
   }
   val state by viewModel.uiState.collectAsState()
@@ -185,4 +192,8 @@ fun FriendsRoute(
       sharedMonuments = sharedState,
       sharedMonumentsActions = sharedActions,
   )
+
+  if (state.showOfflineDialog) {
+    OfflineActionDialog(onDismiss = viewModel::dismissOfflineDialog)
+  }
 }

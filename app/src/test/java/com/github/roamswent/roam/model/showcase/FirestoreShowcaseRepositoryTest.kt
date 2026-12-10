@@ -10,6 +10,8 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationName
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -240,6 +242,20 @@ class FirestoreShowcaseRepositoryTest {
     verify { batch.delete(copy("old")) }
     verify { batch.delete(copy("gone")) }
     verify(exactly = 0) { batch.delete(copy("first")) }
+    verify { batch.commit() }
+  }
+
+  @Test
+  fun saveTheServerNeverConfirmsIsReportedAsNotConfirmed() = runTest {
+    val repository = repositoryFor(guides = listOf(guide("first", null)))
+    // Offline, Firestore keeps the batch on the device and never completes its task.
+    every { batch.commit() } returns TaskCompletionSource<Void>().task
+
+    val error = runCatching {
+      repository.saveSelectedMonumentIds(listOf("first"), shareGuides = false)
+    }.exceptionOrNull()
+
+    assertTrue(error is WriteNotConfirmedException)
     verify { batch.commit() }
   }
 

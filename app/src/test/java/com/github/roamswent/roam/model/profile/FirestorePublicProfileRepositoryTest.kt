@@ -5,6 +5,7 @@
 
 package com.github.roamswent.roam.model.profile
 
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -954,6 +956,28 @@ class FirestorePublicProfileRepositoryTest {
   }
 
   @Test
+  fun uploadAvatar_notConfirmedInTimeFailsButStillPublishesTheChangeOnceConfirmed() = runTest {
+    val snapshot = profileSnapshot("user-id", "Traveler", "traveler")
+    every { profileReference.get() } returns Tasks.forResult(snapshot)
+    val updateSource = TaskCompletionSource<Void>()
+    every { profileReference.update("avatar", any<Blob>()) } returns updateSource.task
+    val (changes, collector) = collectProfileChanges()
+
+    val error = captureFailure { repository.uploadAvatar(byteArrayOf(1, 2)) }
+
+    assertTrue(error is PublicProfileException.AvatarFailure)
+    assertTrue(error.cause is WriteNotConfirmedException)
+    assertTrue(changes.isEmpty())
+
+    // Back online, Firestore sends the queued write and the server confirms it.
+    updateSource.setResult(null)
+    advanceUntilIdle()
+
+    assertEquals(listOf(PublicProfileChange.AvatarUpdated("user-id", byteArrayOf(1, 2))), changes)
+    collector.cancel()
+  }
+
+  @Test
   fun removeAvatar_emitsCommittedAvatarRemovalChange() = runTest {
     val snapshot = profileSnapshot("user-id", "Traveler", "traveler")
     every { profileReference.get() } returns Tasks.forResult(snapshot)
@@ -980,7 +1004,8 @@ class FirestorePublicProfileRepositoryTest {
     val (changes, collector) = collectProfileChanges()
 
     val write = launch { repository.removeAvatar() }
-    advanceUntilIdle()
+    // Runs only what is due, so the write is still within its confirmation timeout.
+    runCurrent()
 
     // The Settings screen is popped while the write is still pending.
     write.cancel()

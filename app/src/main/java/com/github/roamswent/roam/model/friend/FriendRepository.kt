@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.friend
 
@@ -50,6 +51,8 @@ interface FriendRepository {
    * Removes [blockedUid] from the signed-in user's blocklist.
    *
    * @param blockedUid The UID of the user to unblock.
+   * @throws com.github.roamswent.roam.model.network.WriteNotConfirmedException, possibly as the
+   *   cause, when the server does not confirm the change in time; it is sent once back online.
    */
   suspend fun unblockUser(blockedUid: String)
 

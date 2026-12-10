@@ -1,8 +1,11 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.friend
 
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -900,6 +903,18 @@ class FirestoreFriendRepositoryTest {
     repository.unblockUser("user-b")
 
     verify { blockedRef.delete() }
+  }
+
+  @Test
+  fun unblockUser_theServerNeverConfirmsIsReportedAsNotConfirmed() = runTest {
+    val blockedRef = stubBlockedUserRef("user-a", "user-b")
+    // Offline, Firestore keeps the delete on the device and never completes its task.
+    every { blockedRef.delete() } returns TaskCompletionSource<Void>().task
+
+    val error = captureFailure { repository.unblockUser("user-b") }
+
+    assertTrue(error is FriendRepositoryException.FirestoreFailure)
+    assertTrue(error.cause is WriteNotConfirmedException)
   }
 
   @Test

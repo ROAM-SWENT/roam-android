@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.github.roamswent.roam.model.network.AndroidNetworkStatus
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.network.hasValidatedInternet
 
 /**
@@ -54,4 +55,20 @@ internal fun rememberInternetConnectivity(): Boolean {
   }
 
   return isConnected
+}
+
+/**
+ * The [NetworkStatus] ViewModels check before an action that needs the server. It reads Android's
+ * connectivity on every call rather than this composition's state, so a ViewModel that outlives the
+ * screen never reads a stale value.
+ *
+ * @param isOnlineOverride the connection tests force on the app, or null to read the device's.
+ */
+@Composable
+internal fun rememberNetworkStatus(isOnlineOverride: Boolean? = null): NetworkStatus {
+  val context = LocalContext.current
+  return remember(context, isOnlineOverride) {
+    isOnlineOverride?.let { isOnline -> NetworkStatus { isOnline } }
+        ?: AndroidNetworkStatus(context)
+  }
 }

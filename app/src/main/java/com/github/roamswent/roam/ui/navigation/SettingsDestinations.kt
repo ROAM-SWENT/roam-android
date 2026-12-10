@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.navigation
@@ -39,6 +40,7 @@ internal fun NavGraphBuilder.registerSettingsDestinations(dependencies: AppNavig
             themeMode = themeMode,
             onThemeModeSelected = onThemeModeSelected,
             isOnline = isOnline,
+            networkStatus = networkStatus,
             onManagePermissionsClick = { permissionController.openAppSettings() },
             onEditShowcaseClick = { navController.navigate(Routes.EditShowcase) },
             onMonumentClick = { guideId -> navController.navigate(Routes.monumentDetail(guideId)) },

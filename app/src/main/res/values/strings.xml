@@ -634,4 +634,5 @@
     </plurals>
     <string name="scan_reward_continue">Continue to your guide</string>
     <string name="scan_reward_unavailable">Your XP for this scan couldn’t be computed.</string>
+    <string name="offline_change_pending">Saved on this device. It will be sent when you’re back online.</string>
 </resources>

@@ -5,6 +5,7 @@ package com.github.roamswent.roam.model.firestore
 import com.github.roamswent.roam.model.network.WRITE_CONFIRMATION_TIMEOUT_MILLIS
 import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.google.android.gms.tasks.Task
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -19,6 +20,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 suspend fun Task<*>.awaitWriteConfirmation(
     timeoutMillis: Long = WRITE_CONFIRMATION_TIMEOUT_MILLIS
 ) {
-  // A write task completes with null, so the block returns Unit to tell success from a timeout.
-  withTimeoutOrNull(timeoutMillis) { await().let {} } ?: throw WriteNotConfirmedException()
+  // The outcome is returned rather than thrown out of the timeout block, so a rejected write keeps
+  // its own exception instead of a copy, and so a successful write, whose task completes with null,
+  // is not taken for a timeout.
+  val outcome =
+      withTimeoutOrNull(timeoutMillis) {
+        try {
+          await()
+          Result.success(Unit)
+        } catch (exception: CancellationException) {
+          throw exception
+        } catch (exception: Exception) {
+          Result.failure(exception)
+        }
+      } ?: throw WriteNotConfirmedException()
+  outcome.getOrThrow()
 }

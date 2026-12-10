@@ -32,6 +32,9 @@ import com.github.roamswent.roam.model.authentication.PasswordPolicy
 import com.github.roamswent.roam.model.authentication.PasswordSetupException
 import com.github.roamswent.roam.model.authentication.PasswordSetupFailureReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.ServerWriteResult
+import com.github.roamswent.roam.model.network.runServerWrite
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -66,6 +69,10 @@ data class SettingsUIState(
     val passwordChangeSucceeded: Boolean = false,
     val isAccountDeleting: Boolean = false,
     @param:StringRes val accountDeletionErrorMsg: Int? = null,
+    /** Message shown once that is not an error, such as a change sent once back online. */
+    @param:StringRes val noticeMsg: Int? = null,
+    /** Whether an action was refused because the device is offline. */
+    val showOfflineDialog: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -75,6 +82,7 @@ class SettingsViewModel(
     private val publicProfileRepository: PublicProfileRepository? = null,
     private val notificationInstallationRepository: NotificationInstallationRepository,
     private val pendingAchievementEvaluationStore: PendingAchievementEvaluationStore,
+    private val networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
 ) : ViewModel() {
 
   private val _uiState =
@@ -340,6 +348,16 @@ class SettingsViewModel(
     _uiState.update { it.copy(avatarErrorMsg = null) }
   }
 
+  /** Clears [SettingsUIState.noticeMsg] once the UI has shown it. */
+  fun clearNoticeMsg() {
+    _uiState.update { it.copy(noticeMsg = null) }
+  }
+
+  /** Closes the dialog shown when an action was refused offline. */
+  fun dismissOfflineDialog() {
+    _uiState.update { it.copy(showOfflineDialog = false) }
+  }
+
   fun setAvatarError(exception: Throwable? = null) {
     _uiState.update {
       it.copy(
@@ -469,69 +487,58 @@ class SettingsViewModel(
     }
   }
 
+  /**
+   * Replaces the profile picture with [imageBytes]. Offline, nothing is written and
+   * [SettingsUIState.showOfflineDialog] is set.
+   */
   fun uploadAvatar(imageBytes: ByteArray) {
-    val repository =
-        publicProfileRepository
-            ?: run {
-              _uiState.update { it.copy(avatarErrorMsg = R.string.settings_avatar_error_update) }
-              return
-            }
-    if (_uiState.value.isAvatarSaving) return
-    _uiState.update { it.copy(isAvatarSaving = true, avatarErrorMsg = null) }
-    viewModelScope.launch {
-      try {
-        val updatedProfile = repository.uploadAvatar(imageBytes)
-        _uiState.update {
-          it.copy(
-              // Merge only the avatar so a concurrent username edit is not overwritten.
-              publicProfile =
-                  it.publicProfile?.copy(avatarBytes = updatedProfile.avatarBytes)
-                      ?: updatedProfile,
-              isAvatarSaving = false,
-              avatarErrorMsg = null,
-          )
-        }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        _uiState.update {
-          it.copy(
-              isAvatarSaving = false,
-              avatarErrorMsg = R.string.settings_avatar_error_update,
-          )
-        }
-      }
+    changeAvatar(newAvatar = imageBytes, errorMsg = R.string.settings_avatar_error_update) {
+      it.uploadAvatar(imageBytes)
     }
   }
 
+  /** Removes the profile picture. Offline, nothing is written and the offline dialog is shown. */
   fun removeAvatar() {
+    changeAvatar(newAvatar = null, errorMsg = R.string.settings_avatar_error_remove) {
+      it.removeAvatar()
+    }
+  }
+
+  /**
+   * Runs one avatar [write] at a time and shows [newAvatar] once it is written. A write the server
+   * does not confirm in time shows it too, with a notice that it is sent once back online.
+   */
+  private fun changeAvatar(
+      newAvatar: ByteArray?,
+      @StringRes errorMsg: Int,
+      write: suspend (PublicProfileRepository) -> PublicProfile,
+  ) {
     val repository =
         publicProfileRepository
             ?: run {
-              _uiState.update { it.copy(avatarErrorMsg = R.string.settings_avatar_error_remove) }
+              _uiState.update { it.copy(avatarErrorMsg = errorMsg) }
               return
             }
     if (_uiState.value.isAvatarSaving) return
     _uiState.update { it.copy(isAvatarSaving = true, avatarErrorMsg = null) }
     viewModelScope.launch {
-      try {
-        val updatedProfile = repository.removeAvatar()
-        _uiState.update {
-          it.copy(
-              // Merge only the avatar so a concurrent username edit is not overwritten.
-              publicProfile = it.publicProfile?.copy(avatarBytes = null) ?: updatedProfile,
-              isAvatarSaving = false,
-              avatarErrorMsg = null,
-          )
-        }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        _uiState.update {
-          it.copy(
-              isAvatarSaving = false,
-              avatarErrorMsg = R.string.settings_avatar_error_remove,
-          )
+      val result = networkStatus.runServerWrite { write(repository) }
+      _uiState.update {
+        when (result) {
+          is ServerWriteResult.Done ->
+              it.copy(
+                  // Merge only the avatar so a concurrent username edit is not overwritten.
+                  publicProfile = it.publicProfile?.copy(avatarBytes = newAvatar) ?: result.value,
+                  isAvatarSaving = false,
+              )
+          ServerWriteResult.NotConfirmed ->
+              it.copy(
+                  publicProfile = it.publicProfile?.copy(avatarBytes = newAvatar),
+                  isAvatarSaving = false,
+                  noticeMsg = R.string.offline_change_pending,
+              )
+          ServerWriteResult.Offline -> it.copy(isAvatarSaving = false, showOfflineDialog = true)
+          is ServerWriteResult.Failed -> it.copy(isAvatarSaving = false, avatarErrorMsg = errorMsg)
         }
       }
     }

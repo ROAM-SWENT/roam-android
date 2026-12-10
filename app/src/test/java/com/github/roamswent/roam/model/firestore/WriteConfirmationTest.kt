@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,10 +59,8 @@ class WriteConfirmationTest {
 
     val thrown = runCatching { Tasks.forException<Void>(error).awaitWriteConfirmation() }
 
-    // Coroutines may hand back a copy of the exception with a recovered stack trace.
-    val rethrown = thrown.exceptionOrNull()
-    assertTrue(rethrown is IllegalStateException)
-    assertEquals(error.message, rethrown?.message)
+    // The very exception, not a copy: repositories keep it as the cause of their own.
+    assertSame(error, thrown.exceptionOrNull())
   }
 
   @Test

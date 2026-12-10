@@ -121,6 +121,7 @@ import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestCategories
 import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.notification.FirestoreNotificationInstallationRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
@@ -133,7 +134,9 @@ import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.xp.FirestoreXpRepository
 import com.github.roamswent.roam.model.xp.LazyXpRepository
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
 import com.github.roamswent.roam.ui.components.ProfilePicture
+import com.github.roamswent.roam.ui.home.rememberNetworkStatus
 import com.github.roamswent.roam.ui.loading.ContentResolverImageReader
 import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
@@ -181,7 +184,11 @@ private data class ProfileDisplayData(
     val isAvatarSaving: Boolean,
 )
 
-/** Displays account settings. */
+/**
+ * Displays account settings.
+ *
+ * @param networkStatus checked by the default ViewModel before an action that needs the server.
+ */
 @Composable
 fun SettingsScreen(
     cameraPermissionController: CameraPermissionController,
@@ -201,6 +208,7 @@ fun SettingsScreen(
     profileOverviewViewModel: ProfileOverviewViewModel? = null,
     xpViewModel: XpViewModel? = null,
     isOnline: Boolean = true,
+    networkStatus: NetworkStatus = rememberNetworkStatus(),
     onSeeAllAchievementsClick: () -> Unit = {},
     onEditShowcaseClick: () -> Unit = {},
     onMonumentClick: (guideId: String) -> Unit = {},
@@ -225,6 +233,7 @@ fun SettingsScreen(
                         ?: FirestoreNotificationInstallationRepository(),
                 pendingAchievementEvaluationStore =
                     SharedPreferencesPendingAchievementEvaluationStore(context.applicationContext),
+                networkStatus = networkStatus,
             )
           }
   val resolvedOverviewViewModel =
@@ -275,6 +284,7 @@ fun SettingsScreen(
   val errorMessage = uiState.errorMsg?.let { stringResource(it) }
   val usernameError = uiState.usernameErrorMsg?.let { stringResource(it) }
   val avatarError = uiState.avatarErrorMsg?.let { stringResource(it) }
+  val noticeMessage = uiState.noticeMsg?.let { stringResource(it) }
   val avatarScope = rememberCoroutineScope()
   val pickAvatar = rememberGalleryImagePicker { uri ->
     uri?.let { selectedUri ->
@@ -299,6 +309,13 @@ fun SettingsScreen(
       // Cleared once shown, so the same failure twice in a row is shown twice and a return to
       // this screen does not show it again.
       resolvedSettingsViewModel.clearAvatarError()
+    }
+  }
+
+  LaunchedEffect(uiState.noticeMsg) {
+    noticeMessage?.let { message ->
+      Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+      resolvedSettingsViewModel.clearNoticeMsg()
     }
   }
 
@@ -412,6 +429,10 @@ fun SettingsScreen(
           showChangePasswordDialog = true
         },
     )
+  }
+
+  if (uiState.showOfflineDialog) {
+    OfflineActionDialog(onDismiss = resolvedSettingsViewModel::dismissOfflineDialog)
   }
 
   if (showChangePasswordDialog) {
