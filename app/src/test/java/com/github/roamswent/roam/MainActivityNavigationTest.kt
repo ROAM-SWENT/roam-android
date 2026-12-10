@@ -2182,6 +2182,45 @@ class MainActivityNavigationTest {
   }
 
   @Test
+  fun scanReviewWithValidImageDisplaysWithoutTestOverrides() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val auth = mockk<FirebaseAuth>(relaxed = true)
+    val navController = arrayOfNulls<NavHostController>(1)
+    val imageFile = File.createTempFile("scan-review", ".jpg", composeTestRule.activity.cacheDir)
+    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    imageFile.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+    bitmap.recycle()
+
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns auth
+      every { auth.currentUser } returns null
+
+      renderApp(
+          MutableStateFlow(AuthUIState()),
+          onNavControllerReady = { navController[0] = it },
+          useTestOverrides = false,
+      )
+      composeTestRule.runOnIdle {
+        checkNotNull(navController[0])
+            .navigate("${Routes.ScanReview}?uri=${Uri.encode(Uri.fromFile(imageFile).toString())}")
+      }
+
+      waitAndAssertDisplayed(C.Tag.scan_review_screen)
+      composeTestRule.onNodeWithTag(C.Tag.scan_review_photo).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(C.Tag.scan_retake_button).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).assertIsDisplayed()
+    } finally {
+      imageFile.delete()
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
+  }
+
+  @Test
   fun mainActivityCreatesComposeContent() {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(MutableStateFlow(AuthUIState()))
