@@ -1923,7 +1923,6 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithText("View guide").assertDoesNotExist()
   }
 
-  /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
   @Test
   fun unreadableCollectionShowsAnErrorInsteadOfAnEmptyMap() {
     grantAndroidLocation()
@@ -1937,6 +1936,19 @@ class ExploreMapIntegrationTest {
     composeTestRule.onNodeWithTag("explore_monuments_status").assertDoesNotExist()
   }
 
+  @Test
+  fun unreadableCollectionDoesNotHideTheEmptyStateOfTheFriendsOnlyFilter() {
+    grantAndroidLocation()
+    showExplore(monument, monumentsFailed = MutableStateFlow(true))
+
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick().assertIsSelected()
+    composeTestRule.onNodeWithTag("explore_filter_mine").assertIsNotSelected()
+
+    composeTestRule.onNodeWithTag("explore_monuments_status").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("explore_filter_empty").assertIsDisplayed()
+  }
+
+  /** Connects real map filtering to the fake repository snapshots used by these UI tests. */
   private fun showExplore(
       monument: ExploreMonument,
       permissionState: MutableStateFlow<LocationPermissionState> =

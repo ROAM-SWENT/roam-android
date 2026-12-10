@@ -615,7 +615,9 @@ fun ExploreScreen(
               }
             }
           }
-          if (monumentsFailed && filtered.selection.includes(ExploreFilter.MINE)) {
+          // An unreadable own collection only matters when the user's own monuments are shown.
+          val ownFailed = monumentsFailed && filtered.selection.includes(ExploreFilter.MINE)
+          if (ownFailed) {
             ExplorePreviewSurface(
                 Modifier.testTag("explore_monuments_status"),
                 isExpanded = false,
@@ -632,7 +634,7 @@ fun ExploreScreen(
                   (!filtered.selection.includes(ExploreFilter.FRIENDS) || friendsLoaded) &&
                   monumentsLoaded &&
                   // An unreadable collection is not an empty one.
-                  !monumentsFailed &&
+                  !ownFailed &&
                   visibleMonuments.isEmpty() &&
                   filtered.monumentGroups.isEmpty() &&
                   filtered.wishlist.isEmpty() &&
