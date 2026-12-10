@@ -149,7 +149,6 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
                 friendProfileState.wishlistError?.let {
                   stringResource(R.string.friend_profile_wishlist_error)
                 },
-            pendingWishlistEntryIds = friendProfileState.pendingWishlistEntryIds,
             onRetry = friendProfileViewModel::load,
             modifier =
                 Modifier.padding(

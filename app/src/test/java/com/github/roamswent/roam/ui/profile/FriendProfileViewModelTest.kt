@@ -25,6 +25,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -308,7 +310,7 @@ class FriendProfileViewModelTest {
   }
 
   @Test
-  fun toggleWishlistPropagatesCancellation() = runTest {
+  fun toggleWishlistCancellationIsNotReportedAsAFailure() = runTest {
     val entry =
         FriendShowcaseEntry(
             id = "guide-1",
@@ -329,7 +331,8 @@ class FriendProfileViewModelTest {
     viewModel.toggleWishlist(entry.id)
 
     advanceUntilIdle()
-    assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertEquals(null, viewModel.uiState.value.wishlistError)
     assertEquals(null, viewModel.uiState.value.error)
   }
 
@@ -384,7 +387,7 @@ class FriendProfileViewModelTest {
   }
 
   @Test
-  fun toggleWishlistIgnoresDuplicateClicksWhileWriteIsPending() = runTest {
+  fun toggleWishlistShowsEachTapAtOnceAndSendsItInOrder() = runTest {
     val entry =
         FriendShowcaseEntry(
             id = "guide-1",
@@ -392,15 +395,21 @@ class FriendProfileViewModelTest {
             location = "",
             wishlistKey = "ref_friend-1~guide-1",
         )
-    val writeStarted = CompletableDeferred<Unit>()
-    val releaseWrite = CompletableDeferred<Unit>()
+    // Offline, Firestore keeps the writes on the device: they do not complete.
+    val server = CompletableDeferred<Unit>()
+    val writes = mutableListOf<String>()
     val wishlist = mockk<WishlistRepository>()
     coEvery { wishlist.isWishlisted(any()) } returns false
     coEvery { wishlist.addToWishlist(any()) } coAnswers
         {
-          writeStarted.complete(Unit)
-          releaseWrite.await()
+          writes += "add"
+          server.await()
           firstArg()
+        }
+    coEvery { wishlist.removeFromWishlist(any()) } coAnswers
+        {
+          writes += "remove"
+          server.await()
         }
     val viewModel =
         FriendProfileViewModel(
@@ -411,13 +420,98 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     viewModel.toggleWishlist(entry.id)
-    writeStarted.await()
+    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
     viewModel.toggleWishlist(entry.id)
-    releaseWrite.complete(Unit)
+    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertEquals(listOf("add", "remove"), writes)
+
+    server.complete(Unit)
     advanceUntilIdle()
 
-    coVerify(exactly = 1) { wishlist.addToWishlist(any()) }
+    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertEquals(null, viewModel.uiState.value.wishlistError)
+  }
+
+  @Test
+  fun toggleWishlistFailureAfterAWhilePutsBackTheStoredValue() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val failure = IllegalStateException("rejected")
+    val rejection = CompletableDeferred<Unit>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } returns false
+    coEvery { wishlist.addToWishlist(any()) } coAnswers
+        {
+          rejection.await()
+          throw failure
+        }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
     assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    rejection.complete(Unit)
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertSame(failure, viewModel.uiState.value.wishlistError)
+  }
+
+  @Test
+  fun onlyTheLatestToggleRollsBackToTheValueStoredBeforeIt() = runTest {
+    val entry =
+        FriendShowcaseEntry(
+            id = "guide-1",
+            title = "Tower",
+            location = "",
+            wishlistKey = "ref_friend-1~guide-1",
+        )
+    val addResult = CompletableDeferred<Exception?>()
+    val removeResult = CompletableDeferred<Exception?>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } returns false
+    coEvery { wishlist.addToWishlist(any()) } coAnswers
+        {
+          addResult.await()?.let { throw it }
+          firstArg()
+        }
+    coEvery { wishlist.removeFromWishlist(any()) } coAnswers
+        {
+          removeResult.await()?.let { throw it }
+        }
+    val viewModel =
+        FriendProfileViewModel(
+            "friend-1",
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
+            wishlist,
+        )
+    advanceUntilIdle()
+
+    viewModel.toggleWishlist(entry.id)
+    viewModel.toggleWishlist(entry.id)
+    // The add fails, but the newer remove decides what is shown.
+    addResult.complete(IllegalStateException("add rejected"))
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertEquals(null, viewModel.uiState.value.wishlistError)
+
+    val removeFailure = IllegalStateException("remove rejected")
+    removeResult.complete(removeFailure)
+    advanceUntilIdle()
+
+    // Neither write was stored, so the monument is still not on the wishlist.
+    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertSame(removeFailure, viewModel.uiState.value.wishlistError)
   }
 
   @Test
@@ -458,8 +552,8 @@ class FriendProfileViewModelTest {
         {
           laterSuccess.await()
         }
-    viewModel.toggleWishlist("first")
     viewModel.toggleWishlist("second")
+    viewModel.toggleWishlist("first")
     advanceUntilIdle()
     assertEquals(failure, viewModel.uiState.value.wishlistError)
     laterSuccess.complete(Unit)
@@ -472,7 +566,7 @@ class FriendProfileViewModelTest {
   }
 
   @Test
-  fun entriesWithSameWishlistKeySharePendingAndMembershipState() = runTest {
+  fun entriesWithSameWishlistKeyShareMembershipState() = runTest {
     val entries =
         listOf(
             FriendShowcaseEntry("first", "First", "", wishlistKey = "Q243"),
@@ -488,6 +582,7 @@ class FriendProfileViewModelTest {
           release.await()
           firstArg()
         }
+    coEvery { wishlist.removeFromWishlist(any()) } returns Unit
     val viewModel =
         FriendProfileViewModel(
             "friend-1",
@@ -497,13 +592,16 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
     viewModel.toggleWishlist("first")
     started.await()
-    assertEquals(setOf("first", "second"), viewModel.uiState.value.pendingWishlistEntryIds)
+    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
+    // The other entry of the same monument is shown saved, so its tap removes it.
     viewModel.toggleWishlist("second")
+    assertTrue(viewModel.uiState.value.profile!!.showcase.none { it.isWishlisted })
     release.complete(Unit)
     advanceUntilIdle()
 
     coVerify(exactly = 1) { wishlist.addToWishlist(any()) }
-    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
+    coVerify(exactly = 1) { wishlist.removeFromWishlist("Q243") }
+    assertTrue(viewModel.uiState.value.profile!!.showcase.none { it.isWishlisted })
   }
 
   private class FakeRepository(

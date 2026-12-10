@@ -145,7 +145,6 @@ fun FriendProfileScreen(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     wishlistErrorMessage: String? = null,
-    pendingWishlistEntryIds: Set<String> = emptySet(),
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -246,7 +245,6 @@ fun FriendProfileScreen(
             showcase = showcase,
             onReadGuide = onReadGuide,
             onWishlistClick = onWishlistClick,
-            pendingWishlistEntryIds = pendingWishlistEntryIds,
         )
       }
     }
@@ -262,7 +260,6 @@ private fun ProfileContent(
     showcase: List<FriendShowcaseItem>,
     onReadGuide: (FriendShowcaseItem) -> Unit,
     onWishlistClick: (FriendShowcaseItem) -> Unit,
-    pendingWishlistEntryIds: Set<String>,
 ) {
   Card(
       modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_content },
@@ -373,7 +370,6 @@ private fun ProfileContent(
             item = item,
             onReadGuide = { onReadGuide(item) },
             onWishlistClick = { onWishlistClick(item) },
-            isWishlistPending = item.id in pendingWishlistEntryIds,
         )
       }
     }
@@ -428,7 +424,6 @@ private fun FriendShowcaseCard(
     item: FriendShowcaseItem,
     onReadGuide: () -> Unit,
     onWishlistClick: () -> Unit,
-    isWishlistPending: Boolean = false,
 ) {
   Card(
       modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_showcase_card },
@@ -479,7 +474,6 @@ private fun FriendShowcaseCard(
       }
       IconButton(
           onClick = onWishlistClick,
-          enabled = !isWishlistPending,
           modifier =
               Modifier.align(Alignment.Bottom)
                   .size(36.dp)
