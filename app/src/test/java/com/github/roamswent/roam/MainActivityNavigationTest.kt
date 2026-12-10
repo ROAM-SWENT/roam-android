@@ -80,6 +80,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.newestFirst
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
@@ -106,6 +107,9 @@ import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.AuthUIState
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
+import com.github.roamswent.roam.ui.explore.ExploreBitmapDescriptorShadow
+import com.github.roamswent.roam.ui.explore.ExploreCameraUpdateShadow
+import com.github.roamswent.roam.ui.explore.ExploreMapViewShadow
 import com.github.roamswent.roam.ui.home.HomeViewModel
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotificationData
@@ -119,6 +123,9 @@ import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.UiSettings
+import com.google.android.gms.maps.model.Marker
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.coEvery
@@ -155,6 +162,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -162,6 +171,8 @@ import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
@@ -1055,6 +1066,71 @@ class MainActivityNavigationTest {
     assertEquals(selectedImageUri.toString(), arguments.getString("uri"))
     assertTrue(arguments.getBoolean("gallery"))
     assertTrue(arguments.getBoolean("fromCollection"))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(
+      shadows =
+          [
+              ExploreMapViewShadow::class,
+              ExploreCameraUpdateShadow::class,
+              ExploreBitmapDescriptorShadow::class,
+          ]
+  )
+  fun tappingTheSavedGuideMapOpensExploreAtTheMonumentAndBackReturnsToTheGuide() {
+    val map = mock<GoogleMap>()
+    whenever(map.uiSettings).thenReturn(mock<UiSettings>())
+    whenever(map.addMarker(any())).thenReturn(mock<Marker>())
+    doAnswer { invocation ->
+          invocation.getArgument<GoogleMap.OnMapLoadedCallback?>(0)?.onMapLoaded()
+          null
+        }
+        .whenever(map)
+        .setOnMapLoadedCallback(anyOrNull())
+    ExploreMapViewShadow.map = map
+    ExploreBitmapDescriptorShadow.failDescriptorCreation = false
+    lateinit var navController: NavHostController
+    val location = Coordinates(48.85826, 2.29450)
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A landmark in Paris.",
+            monumentLocation = location,
+        )
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(listOf(guide)),
+        isOnlineOverride = true,
+    )
+    composeTestRule.runOnIdle { navController.navigate(Routes.Collection) }
+    waitAndAssertDisplayed(C.Tag.collection_grid)
+    composeTestRule.onNodeWithTag(C.Tag.collection_card).performClick()
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map).performScrollTo().performClick()
+
+    waitAndAssertDisplayed(C.Tag.explore_screen_container)
+    composeTestRule.runOnIdle {
+      assertEquals(Routes.Explore, navController.currentDestination?.route)
+      assertArrayEquals(
+          doubleArrayOf(location.latitude, location.longitude),
+          navController.currentBackStackEntry
+              ?.savedStateHandle
+              ?.get(Routes.ExploreMonumentLocation),
+          0.0,
+      )
+    }
+
+    composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map).performScrollTo().assertIsDisplayed()
   }
 
   @Test

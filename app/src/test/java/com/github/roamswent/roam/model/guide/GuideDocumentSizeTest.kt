@@ -92,6 +92,22 @@ class GuideDocumentSizeTest {
   }
 
   @Test
+  fun estimatesOptionalMonumentLocationLikeTheScanLocation() {
+    val base = guide(photoBytes = byteArrayOf(1, 2, 3))
+    val location = Coordinates(48.85826, 2.29450)
+
+    val withLocation =
+        GuideDocumentSize.estimatedBytes(base.copy(location = location), documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath)
+    // "monumentLocation" is 8 bytes longer than "location"; the coordinates cost the same.
+    assertEquals(
+        withLocation + 8,
+        GuideDocumentSize.estimatedBytes(base.copy(monumentLocation = location), documentPath) -
+            GuideDocumentSize.estimatedBytes(base, documentPath),
+    )
+  }
+
+  @Test
   fun estimatesOptionalWikidataId() {
     val base = guide(photoBytes = byteArrayOf(1, 2, 3))
 

@@ -33,6 +33,7 @@ fun MonumentGuide.toSavedGuide(
         interestCount = interestCount,
         overview = overview,
         timeline = timeline,
+        monumentLocation = monumentLocation,
         location = location,
         discoveryDate = discoveryDate,
         sharingEligibility = sharingEligibility,
@@ -57,6 +58,7 @@ fun Guide.toMonumentGuide(): MonumentGuide =
         interestCount = interestCount,
         overview = overview,
         timeline = timeline,
+        monumentLocation = monumentLocation,
         location = location,
         wikidataId = wikidataId,
     )

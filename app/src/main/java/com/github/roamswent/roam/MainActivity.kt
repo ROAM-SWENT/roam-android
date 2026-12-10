@@ -70,6 +70,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
@@ -568,6 +569,15 @@ internal fun RoamApp(
     if (offlineAction == null) navigate() else runOfflineAction(offlineAction, navigate)
   }
   val onProfileClicked = { navController.navigate(Routes.Settings) { launchSingleTop = true } }
+  val openMonumentInExplore: (Coordinates) -> Unit = { location ->
+    navController.navigate(Routes.Explore) { launchSingleTop = true }
+    navController.currentBackStackEntry
+        ?.savedStateHandle
+        ?.set(
+            Routes.ExploreMonumentLocation,
+            doubleArrayOf(location.latitude, location.longitude),
+        )
+  }
 
   // Screens apply their own status bar inset, so the top inset stays 0 and
   // containerColor covers the status bar strip.
@@ -765,6 +775,8 @@ internal fun RoamApp(
               },
               isGalleryImage = backStackEntry.arguments?.getBoolean("gallery") ?: false,
               fromCollection = backStackEntry.arguments?.getBoolean("fromCollection") ?: false,
+              isOnline = isOnline,
+              onOpenInExplore = openMonumentInExplore,
           )
         }
       }
@@ -857,6 +869,8 @@ internal fun RoamApp(
               publicProfileRepository = publicProfileRepository,
               monumentSharingProvider = monumentSharingProvider,
               achievementEvaluator = overrides.achievementEvaluator,
+              isOnline = isOnline,
+              onOpenInExplore = openMonumentInExplore,
           )
         }
       }
@@ -1058,7 +1072,12 @@ internal fun RoamApp(
         )
       }
 
-      composable(Routes.Explore) {
+      composable(Routes.Explore) { entry ->
+        val position by
+            entry.savedStateHandle
+                .getStateFlow<DoubleArray?>(Routes.ExploreMonumentLocation, null)
+                .collectAsState()
+        val monumentLocation = position?.let { Coordinates(it[0], it[1]) }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
         val exploreViewModel: ExploreViewModel = viewModel {
@@ -1121,6 +1140,7 @@ internal fun RoamApp(
                 onPersonalMonumentClick = { guideId ->
                   navController.navigate(Routes.monumentDetail(guideId))
                 },
+                monumentLocation = monumentLocation,
             )
           }
         }
