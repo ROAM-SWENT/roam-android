@@ -431,10 +431,6 @@ fun SettingsScreen(
     )
   }
 
-  if (uiState.showOfflineDialog) {
-    OfflineActionDialog(onDismiss = resolvedSettingsViewModel::dismissOfflineDialog)
-  }
-
   if (showChangePasswordDialog) {
     ChangePasswordDialog(
         isLoading = uiState.isPasswordChanging,
@@ -469,6 +465,11 @@ fun SettingsScreen(
           resolvedSettingsViewModel.clearAccountDeletionFeedback()
         },
     )
+  }
+
+  // Last, so it opens above the delete account dialog, which stays open to try again.
+  if (uiState.showOfflineDialog) {
+    OfflineActionDialog(onDismiss = resolvedSettingsViewModel::dismissOfflineDialog)
   }
 }
 

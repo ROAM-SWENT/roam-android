@@ -143,6 +143,34 @@ class SettingsViewModelTest {
       }
 
   @Test
+  fun deleteAccount_offlineStartsNothingAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        val offline = NetworkStatus { false }
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        val passwordUser = newViewModel(networkStatus = offline)
+
+        passwordUser.deleteAccount(mock(), credentialManager, "current-password")
+        advanceUntilIdle()
+
+        assertTrue(passwordUser.uiState.value.showOfflineDialog)
+        assertFalse(passwordUser.uiState.value.isAccountDeleting)
+        assertNull(passwordUser.uiState.value.accountDeletionErrorMsg)
+        assertFalse(passwordUser.uiState.value.signedOut)
+        verify(repository, never()).deleteAccount(any<String>())
+
+        // A Google user is not even asked to confirm with Google.
+        whenever(repository.hasPasswordProvider()).thenReturn(false)
+        val googleUser = newViewModel(networkStatus = offline)
+
+        googleUser.deleteAccount(mock(), credentialManager, "")
+        advanceUntilIdle()
+
+        assertTrue(googleUser.uiState.value.showOfflineDialog)
+        assertFalse(googleUser.uiState.value.signedOut)
+        verifyNoInteractions(credentialManager)
+      }
+
+  @Test
   fun deleteAccount_emailSuccessClearsAccountStateAndSignsOut() =
       runTest(dispatcher) {
         whenever(repository.hasPasswordProvider()).thenReturn(true)

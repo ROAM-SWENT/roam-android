@@ -113,7 +113,8 @@ class SettingsViewModel(
    * Requests account deletion via the password provider when linked, or obtains a Google credential
    * using [context] and [credentialManager]. [currentPassword] is required for the password path.
    * Success clears local interests and pending achievement evaluation, then publishes signed-out
-   * state. Failures are exposed as localized feedback.
+   * state. Failures are exposed as localized feedback. Offline, nothing starts, not even the Google
+   * check, and [SettingsUIState.showOfflineDialog] is set.
    */
   fun deleteAccount(
       context: Context,
@@ -125,6 +126,10 @@ class SettingsViewModel(
       _uiState.update {
         it.copy(accountDeletionErrorMsg = R.string.settings_delete_account_password_required)
       }
+      return
+    }
+    if (!networkStatus.isOnline()) {
+      _uiState.update { it.copy(showOfflineDialog = true, accountDeletionErrorMsg = null) }
       return
     }
 

@@ -1338,6 +1338,31 @@ class SettingsScreenTest {
 
   @Test
   @Config(qualifiers = "w320dp")
+  fun deleteAccountDialog_offlineShowsTheOfflineDialogAndKeepsTheDeleteDialog() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_button)
+        .performScrollTo()
+        .performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_password_field)
+        .performTextInput("current-password")
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_confirm).performClick()
+
+    state.value = state.value.copy(showOfflineDialog = true)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    verify(viewModel).dismissOfflineDialog()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
   fun deleteAccountDialog_emailAccountSubmitsShowsFailureAndDismisses() {
     val viewModel = mock<SettingsViewModel>()
     val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
