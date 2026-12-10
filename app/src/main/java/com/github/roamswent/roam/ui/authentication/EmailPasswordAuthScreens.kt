@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.authentication
@@ -96,9 +97,7 @@ fun SignUpScreen(
       uiState.errorMsg?.let { error ->
         Spacer(Modifier.height(8.dp))
         Text(
-            text =
-                error.formatArg?.let { stringResource(error.messageRes, it) }
-                    ?: stringResource(error.messageRes),
+            text = stringResource(error.messageRes),
             color = MaterialTheme.colorScheme.error,
         )
       }
@@ -152,9 +151,7 @@ fun EmailVerificationScreen(
       uiState.errorMsg?.let { error ->
         Spacer(Modifier.height(8.dp))
         Text(
-            text =
-                error.formatArg?.let { stringResource(error.messageRes, it) }
-                    ?: stringResource(error.messageRes),
+            text = stringResource(error.messageRes),
             color = MaterialTheme.colorScheme.error,
         )
       }
@@ -225,9 +222,7 @@ fun ForgotPasswordScreen(
       uiState.passwordResetError?.let { error ->
         Spacer(Modifier.height(8.dp))
         Text(
-            text =
-                error.formatArg?.let { stringResource(error.messageRes, it) }
-                    ?: stringResource(error.messageRes),
+            text = stringResource(error.messageRes),
             color = MaterialTheme.colorScheme.error,
         )
       }

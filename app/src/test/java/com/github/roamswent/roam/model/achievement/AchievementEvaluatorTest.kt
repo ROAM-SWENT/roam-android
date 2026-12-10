@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Mistral Vibe <noreply@mistral.ai>
 
 package com.github.roamswent.roam.model.achievement
 
@@ -346,6 +347,282 @@ class AchievementEvaluatorTest {
   }
 
   @Test
+  fun evaluateAndUnlock_mergesCloudConfirmedUnlocksWhenPostLoopReadServesStaleCache() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns
+        listOf(guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS))
+    coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+    // Brand-new user: the initial read and the post-loop read both serve an empty stale cache.
+    coEvery { achievementRepo.getUnlockedAchievements() } returnsMany
+        listOf(emptyList(), emptyList())
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } returns
+        UnlockAchievementResult.UNLOCKED
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_SHARE) } returns
+        UnlockAchievementResult.ALREADY_UNLOCKED
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND) } returns
+        UnlockAchievementResult.UNLOCKED
+    val clockMillis = 123_456L
+
+    val evaluator =
+        DefaultAchievementEvaluator(
+            achievementRepo,
+            savedGuideRepo,
+            friendRepo,
+            clock = { clockMillis },
+        )
+    val result = evaluator.evaluateAndUnlock()
+
+    for (id in
+        listOf(
+            AchievementCatalog.ID_FIRST_DISCOVERY,
+            AchievementCatalog.ID_FIRST_SHARE,
+            AchievementCatalog.ID_FIRST_FRIEND,
+        )) {
+      val item = result.progress.single { it.definition.id == id }
+      assertTrue("Expected $id to be unlocked", item.isUnlocked)
+      assertEquals(clockMillis, item.unlockedAtMillis)
+    }
+    // The ALREADY_UNLOCKED confirmation must not be reported as newly unlocked.
+    assertEquals(
+        listOf(AchievementCatalog.ID_FIRST_DISCOVERY, AchievementCatalog.ID_FIRST_FRIEND),
+        result.newlyUnlocked.map { it.id },
+    )
+    assertFalse(
+        result.progress.single { it.definition.id == AchievementCatalog.ID_MONUMENTS_5 }.isUnlocked,
+    )
+    coVerify(exactly = 2) { achievementRepo.getUnlockedAchievements() }
+  }
+
+  @Test
+  fun evaluateAndUnlock_fallsBackToInitialUnlocksWhenPostLoopReadFails() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    val initialUnlocked = listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 1_000L))
+    coEvery { savedGuideRepo.getSavedGuides() } returns
+        listOf(guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS))
+    coEvery { friendRepo.getFriends() } returns emptyList()
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        initialUnlocked andThenThrows
+        AchievementRepositoryException.FirestoreFailure(IllegalStateException("read failed"))
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_SHARE) } returns
+        UnlockAchievementResult.UNLOCKED
+    val clockMillis = 555L
+
+    val evaluator =
+        DefaultAchievementEvaluator(
+            achievementRepo,
+            savedGuideRepo,
+            friendRepo,
+            clock = { clockMillis },
+        )
+    val result = evaluator.evaluateAndUnlock()
+
+    assertEquals(
+        1_000L,
+        result.progress
+            .single { it.definition.id == AchievementCatalog.ID_FIRST_DISCOVERY }
+            .unlockedAtMillis,
+    )
+    val firstShareProgress =
+        result.progress.single { it.definition.id == AchievementCatalog.ID_FIRST_SHARE }
+    assertTrue(firstShareProgress.isUnlocked)
+    assertEquals(clockMillis, firstShareProgress.unlockedAtMillis)
+    assertEquals(
+        listOf(AchievementCatalog.ID_FIRST_SHARE),
+        result.newlyUnlocked.map { it.id },
+    )
+  }
+
+  @Test
+  fun evaluateAndUnlock_propagatesCancellationFromPostLoopRead() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns listOf(guide("g1", "Eiffel Tower"))
+    coEvery { friendRepo.getFriends() } returns emptyList()
+    val cancel = CancellationException("read cancelled")
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        emptyList<UnlockedAchievement>() andThenThrows
+        cancel
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } returns
+        UnlockAchievementResult.UNLOCKED
+
+    val evaluator =
+        DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo, clock = { 1L })
+    val caught =
+        try {
+          evaluator.evaluateAndUnlock()
+          null
+        } catch (exception: Throwable) {
+          exception
+        }
+
+    assertSame(cancel, caught)
+    coVerify(exactly = 1) {
+      achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY)
+    }
+  }
+
+  @Test
+  fun evaluateAndUnlock_continuesPastSingleCandidateFirestoreFailureAndMergesConfirmedIds() =
+      runTest {
+        val achievementRepo = mockk<AchievementRepository>()
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } returns
+            listOf(guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS))
+        coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+        coEvery { achievementRepo.getUnlockedAchievements() } returnsMany
+            listOf(
+                emptyList(),
+                // Fresh for first_share but stale for first_friend, exercising both merge sides.
+                listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_SHARE, 5_000L)),
+            )
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } throws
+            AchievementRepositoryException.FirestoreFailure(IllegalStateException("candidate 1"))
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_SHARE) } returns
+            UnlockAchievementResult.UNLOCKED
+        coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND) } returns
+            UnlockAchievementResult.UNLOCKED
+        val clockMillis = 999L
+
+        val evaluator =
+            DefaultAchievementEvaluator(
+                achievementRepo,
+                savedGuideRepo,
+                friendRepo,
+                clock = { clockMillis },
+            )
+        val result = evaluator.evaluateAndUnlock()
+
+        assertEquals(
+            listOf(AchievementCatalog.ID_FIRST_SHARE, AchievementCatalog.ID_FIRST_FRIEND),
+            result.newlyUnlocked.map { it.id },
+        )
+        val firstDiscovery =
+            result.progress.single { it.definition.id == AchievementCatalog.ID_FIRST_DISCOVERY }
+        assertFalse(firstDiscovery.isUnlocked)
+        assertNull(firstDiscovery.unlockedAtMillis)
+        assertEquals(
+            5_000L,
+            result.progress
+                .single { it.definition.id == AchievementCatalog.ID_FIRST_SHARE }
+                .unlockedAtMillis,
+        )
+        val firstFriend =
+            result.progress.single { it.definition.id == AchievementCatalog.ID_FIRST_FRIEND }
+        assertTrue(firstFriend.isUnlocked)
+        assertEquals(clockMillis, firstFriend.unlockedAtMillis)
+        coVerify(exactly = 1) {
+          achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY)
+          achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_SHARE)
+          achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND)
+        }
+      }
+
+  @Test
+  fun evaluateAndUnlock_rethrowsFirstFirestoreFailureWhenNoCandidateIsConfirmed() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns
+        listOf(guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS))
+    coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+    coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+    val firstFailure =
+        AchievementRepositoryException.FirestoreFailure(IllegalStateException("candidate 1"))
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY) } throws
+        firstFailure
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_SHARE) } throws
+        AchievementRepositoryException.FirestoreFailure(IllegalStateException("candidate 2"))
+    coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND) } throws
+        AchievementRepositoryException.FirestoreFailure(IllegalStateException("candidate 3"))
+
+    val evaluator =
+        DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo, clock = { 1L })
+    val caught =
+        try {
+          evaluator.evaluateAndUnlock()
+          null
+        } catch (exception: Throwable) {
+          exception
+        }
+
+    assertSame(firstFailure, caught)
+    coVerify(exactly = 1) {
+      achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_DISCOVERY)
+      achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_SHARE)
+      achievementRepo.unlockAchievement(AchievementCatalog.ID_FIRST_FRIEND)
+    }
+    // Zero confirmed candidates means no post-loop read.
+    coVerify(exactly = 1) { achievementRepo.getUnlockedAchievements() }
+  }
+
+  @Test
+  fun evaluateAndUnlock_abortsLoopImmediatelyOnNonFirestoreFailure() = runTest {
+    val failures =
+        listOf(
+            AchievementRepositoryException.UnauthenticatedUser(),
+            AchievementRepositoryException.UnknownAchievementId("unknown_id"),
+            CancellationException("cancelled"),
+        )
+
+    for (failure in failures) {
+      val achievementRepo = mockk<AchievementRepository>()
+      val savedGuideRepo = mockk<SavedGuideRepository>()
+      val friendRepo = mockk<FriendRepository>()
+      coEvery { savedGuideRepo.getSavedGuides() } returns
+          listOf(guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS))
+      coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+      coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+      coEvery { achievementRepo.unlockAchievement(any()) } throws failure
+
+      val evaluator =
+          DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo, clock = { 1L })
+      val caught =
+          try {
+            evaluator.evaluateAndUnlock()
+            null
+          } catch (exception: Throwable) {
+            exception
+          }
+
+      assertSame("Expected ${failure.javaClass.simpleName} to propagate", failure, caught)
+      // The first candidate (first_discovery) fails; later candidates must never be attempted.
+      coVerify(exactly = 1) { achievementRepo.unlockAchievement(any()) }
+      coVerify(exactly = 1) { achievementRepo.getUnlockedAchievements() }
+    }
+  }
+
+  @Test
+  fun evaluateAndUnlock_skipsPostLoopReadWhenEveryCandidateIsSkippedAsRequirementsNotMet() =
+      runTest {
+        val achievementRepo = mockk<AchievementRepository>()
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } returns
+            listOf(guide("g1", "Eiffel Tower", audience = ShareAudience.ALL_FRIENDS))
+        coEvery { friendRepo.getFriends() } returns listOf(Friendship("p1", "f1"))
+        coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+        coEvery { achievementRepo.unlockAchievement(any()) } throws
+            AchievementRepositoryException.RequirementsNotMet(
+                AchievementCatalog.ID_FIRST_DISCOVERY,
+            )
+
+        val evaluator =
+            DefaultAchievementEvaluator(achievementRepo, savedGuideRepo, friendRepo, clock = { 1L })
+        val result = evaluator.evaluateAndUnlock()
+
+        assertTrue(result.newlyUnlocked.isEmpty())
+        assertTrue(result.progress.none { it.isUnlocked })
+        coVerify(exactly = 3) { achievementRepo.unlockAchievement(any()) }
+        coVerify(exactly = 1) { achievementRepo.getUnlockedAchievements() }
+      }
+
+  @Test
   fun evaluateAndUnlock_skipsIneligibleCandidateAndStillUnlocksEarlierAndSubsequentCandidates() =
       runTest {
         val achievementRepo = mockk<AchievementRepository>()
@@ -502,6 +779,42 @@ class AchievementEvaluatorTest {
     assertEquals(1, providerCalls)
     coVerify(exactly = 2) { delegate.getProgress() }
     coVerify(exactly = 1) { delegate.evaluateAndUnlock() }
+  }
+
+  @Test
+  fun warmUp_isForwardedToTheRepositoryAndThroughTheLazyEvaluator() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    coEvery { achievementRepo.warmUp() } returns Unit
+    val evaluator =
+        DefaultAchievementEvaluator(achievementRepo, mockk<SavedGuideRepository>(), mockk())
+
+    AchievementEvaluatorProvider { evaluator }.asLazyEvaluator().warmUp()
+
+    coVerify(exactly = 1) { achievementRepo.warmUp() }
+  }
+
+  @Test
+  fun warmUp_doesNothingByDefault() = runTest {
+    val repository =
+        object : AchievementRepository {
+          override suspend fun unlockAchievement(achievementId: String) = error("not called")
+
+          override suspend fun getUnlockedAchievements() = error("not called")
+
+          override fun observeUnlockedAchievements() = error("not called")
+
+          override suspend fun getUnlockedAchievementsForUser(userUid: String) = error("not called")
+        }
+    val evaluator =
+        object : AchievementEvaluator {
+          override suspend fun getProgress() = error("not called")
+
+          override suspend fun evaluateAndUnlock() = error("not called")
+        }
+
+    // Neither default touches anything the implementation provides.
+    repository.warmUp()
+    evaluator.warmUp()
   }
 
   @Test

@@ -61,6 +61,7 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.interests.UserInterestCategories
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
 import com.github.roamswent.roam.ui.collection.GuideSharingDialog
@@ -93,12 +94,18 @@ fun ScanReviewScreen(
     isGalleryImage: Boolean = false,
     modifier: Modifier = Modifier,
     isFavorite: Boolean? = null,
+    showSaveError: Boolean = false,
+    onSaveErrorShown: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
     showFavoriteError: Boolean = false,
     onFavoriteErrorShown: () -> Unit = {},
+    showRewardUnavailable: Boolean = false,
+    onRewardUnavailableShown: () -> Unit = {},
     exploreOptIn: ExploreOptInUiState? = null,
     onShowInExploreChange: (Boolean) -> Unit = {},
     exploreUnavailableReason: ExploreUnavailableReason? = null,
+    isOnline: Boolean = true,
+    onOpenInExplore: ((Coordinates) -> Unit)? = null,
     shareSettings: MonumentShareSettings = MonumentShareSettings(),
     sharingRecipients: List<CollectionFriend> = emptyList(),
     sharingFriends: List<CollectionFriend> = emptyList(),
@@ -123,13 +130,19 @@ fun ScanReviewScreen(
           onHomeClick()
         },
         isFavorite = isFavorite,
+        showSaveError = showSaveError,
+        onSaveErrorShown = onSaveErrorShown,
         onFavoriteClick = onFavoriteClick,
         showFavoriteError = showFavoriteError,
         onFavoriteErrorShown = onFavoriteErrorShown,
+        showRewardUnavailable = showRewardUnavailable,
+        onRewardUnavailableShown = onRewardUnavailableShown,
         exploreOptIn = exploreOptIn,
         onShowInExploreChange = onShowInExploreChange,
         exploreUnavailableReason = exploreUnavailableReason,
         isGalleryImage = isGalleryImage,
+        isOnline = isOnline,
+        onOpenInExplore = onOpenInExplore,
         sharingState =
             MonumentDetailSharingState(
                 settings = shareSettings,

@@ -80,6 +80,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.newestFirst
 import com.github.roamswent.roam.model.interests.SharedPreferencesUserInterestsRepository
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
@@ -91,6 +92,8 @@ import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileChange
+import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.profile.UserProfile
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
@@ -104,19 +107,27 @@ import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.AuthUIState
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
+import com.github.roamswent.roam.ui.explore.ExploreBitmapDescriptorShadow
+import com.github.roamswent.roam.ui.explore.ExploreCameraUpdateShadow
+import com.github.roamswent.roam.ui.explore.ExploreMapViewShadow
 import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.home.RefreshProfileOnResume
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotificationData
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotifications
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationParser
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
+import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.profile.ActivityCalendar
 import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
 import com.github.roamswent.roam.ui.settings.SettingsUIState
 import com.github.roamswent.roam.ui.settings.SettingsViewModel
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.UiSettings
+import com.google.android.gms.maps.model.Marker
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.coEvery
@@ -153,13 +164,18 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify as verifyMockito
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
@@ -390,6 +406,56 @@ class MainActivityNavigationTest {
     }
     composeTestRule.onNodeWithTag(C.Tag.email_verification_screen_container).assertIsDisplayed()
     waitForGone(C.Tag.home_screen_container)
+  }
+
+  @Test
+  fun emailVerificationInvokesSignedInTestOverrideWhenVerified() {
+    val authState = MutableStateFlow(AuthUIState(user = mockEmailUser()))
+    val authViewModel = mock<SignInViewModel>()
+    whenever(authViewModel.uiState).thenReturn(authState)
+    doAnswer {
+          it.getArgument<() -> Unit>(0).invoke()
+          Unit
+        }
+        .whenever(authViewModel)
+        .checkEmailVerification(any())
+    var signedInController: LocationPermissionController? = null
+    renderApp(
+        authState,
+        authViewModelOverride = authViewModel,
+        onSignedInOverride = { signedInController = it },
+    )
+
+    waitAndAssertDisplayed(C.Tag.email_verification_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.email_verification_check).performClick()
+
+    composeTestRule.runOnIdle { assertNotNull(signedInController) }
+    verifyMockito(authViewModel).checkEmailVerification(any())
+  }
+
+  @Test
+  fun emailVerificationBackSignsOutAndClearsTheBackStack() {
+    val authState = MutableStateFlow(AuthUIState(user = mockEmailUser()))
+    val authViewModel = mock<SignInViewModel>()
+    whenever(authViewModel.uiState).thenReturn(authState)
+    lateinit var navController: NavHostController
+    renderApp(
+        authState,
+        authViewModelOverride = authViewModel,
+        onNavControllerReady = { navController = it },
+    )
+
+    waitAndAssertDisplayed(C.Tag.email_verification_screen_container)
+    composeTestRule
+        .onNodeWithText(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.email_verification_back)
+        )
+        .performClick()
+
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+    verifyMockito(authViewModel).signOut()
+    assertEquals(listOf(Routes.SignIn), backStackRoutes(navController))
   }
 
   /** Notification deep links wait for authentication, then open the Friends tab. */
@@ -730,9 +796,10 @@ class MainActivityNavigationTest {
 
     waitAndAssertDisplayed(C.Tag.register_profile_screen_container)
     composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
-    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == failure.localizedMessage }
+    val expectedMessage = composeTestRule.activity.getString(R.string.settings_error_sign_out)
+    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == expectedMessage }
 
-    assertEquals(failure.localizedMessage, ShadowToast.getTextOfLatestToast())
+    assertEquals(expectedMessage, ShadowToast.getTextOfLatestToast())
     composeTestRule.onNodeWithTag(C.Tag.register_profile_screen_container).assertIsDisplayed()
     assertTrue(
         composeTestRule
@@ -757,20 +824,20 @@ class MainActivityNavigationTest {
   }
 
   @Test
-  fun profileCheckFailureShowsRepositoryMessageToast() {
-    val failureMessage = "Unable to check profile"
+  fun profileCheckFailureShowsTranslatedToastInsteadOfRepositoryMessage() {
     val repository =
         TestPublicProfileRepository(
-            profileCheckFailure = IllegalStateException(failureMessage),
+            profileCheckFailure = IllegalStateException("Unable to check profile"),
         )
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride = repository,
     )
+    val expectedMessage = composeTestRule.activity.getString(R.string.register_profile_check_error)
 
-    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == failureMessage }
+    composeTestRule.waitUntil { ShadowToast.getTextOfLatestToast() == expectedMessage }
 
-    assertEquals(failureMessage, ShadowToast.getTextOfLatestToast())
+    assertEquals(expectedMessage, ShadowToast.getTextOfLatestToast())
   }
 
   @Test
@@ -794,9 +861,11 @@ class MainActivityNavigationTest {
         .onNodeWithText(composeTestRule.activity.getString(R.string.register_profile_error))
         .assertIsDisplayed()
 
-    repository.registrationFailure = IllegalStateException("That username is already taken.")
+    repository.registrationFailure = PublicProfileException.UsernameTaken()
     submitButton.performClick()
-    composeTestRule.onNodeWithText("That username is already taken.").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(composeTestRule.activity.getString(R.string.settings_username_error_taken))
+        .assertIsDisplayed()
   }
 
   private fun registerProfileAndContinue(repository: TestPublicProfileRepository) {
@@ -1050,6 +1119,71 @@ class MainActivityNavigationTest {
     assertEquals(selectedImageUri.toString(), arguments.getString("uri"))
     assertTrue(arguments.getBoolean("gallery"))
     assertTrue(arguments.getBoolean("fromCollection"))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(
+      shadows =
+          [
+              ExploreMapViewShadow::class,
+              ExploreCameraUpdateShadow::class,
+              ExploreBitmapDescriptorShadow::class,
+          ]
+  )
+  fun tappingTheSavedGuideMapOpensExploreAtTheMonumentAndBackReturnsToTheGuide() {
+    val map = mock<GoogleMap>()
+    whenever(map.uiSettings).thenReturn(mock<UiSettings>())
+    whenever(map.addMarker(any())).thenReturn(mock<Marker>())
+    doAnswer { invocation ->
+          invocation.getArgument<GoogleMap.OnMapLoadedCallback?>(0)?.onMapLoaded()
+          null
+        }
+        .whenever(map)
+        .setOnMapLoadedCallback(anyOrNull())
+    ExploreMapViewShadow.map = map
+    ExploreBitmapDescriptorShadow.failDescriptorCreation = false
+    lateinit var navController: NavHostController
+    val location = Coordinates(48.85826, 2.29450)
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "Built in 1889.",
+            facts = emptyList(),
+            culture = "A landmark in Paris.",
+            monumentLocation = location,
+        )
+    showAuthenticatedHome(
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(listOf(guide)),
+        isOnlineOverride = true,
+    )
+    composeTestRule.runOnIdle { navController.navigate(Routes.Collection) }
+    waitAndAssertDisplayed(C.Tag.collection_grid)
+    composeTestRule.onNodeWithTag(C.Tag.collection_card).performClick()
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map).performScrollTo().performClick()
+
+    waitAndAssertDisplayed(C.Tag.explore_screen_container)
+    composeTestRule.runOnIdle {
+      assertEquals(Routes.Explore, navController.currentDestination?.route)
+      assertArrayEquals(
+          doubleArrayOf(location.latitude, location.longitude),
+          navController.currentBackStackEntry
+              ?.savedStateHandle
+              ?.get(Routes.ExploreMonumentLocation),
+          0.0,
+      )
+    }
+
+    composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map).performScrollTo().assertIsDisplayed()
   }
 
   @Test
@@ -2048,6 +2182,45 @@ class MainActivityNavigationTest {
   }
 
   @Test
+  fun scanReviewWithValidImageDisplaysWithoutTestOverrides() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val auth = mockk<FirebaseAuth>(relaxed = true)
+    val navController = arrayOfNulls<NavHostController>(1)
+    val imageFile = File.createTempFile("scan-review", ".jpg", composeTestRule.activity.cacheDir)
+    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    imageFile.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+    bitmap.recycle()
+
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns auth
+      every { auth.currentUser } returns null
+
+      renderApp(
+          MutableStateFlow(AuthUIState()),
+          onNavControllerReady = { navController[0] = it },
+          useTestOverrides = false,
+      )
+      composeTestRule.runOnIdle {
+        checkNotNull(navController[0])
+            .navigate("${Routes.ScanReview}?uri=${Uri.encode(Uri.fromFile(imageFile).toString())}")
+      }
+
+      waitAndAssertDisplayed(C.Tag.scan_review_screen)
+      composeTestRule.onNodeWithTag(C.Tag.scan_review_photo).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(C.Tag.scan_retake_button).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).assertIsDisplayed()
+    } finally {
+      imageFile.delete()
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
+  }
+
+  @Test
   fun mainActivityCreatesComposeContent() {
     val authViewModel = mock<SignInViewModel>()
     whenever(authViewModel.uiState).thenReturn(MutableStateFlow(AuthUIState()))
@@ -2319,6 +2492,50 @@ class MainActivityNavigationTest {
     )
   }
 
+  /**
+   * Issue #394: an avatar removal whose Firestore write is still pending when Settings is popped
+   * updates Home as soon as the write commits, without Settings being composed or a resume.
+   */
+  @Test
+  fun avatarRemovalCommittingAfterLeavingSettingsUpdatesHome() {
+    HomeViewModel.clearProfileCacheForTests()
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val repository =
+        TestPublicProfileRepository(
+            initialProfile =
+                PublicProfile("test-user", "test_user", avatarBytes = pngAvatarBytes()),
+        )
+    lateinit var navController: NavHostController
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser(displayName = "Test User"))),
+        onNavControllerReady = { navController = it },
+        savedGuideRepository = FakeSavedGuideRepository(),
+        publicProfileRepositoryOverride = repository,
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    // Home shows the profile photo, not the fallback initial.
+    composeTestRule.waitUntil { profileBubbleTexts().isEmpty() }
+
+    // Open Settings, then leave it while the avatar removal write is still in flight.
+    composeTestRule.runOnIdle { navController.navigate(Routes.Settings) }
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnIdle {
+      assertEquals(Routes.Settings, navController.currentDestination?.route)
+    }
+    composeTestRule.runOnIdle { navController.popBackStack() }
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.waitForIdle()
+
+    // The removal commits now, with Settings long gone from composition.
+    composeTestRule.runOnIdle {
+      repository.commitProfileChange(PublicProfileChange.AvatarUpdated("test-user", null))
+    }
+
+    // Home falls back to the profile initial, without any activity resume.
+    composeTestRule.waitUntil { profileBubbleTexts().isNotEmpty() }
+    assertEquals(listOf("T"), profileBubbleTexts())
+  }
+
   private fun assertAvatarRefreshOnResume(
       initialAvatar: ByteArray?,
       updatedAvatar: ByteArray?,
@@ -2565,6 +2782,7 @@ class MainActivityNavigationTest {
                               username = "Alice",
                               verifiedMonumentCount = 9,
                           ),
+                      acceptedFriendCount = 5,
                       showcase =
                           listOf(
                               FriendShowcaseEntry(
@@ -2599,6 +2817,7 @@ class MainActivityNavigationTest {
     waitAndAssertDisplayed(C.Tag.friend_profile_screen)
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).assertTextEquals("Alice's profile")
     composeTestRule.onNodeWithText("9").assertIsDisplayed()
+    composeTestRule.onNodeWithText("5").assertIsDisplayed()
     composeTestRule.onNodeWithText("Louvre").assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.dock_container).assertIsDisplayed()
     assertEquals(Routes.FriendProfilePattern, navController[0]?.currentDestination?.route)
@@ -2686,6 +2905,182 @@ class MainActivityNavigationTest {
       unmockkStatic(FirebaseAuth::class)
       unmockkObject(RoamFirestore)
     }
+  }
+
+  @Test
+  fun friendProfileLoadFailureShowsLocalizedErrorWithoutTestOverrides() {
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val auth = mockk<FirebaseAuth>(relaxed = true)
+    val navController = arrayOfNulls<NavHostController>(1)
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    mockkConstructor(FirestoreFriendProfileRepository::class)
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns auth
+      every { auth.currentUser } returns null
+      coEvery {
+        anyConstructed<FirestoreFriendProfileRepository>().getFriendProfile("friend-uid")
+      } throws IllegalStateException("profile load failed")
+      coEvery {
+        anyConstructed<FirestoreFriendProfileRepository>().getShowcasedGuide(any(), any())
+      } returns null
+
+      renderApp(
+          MutableStateFlow(AuthUIState()),
+          onNavControllerReady = { navController[0] = it },
+          useTestOverrides = false,
+      )
+      composeTestRule.runOnIdle { checkNotNull(navController[0]).navigate(Routes.Friends) }
+      waitAndAssertDisplayed(C.Tag.friends_screen_container)
+      composeTestRule.runOnIdle {
+        checkNotNull(navController[0]).navigate(Routes.friendProfile("friend-uid", "Alice"))
+      }
+
+      waitAndAssertDisplayed(C.Tag.friend_profile_error)
+      composeTestRule
+          .onNodeWithText(composeTestRule.activity.getString(R.string.friend_profile_error))
+          .assertIsDisplayed()
+
+      composeTestRule.runOnIdle {
+        checkNotNull(navController[0]).navigate(Routes.friendCollection("friend-uid", "Alice"))
+      }
+      waitAndAssertDisplayed(C.Tag.collection_screen)
+      composeTestRule.runOnIdle {
+        checkNotNull(navController[0])
+            .navigate(Routes.sharedMonumentDetail("friend-uid", "guide-1"))
+      }
+      composeTestRule.waitUntil(timeoutMillis = 10_000) {
+        navController[0]?.currentDestination?.route == Routes.SharedMonumentDetailPattern
+      }
+      composeTestRule.runOnIdle {
+        checkNotNull(navController[0]).navigate(Routes.showcasedGuide("friend-uid", "guide-1"))
+      }
+      composeTestRule.waitUntil(timeoutMillis = 10_000) {
+        navController[0]?.currentDestination?.route == Routes.ShowcasedGuidePattern
+      }
+    } finally {
+      unmockkConstructor(FirestoreFriendProfileRepository::class)
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
+  }
+
+  @Test
+  fun friendProfileWishlistFailureShowsLocalizedError() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendProfileRepository = mockk<FriendProfileRepository>()
+    val wishlistRepository = mockk<WishlistRepository>()
+    coEvery { friendProfileRepository.getFriendProfile("friend-uid") } returns
+        FriendProfileData(
+            profile = PublicProfile("friend-uid", "Alice"),
+            showcase =
+                listOf(
+                    FriendShowcaseEntry(
+                        id = "guide-1",
+                        title = "Louvre",
+                        location = "Paris, France",
+                        wishlistKey = "friend-uid:guide-1",
+                    )
+                ),
+        )
+    coEvery { wishlistRepository.isWishlisted(any()) } returns false
+    coEvery { wishlistRepository.addToWishlist(any()) } throws
+        IllegalStateException("wishlist update failed")
+
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        onNavControllerReady = { navController[0] = it },
+        friendProfileRepository = friendProfileRepository,
+        wishlistRepository = wishlistRepository,
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.runOnIdle {
+      checkNotNull(navController[0]).navigate(Routes.friendProfile("friend-uid", "Alice"))
+    }
+    waitAndAssertDisplayed(C.Tag.friend_profile_showcase_card)
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.friend_profile_wishlist_button)
+        .performScrollTo()
+        .performClick()
+
+    waitAndAssertDisplayed(C.Tag.friend_profile_wishlist_error)
+    composeTestRule
+        .onNodeWithText(composeTestRule.activity.getString(R.string.friend_profile_wishlist_error))
+        .assertIsDisplayed()
+  }
+
+  /**
+   * Issue #394: the friend profile route reads the avatar passed through the navigation saved state
+   * only while the friend profile is still loading. Once the loaded profile has no avatar bytes,
+   * the screen must fall back to the initial instead of showing the stale saved-state avatar.
+   */
+  @Test
+  fun friendProfileUsesSavedStateAvatarOnlyWhileProfileIsLoading() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendRepository = mockk<FriendRepository>()
+    coEvery { friendRepository.getFriends() } returns listOf(Friendship("f", "friend-uid"))
+    coEvery { friendRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendRepository.getBlockedUids() } returns emptySet()
+    val friendProfileData = CompletableDeferred<FriendProfileData>()
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        publicProfileRepositoryOverride =
+            TestPublicProfileRepository(
+                profiles =
+                    mapOf(
+                        "friend-uid" to
+                            PublicProfile(
+                                uid = "friend-uid",
+                                username = "Alice",
+                                avatarBytes = pngAvatarBytes(),
+                            )
+                    ),
+            ),
+        friendRepository = friendRepository,
+        friendProfileRepository =
+            object : FriendProfileRepository {
+              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
+                  friendProfileData.await()
+
+              override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? =
+                  null
+            },
+        wishlistRepository = FakeWishlistRepository(),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.dock_tab_friends).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithTag(C.Tag.friends_friend_row).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).performClick()
+
+    // The friend profile is loading: the avatar argument comes from the saved state.
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_loading)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    friendProfileData.complete(
+        FriendProfileData(
+            profile = PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9),
+            showcase = emptyList(),
+        )
+    )
+
+    // The loaded profile has no avatar bytes, so the initial must replace the stale saved-state
+    // avatar instead of the pre-fix fallback to the bytes passed from the friends list.
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule.onAllNodesWithText("A").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("A").assertIsDisplayed()
   }
 
   @Test
@@ -3214,6 +3609,8 @@ class MainActivityNavigationTest {
   private fun renderApp(
       authState: MutableStateFlow<AuthUIState>,
       onSignInClickOverride: ((() -> Unit) -> Unit)? = null,
+      onSignedInOverride: ((LocationPermissionController) -> Unit)? = null,
+      authViewModelOverride: SignInViewModel? = null,
       onNavControllerReady: (NavHostController) -> Unit = {},
       settingsViewModel: SettingsViewModel? = null,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
@@ -3231,8 +3628,9 @@ class MainActivityNavigationTest {
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       showcaseRepository: ShowcaseRepository? = null,
+      useTestOverrides: Boolean = true,
   ) {
-    val authViewModel = mock<SignInViewModel>()
+    val authViewModel = authViewModelOverride ?: mock()
     whenever(authViewModel.uiState).thenReturn(authState)
     val friends =
         friendRepository
@@ -3274,24 +3672,27 @@ class MainActivityNavigationTest {
               authViewModel,
               navController = navController,
               testOverrides =
-                  RoamAppTestOverrides(
-                      captureSender = captureSender,
-                      onSignInClick = onSignInClickOverride,
-                      settingsViewModel = settingsViewModel,
-                      profileOverviewViewModel = profileOverviewViewModel,
-                      savedGuideRepository = savedGuideRepository,
-                      isOnline = isOnlineOverride,
-                      publicProfileRepository = publicProfileRepositoryOverride,
-                      privateProfileRepository = privateProfileRepository,
-                      notificationInstallationRepository =
-                          notificationInstallationRepositoryOverride,
-                      monumentSharingRepository = monumentSharingRepository,
-                      friendRepository = friends,
-                      friendProfileRepository = friendProfileRepository,
-                      showcaseRepository = showcaseRepository,
-                      wishlistRepository = wishlistRepository,
-                      authRepository = fakeAuthRepository(authState),
-                  ),
+                  if (useTestOverrides)
+                      RoamAppTestOverrides(
+                          captureSender = captureSender,
+                          onSignInClick = onSignInClickOverride,
+                          onSignedIn = onSignedInOverride,
+                          settingsViewModel = settingsViewModel,
+                          profileOverviewViewModel = profileOverviewViewModel,
+                          savedGuideRepository = savedGuideRepository,
+                          isOnline = isOnlineOverride,
+                          publicProfileRepository = publicProfileRepositoryOverride,
+                          privateProfileRepository = privateProfileRepository,
+                          notificationInstallationRepository =
+                              notificationInstallationRepositoryOverride,
+                          monumentSharingRepository = monumentSharingRepository,
+                          friendRepository = friends,
+                          friendProfileRepository = friendProfileRepository,
+                          showcaseRepository = showcaseRepository,
+                          wishlistRepository = wishlistRepository,
+                          authRepository = fakeAuthRepository(authState),
+                      )
+                  else null,
               notificationNavigationOnLaunch = notificationNavigationOnLaunch,
               notificationNavigationEvents = notificationNavigationEvents,
           )
@@ -3406,12 +3807,20 @@ class MainActivityNavigationTest {
       private val profiles: Map<String, PublicProfile> = emptyMap(),
   ) : PublicProfileRepository {
     private var profile = initialProfile
+    private val profileChanges = MutableSharedFlow<PublicProfileChange>(extraBufferCapacity = 16)
     var registeredUsername: String? = null
       private set
 
     override suspend fun getCurrentProfile(): PublicProfile? {
       profileCheckFailure?.let { throw it }
       return profile
+    }
+
+    override fun observeProfileChanges(): Flow<PublicProfileChange> = profileChanges
+
+    /** Simulates a Firestore write committing the given field-scoped change. */
+    fun commitProfileChange(change: PublicProfileChange) {
+      profileChanges.tryEmit(change)
     }
 
     override suspend fun getProfile(uid: String): PublicProfile? = profiles[uid]

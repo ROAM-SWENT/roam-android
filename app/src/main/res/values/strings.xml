@@ -182,6 +182,7 @@
     <string name="explore_compact_nearby_card">Return to compact Nearby recommendations</string>
     <string name="explore_friends_loading">Loading shared monuments…</string>
     <string name="explore_friends_load_error">Couldn’t load shared monuments.</string>
+    <string name="explore_monuments_load_error">Couldn’t load your monuments.</string>
     <string name="explore_filter_empty">No monuments match these filters.</string>
     <plurals name="explore_summary_monuments">
         <item quantity="one">%d shared monument</item>
@@ -345,9 +346,16 @@
     <string name="scan_review_error_parse">The guide couldn\'t be generated. Please try again.</string>
     <string name="scan_review_error_configuration">The service isn\'t configured correctly.</string>
     <string name="scan_review_error_generic">Something went wrong. Please try again.</string>
+    <string name="scan_capture_error">Couldn’t take the photo. Please try again.</string>
     <string name="sign_in_error_cancelled">Sign-in cancelled.</string>
-    <string name="sign_in_error_credentials">Failed to get credentials: %1$s</string>
-    <string name="sign_in_error_unexpected">Unexpected error: %1$s</string>
+    <string name="sign_in_error_credentials">Couldn’t get your Google account. Please try again.</string>
+    <string name="auth_error_email_in_use">An account already exists with this email.</string>
+    <string name="auth_error_weak_password">This password is too weak. Try a different one.</string>
+    <string name="auth_error_incorrect_credentials">The email or password is incorrect.</string>
+    <string name="auth_error_user_disabled">This account has been disabled.</string>
+    <string name="auth_error_too_many_requests">Too many attempts. Please wait and try again.</string>
+    <string name="auth_error_network">No internet connection. Check your connection and try again.</string>
+    <string name="auth_error_generic">Something went wrong. Please try again.</string>
     <string name="settings_error_profile_load">Unable to load your profile.</string>
     <string name="settings_error_sign_out">Unable to sign out.</string>
     <string name="settings_change_password">Change password</string>
@@ -460,6 +468,8 @@
     <string name="monument_detail_explore_unavailable_no_photo_location">This photo has no location data, so this monument can\'t be added to Explore.</string>
     <string name="monument_detail_explore_unavailable_photo_too_far">This photo doesn\'t seem to have been taken near this monument, so it can\'t be added to Explore.</string>
     <string name="monument_detail_explore_unavailable_too_far">You don\'t seem to be near this monument, so it can\'t be added to Explore.</string>
+    <string name="monument_detail_map_title">Explore nearby</string>
+    <string name="monument_detail_open_map">Open %1$s in Explore</string>
     <string name="monument_detail_continue">Continue</string>
     <string name="monument_detail_share_with_friends">Share with friends</string>
     <string name="monument_detail_manage_sharing">Manage sharing</string>
@@ -476,6 +486,7 @@
     <string name="friends_shared_empty_message">When a friend shares a monument with you, it shows up here and on your Explore map.</string>
     <string name="friends_shared_error">Couldn’t load shared monuments. Pull down to try again.</string>
     <string name="friends_shared_wishlist_error">Couldn’t update your wishlist. Try again.</string>
+    <string name="friends_error_generic">Something went wrong. Please try again.</string>
     <string name="friends_shared_page_description">Page %1$d of %2$d</string>
     <string name="friends_shared_page_number">%1$d</string>
     <string name="friends_shared_previous_page">Previous page</string>
@@ -588,6 +599,7 @@
     <string name="monument_detail_tts_open_settings">Open settings</string>
     <string name="monument_detail_tts_dismiss">Dismiss</string>
     <string name="monument_detail_tts_language_fallback">Voice for this guide\'s language isn\'t installed; using default voice.</string>
+    <string name="monument_detail_save_error">Couldn’t save this guide to your collection.</string>
 
     <!-- XP -->
     <string name="xp_level">Level %1$d</string>
@@ -611,4 +623,5 @@
         <item quantity="other">You moved up %1$d places</item>
     </plurals>
     <string name="scan_reward_continue">Continue to your guide</string>
+    <string name="scan_reward_unavailable">Your XP for this scan couldn’t be computed.</string>
 </resources>

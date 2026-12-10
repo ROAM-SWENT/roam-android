@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.profile
@@ -68,10 +69,10 @@ fun RegisterProfileScreen(viewModel: RegisterProfileViewModel, onCancel: () -> U
           enabled = !uiState.isLoading,
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
       )
-      uiState.errorMessage?.let { errorMessage ->
+      uiState.errorMessageRes?.let { messageRes ->
         Spacer(Modifier.height(8.dp))
         Text(
-            text = errorMessage.ifBlank { stringResource(R.string.register_profile_error) },
+            text = stringResource(messageRes),
             color = MaterialTheme.colorScheme.error,
         )
       }

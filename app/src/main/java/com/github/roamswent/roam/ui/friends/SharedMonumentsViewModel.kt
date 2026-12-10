@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
  * @property pageIndex Zero-based index of the current page.
  * @property pageCount Number of pages, at least 1 even when there is no card.
  * @property isLoading Whether the shared monuments are being loaded.
+ * @property isRefreshing Whether the load in progress was started by
+ *   [SharedMonumentsViewModel.refresh], as opposed to the first load.
  * @property error Failure to load the shared monuments, cleared by the next load.
  * @property wishlistError Whether the last wishlist change failed, until [clearWishlistError].
  */
@@ -45,6 +47,7 @@ data class SharedMonumentsUiState(
     val pageIndex: Int = 0,
     val pageCount: Int = 1,
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val error: Exception? = null,
     val wishlistError: Boolean = false,
 ) {
@@ -91,6 +94,7 @@ internal class SharedMonumentsViewModel(
   private var pageIndex = 0
   private var error: Exception? = null
   private var isLoading = true
+  private var isRefreshing = false
   private var wishlistError = false
   private var loadJob: Job? = null
   private var localityJob: Job? = null
@@ -107,17 +111,20 @@ internal class SharedMonumentsViewModel(
             publish()
           }
     }
-    refresh()
+    load(isRefresh = false)
   }
 
-  /** Reloads the shared monuments, unless a load is already running. */
   /**
-   * Reloads shares and orders them by most recent share time. An active load absorbs duplicate
-   * requests. A failed refresh preserves the previous entries and exposes the error.
+   * Reloads shares on the user's request, unless a load is already running (an active load absorbs
+   * duplicate requests). Only such a load is exposed as [SharedMonumentsUiState.isRefreshing]. A
+   * failed refresh preserves the previous entries and exposes the error.
    */
-  fun refresh() {
+  fun refresh() = load(isRefresh = true)
+
+  private fun load(isRefresh: Boolean) {
     if (loadJob?.isActive == true) return
     isLoading = true
+    isRefreshing = isRefresh
     error = null
     publish()
     loadJob = viewModelScope.launch {
@@ -129,6 +136,7 @@ internal class SharedMonumentsViewModel(
         error = exception
       }
       isLoading = false
+      isRefreshing = false
       publish()
     }
   }
@@ -219,6 +227,7 @@ internal class SharedMonumentsViewModel(
           pageIndex = pageIndex,
           pageCount = pageCount(),
           isLoading = isLoading,
+          isRefreshing = isRefreshing,
           error = error,
           wishlistError = wishlistError,
       )

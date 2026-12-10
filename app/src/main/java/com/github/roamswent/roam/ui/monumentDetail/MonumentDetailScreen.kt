@@ -55,6 +55,7 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.tts.TtsError
 import com.github.roamswent.roam.model.tts.TtsPlaybackState
 import com.github.roamswent.roam.resources.C
@@ -96,11 +97,16 @@ data class MonumentDetailSharingState(
 /**
  * Shows a scrolling [guide] beneath a fixed [image]. The favourite heart is shown when [isFavorite]
  * is not null, that is once the guide is in the collection, and [showFavoriteError] shows a
- * snackbar that is reported back with [onFavoriteErrorShown]. The Explore switch is shown only when
- * [exploreOptIn] is not null, and reports changes with [onShowInExploreChange]. Otherwise, when
- * [exploreUnavailableReason] is not null, a message explains why the guide cannot be put on
- * Explore. [isGalleryImage] words both for a gallery photo, located by its own metadata, rather
- * than for a scan located where the user stands.
+ * snackbar that is reported back with [onFavoriteErrorShown]. [showSaveError] likewise tells the
+ * user that a scanned guide could not be saved, reported back with [onSaveErrorShown]. The Explore
+ * switch is shown only when [exploreOptIn] is not null, and reports changes with
+ * [onShowInExploreChange]. Otherwise, when [exploreUnavailableReason] is not null, a message
+ * explains why the guide cannot be put on Explore. [isGalleryImage] words both for a gallery photo,
+ * located by its own metadata, rather than for a scan located where the user stands.
+ *
+ * When [isOnline], [onOpenInExplore] is set and nothing blocks Explore, a small map of the
+ * monument's own position ([MonumentGuide.monumentLocation]) follows the guide, and tapping it
+ * calls [onOpenInExplore] with that position.
  */
 @Composable
 fun MonumentDetailScreen(
@@ -109,13 +115,19 @@ fun MonumentDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     isFavorite: Boolean? = null,
+    showSaveError: Boolean = false,
+    onSaveErrorShown: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
     showFavoriteError: Boolean = false,
     onFavoriteErrorShown: () -> Unit = {},
+    showRewardUnavailable: Boolean = false,
+    onRewardUnavailableShown: () -> Unit = {},
     exploreOptIn: ExploreOptInUiState? = null,
     onShowInExploreChange: (Boolean) -> Unit = {},
     exploreUnavailableReason: ExploreUnavailableReason? = null,
     isGalleryImage: Boolean = false,
+    isOnline: Boolean = true,
+    onOpenInExplore: ((Coordinates) -> Unit)? = null,
     sharingState: MonumentDetailSharingState = MonumentDetailSharingState(),
     onShareClick: () -> Unit = {},
     showSharingError: Boolean = false,
@@ -207,6 +219,20 @@ fun MonumentDetailScreen(
             )
           }
           GuideContent(guide)
+          val monumentLocation = guide.monumentLocation
+          if (
+              isOnline &&
+                  monumentLocation != null &&
+                  onOpenInExplore != null &&
+                  exploreUnavailableReason == null &&
+                  exploreOptIn?.error == null
+          ) {
+            GuideMiniMap(
+                monumentName = guide.monumentName,
+                location = monumentLocation,
+                onOpen = { onOpenInExplore(monumentLocation) },
+            )
+          }
           if (showSharingControls) {
             MonumentDetailSharingStatus(
                 state = sharingState,
@@ -268,7 +294,9 @@ fun MonumentDetailScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val favoriteErrorMessage = stringResource(R.string.collection_favorite_error)
+    val saveErrorMessage = stringResource(R.string.monument_detail_save_error)
     val sharingErrorMessage = stringResource(R.string.collection_share_error)
+    val rewardUnavailableMessage = stringResource(R.string.scan_reward_unavailable)
     val wishlistErrorMessage = stringResource(R.string.collection_wishlist_update_error)
     val wishlistAddedMessage = stringResource(R.string.collection_wishlist_added)
     val wishlistRemovedMessage = stringResource(R.string.collection_wishlist_removed)
@@ -306,10 +334,22 @@ fun MonumentDetailScreen(
         onWishlistErrorShown()
       }
     }
+    LaunchedEffect(showSaveError) {
+      if (showSaveError) {
+        snackbarHostState.showSnackbar(saveErrorMessage)
+        onSaveErrorShown()
+      }
+    }
     LaunchedEffect(showFavoriteError) {
       if (showFavoriteError) {
         snackbarHostState.showSnackbar(favoriteErrorMessage)
         onFavoriteErrorShown()
+      }
+    }
+    LaunchedEffect(showRewardUnavailable) {
+      if (showRewardUnavailable) {
+        snackbarHostState.showSnackbar(rewardUnavailableMessage)
+        onRewardUnavailableShown()
       }
     }
     LaunchedEffect(showSharingError) {

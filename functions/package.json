@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test/friend-request-message.test.mjs test/xp.test.mjs test/achievements.test.mjs",
+    "test": "npm run build && node --test test/friend-request-message.test.mjs test/xp.test.mjs test/achievements.test.mjs test/friend-count.test.mjs",
     "test:integration": "npm run build && firebase emulators:exec --config ../firebase.json --project demo-roam-functions --only auth,firestore \"node test/monument-share-emulator.test.mjs && node test/xp-emulator.test.mjs && node test/achievements-emulator.test.mjs && node test/account-deletion-emulator.test.mjs\""
   },
   "dependencies": {

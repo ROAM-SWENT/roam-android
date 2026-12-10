@@ -60,6 +60,10 @@ data class FriendSearchResult(
  * @property hasLoadedLeaderboard Whether a leaderboard load has finished, successfully or not. It
  *   stays `false` until the Leaderboard segment is first shown, as the leaderboard is only loaded
  *   on demand.
+ * @property isRefreshing Whether the friends load in progress was started by [refresh], as opposed
+ *   to the load on arrival.
+ * @property isLeaderboardRefreshing Whether the leaderboard load in progress was started by
+ *   [refresh], as opposed to the one run when the leaderboard is shown or after a friend change.
  * @property blockedUsers Users blocked by the signed-in user, who can be unblocked. A blocked user
  *   whose profile cannot be loaded is shown with their UID as username.
  * @property blockedUids Raw UIDs blocked by the signed-in user, used to filter search results.
@@ -76,6 +80,7 @@ data class FriendsUiState(
     val outgoingRequests: List<FriendRequest> = emptyList(),
     val searchResults: List<FriendSearchResult> = emptyList(),
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val hasLoaded: Boolean = false,
     val isSearching: Boolean = false,
     val isMutating: Boolean = false,
@@ -84,6 +89,7 @@ data class FriendsUiState(
     val leaderboard: List<LeaderboardEntry> = emptyList(),
     val leaderboardError: Exception? = null,
     val isLeaderboardLoading: Boolean = false,
+    val isLeaderboardRefreshing: Boolean = false,
     val hasLoadedLeaderboard: Boolean = false,
     val currentUserUid: String? = null,
     val newlyUnlockedAchievements: List<AchievementDefinition> = emptyList(),
@@ -138,7 +144,8 @@ class FriendsViewModel(
   /** Reloads what is shown: the leaderboard alone while it is visible, otherwise the friends. */
   fun refresh() {
     if (_uiState.value.isMutating) return
-    if (isLeaderboardVisible) startLeaderboardLoad() else startLoading(forceRefresh = true)
+    if (isLeaderboardVisible) startLeaderboardLoad(isRefresh = true)
+    else startLoading(forceRefresh = true)
   }
 
   /**
@@ -158,7 +165,7 @@ class FriendsViewModel(
   private fun startLoading(forceRefresh: Boolean) {
     if (loadJob?.isActive == true || _uiState.value.isLoading) return
     if (forceRefresh) profileCache.clear()
-    _uiState.update { it.copy(isLoading = true, error = null) }
+    _uiState.update { it.copy(isLoading = true, isRefreshing = forceRefresh, error = null) }
     loadJob = viewModelScope.launch { refreshFriendLists() }
   }
 
@@ -317,10 +324,10 @@ class FriendsViewModel(
    * entries, is exposed as [FriendsUiState.leaderboardError] and leaves the leaderboard stale; it
    * is retried on its next showing like any other. A cancelled load changes nothing.
    */
-  private fun startLeaderboardLoad() {
+  private fun startLeaderboardLoad(isRefresh: Boolean = false) {
     leaderboardJob?.cancel()
     isLeaderboardStale = false
-    _uiState.update { it.copy(isLeaderboardLoading = true) }
+    _uiState.update { it.copy(isLeaderboardLoading = true, isLeaderboardRefreshing = isRefresh) }
     leaderboardJob = viewModelScope.launch {
       try {
         val entries = leaderboardRepository.getFriendsLeaderboard()
@@ -329,6 +336,7 @@ class FriendsViewModel(
               leaderboard = entries,
               leaderboardError = null,
               isLeaderboardLoading = false,
+              isLeaderboardRefreshing = false,
               hasLoadedLeaderboard = true,
           )
         }
@@ -340,6 +348,7 @@ class FriendsViewModel(
           it.copy(
               leaderboardError = exception,
               isLeaderboardLoading = false,
+              isLeaderboardRefreshing = false,
               hasLoadedLeaderboard = true,
           )
         }
@@ -424,6 +433,7 @@ class FriendsViewModel(
                       )
                     },
             isLoading = false,
+            isRefreshing = false,
             hasLoaded = true,
             error = null,
             currentUserUid = selfUid,
@@ -433,7 +443,13 @@ class FriendsViewModel(
       throw exception
     } catch (exception: Exception) {
       _uiState.update {
-        it.copy(isLoading = false, hasLoaded = true, error = exception, currentUserUid = selfUid)
+        it.copy(
+            isLoading = false,
+            isRefreshing = false,
+            hasLoaded = true,
+            error = exception,
+            currentUserUid = selfUid,
+        )
       }
     }
   }

@@ -51,6 +51,7 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.WikidataNearbyLandmarkRepository
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -88,6 +89,8 @@ fun ScanReviewRoute(
     monumentSharingProvider: MonumentSharingProvider? = null,
     xpRepositoryOverride: XpRepository? = null,
     onStartDiscovery: (() -> Unit) -> Unit = { proceed -> proceed() },
+    isOnline: Boolean = true,
+    onOpenInExplore: ((Coordinates) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val capturedImageManager = remember(context) { FileCapturedImageManager(context, Dispatchers.IO) }
@@ -190,6 +193,7 @@ fun ScanReviewRoute(
   val showInterestsPrompt by loadingViewModel.showInterestsPrompt.collectAsState()
   val discoveredGuide by loadingViewModel.discoveredGuide.collectAsState()
   val saveError by loadingViewModel.saveError.collectAsState()
+  val showSaveError by loadingViewModel.showSaveError.collectAsState()
   val isFavorite by loadingViewModel.isFavorite.collectAsState()
   val favoriteError by loadingViewModel.favoriteError.collectAsState()
   val exploreOptIn by loadingViewModel.exploreOptIn.collectAsState()
@@ -197,6 +201,7 @@ fun ScanReviewRoute(
   val shareSettings by loadingViewModel.shareSettings.collectAsState()
   val savedGuideId by loadingViewModel.savedGuideId.collectAsState()
   val scanReward by loadingViewModel.scanReward.collectAsState()
+  val rewardUnavailable by loadingViewModel.rewardUnavailable.collectAsState()
   val sharingError by loadingViewModel.sharingError.collectAsState()
   val isSharing by loadingViewModel.isSharing.collectAsState()
   val sharingFriends by sharingViewModel.uiState.collectAsState()
@@ -294,13 +299,20 @@ fun ScanReviewRoute(
           onSkipInterests = loadingViewModel::onSkipInterests,
           // A guide that could not be saved is not in the collection, so it cannot be a favourite.
           isFavorite = isFavorite.takeIf { saveError == null },
+          showSaveError = showSaveError,
+          onSaveErrorShown = loadingViewModel::clearSaveErrorMessage,
           onFavoriteClick = loadingViewModel::toggleFavorite,
           showFavoriteError = favoriteError != null,
           onFavoriteErrorShown = loadingViewModel::clearFavoriteError,
+          showRewardUnavailable = rewardUnavailable,
+          onRewardUnavailableShown = loadingViewModel::clearRewardUnavailable,
           // A gallery photo is checked against its own EXIF location, never the device's.
           exploreOptIn = exploreOptIn,
           exploreUnavailableReason = exploreUnavailableReason,
           onShowInExploreChange = loadingViewModel::setShownInExplore,
+          isOnline = isOnline,
+          // Explore only knows the guide once it is saved.
+          onOpenInExplore = onOpenInExplore.takeIf { saveError == null },
           shareSettings = shareSettings,
           sharingRecipients = sharingRecipients,
           sharingFriends = sharingFriends.friends,

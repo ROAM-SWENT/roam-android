@@ -8,6 +8,7 @@
 
 package com.github.roamswent.roam.endtoend.support
 
+import android.graphics.Bitmap
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
@@ -23,6 +24,22 @@ import kotlinx.coroutines.flow.update
  * In-memory stand-ins for the Firestore repositories of the collection and the social graph. They
  * hold one fixed signed-in user, "RoamUser", and one existing friend, "Taylor Reed".
  */
+
+/** Encodes a small single-colour JPEG, standing in for a monument photo. */
+fun solidColorJpeg(): ByteArray {
+  val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+  return try {
+    bitmap.eraseColor(0xFF6B8E23.toInt())
+    java.io.ByteArrayOutputStream().use { output ->
+      check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+        "Could not encode the saved guide photo"
+      }
+      output.toByteArray()
+    }
+  } finally {
+    bitmap.recycle()
+  }
+}
 
 /** In-memory collection used by the journeys instead of Firestore. */
 class InMemorySavedGuideRepository : SavedGuideRepository {

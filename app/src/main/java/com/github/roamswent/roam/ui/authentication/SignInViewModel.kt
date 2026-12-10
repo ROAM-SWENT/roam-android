@@ -2,6 +2,7 @@
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.authentication
@@ -14,6 +15,8 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.authentication.AuthException
+import com.github.roamswent.roam.model.authentication.AuthFailureReason
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.authentication.PasswordPolicy
@@ -23,10 +26,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class AuthError(
-    @param:StringRes val messageRes: Int,
-    val formatArg: String? = null,
-)
+/** A translated authentication message to show the user. */
+data class AuthError(@param:StringRes val messageRes: Int)
+
+/** Picks the message for a failed authentication request, never the raw technical message. */
+internal fun Throwable.toAuthError(): AuthError =
+    AuthError(
+        when ((this as? AuthException)?.reason) {
+          AuthFailureReason.INVALID_EMAIL -> R.string.auth_validation_email
+          AuthFailureReason.EMAIL_ALREADY_IN_USE -> R.string.auth_error_email_in_use
+          AuthFailureReason.WEAK_PASSWORD -> R.string.auth_error_weak_password
+          AuthFailureReason.INCORRECT_CREDENTIALS -> R.string.auth_error_incorrect_credentials
+          AuthFailureReason.USER_DISABLED -> R.string.auth_error_user_disabled
+          AuthFailureReason.TOO_MANY_REQUESTS -> R.string.auth_error_too_many_requests
+          AuthFailureReason.NETWORK -> R.string.auth_error_network
+          AuthFailureReason.FAILED,
+          null -> R.string.auth_error_generic
+        }
+    )
 
 /**
  * Represents the UI state for authentication.
@@ -137,7 +154,7 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
         _uiState.update {
           it.copy(
               isLoading = false,
-              errorMsg = AuthError(R.string.sign_in_error_unexpected, failure.localizedMessage),
+              errorMsg = failure.toAuthError(),
               user = null,
           )
         }
@@ -174,7 +191,7 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
             it.copy(
                 isLoading = false,
                 user = user,
-                errorMsg = AuthError(R.string.sign_in_error_unexpected, failure.localizedMessage),
+                errorMsg = failure.toAuthError(),
                 signOutCompleted = false,
             )
           }
@@ -183,7 +200,7 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
         _uiState.update {
           it.copy(
               isLoading = false,
-              errorMsg = AuthError(R.string.sign_in_error_unexpected, failure.localizedMessage),
+              errorMsg = failure.toAuthError(),
               user = null,
           )
         }
@@ -203,7 +220,7 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
         _uiState.update {
           it.copy(
               isLoading = false,
-              errorMsg = AuthError(R.string.sign_in_error_unexpected, failure.localizedMessage),
+              errorMsg = failure.toAuthError(),
           )
         }
       }
@@ -244,7 +261,7 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
         _uiState.update {
           it.copy(
               isLoading = false,
-              errorMsg = AuthError(R.string.sign_in_error_unexpected, failure.localizedMessage),
+              errorMsg = failure.toAuthError(),
           )
         }
       }
@@ -317,11 +334,7 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
           _uiState.update {
             it.copy(
                 isLoading = false,
-                errorMsg =
-                    AuthError(
-                        R.string.sign_in_error_unexpected,
-                        failure.localizedMessage.orEmpty(),
-                    ),
+                errorMsg = failure.toAuthError(),
                 user = null,
             )
           }
@@ -335,29 +348,21 @@ class SignInViewModel(private val repository: AuthRepository) : ViewModel() {
               user = null,
           )
         }
-      } catch (e: androidx.credentials.exceptions.GetCredentialException) {
+      } catch (_: androidx.credentials.exceptions.GetCredentialException) {
         // Other credential errors
         _uiState.update {
           it.copy(
               isLoading = false,
-              errorMsg =
-                  AuthError(
-                      R.string.sign_in_error_credentials,
-                      e.localizedMessage.orEmpty(),
-                  ),
+              errorMsg = AuthError(R.string.sign_in_error_credentials),
               user = null,
           )
         }
-      } catch (e: Exception) {
+      } catch (_: Exception) {
         // Unexpected errors
         _uiState.update {
           it.copy(
               isLoading = false,
-              errorMsg =
-                  AuthError(
-                      R.string.sign_in_error_unexpected,
-                      e.localizedMessage.orEmpty(),
-                  ),
+              errorMsg = AuthError(R.string.auth_error_generic),
               user = null,
           )
         }

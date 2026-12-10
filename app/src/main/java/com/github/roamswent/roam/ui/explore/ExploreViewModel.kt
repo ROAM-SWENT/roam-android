@@ -123,15 +123,25 @@ class ExploreViewModel(
    */
   val monumentsLoaded: StateFlow<Boolean> = _monumentsLoaded.asStateFlow()
 
+  private val _monumentsFailed = MutableStateFlow(false)
+
+  /**
+   * True when the saved monuments could not be read, so the map tells the user instead of looking
+   * as if they had no monument.
+   */
+  val monumentsFailed: StateFlow<Boolean> = _monumentsFailed.asStateFlow()
+
   /** Shares one collection subscription between map framing and filter derivation. */
   private val savedGuides: StateFlow<List<Guide>?> =
       savedGuideRepository
           .observeSavedGuides()
           .distinctUntilChanged()
           .onEmpty { emit(emptyList()) }
+          .onEach { _monumentsFailed.value = false }
           .catch { exception ->
             if (exception is CancellationException) throw exception
             Log.e(TAG, "Failed to observe saved monuments", exception)
+            _monumentsFailed.value = true
             _monumentsLoaded.value = true
           }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
