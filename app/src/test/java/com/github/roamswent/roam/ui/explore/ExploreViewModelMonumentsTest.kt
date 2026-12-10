@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
@@ -5,23 +6,32 @@ package com.github.roamswent.roam.ui.explore
 import com.github.roamswent.roam.model.basemap.FakeOfflineBaseMapRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 
 /** Tests the saved monuments that [ExploreViewModel] exposes for the map markers. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -225,8 +235,90 @@ class ExploreViewModelMonumentsTest {
         assertEquals(listOf("guide-1"), viewModel.monuments.value.map { it.guideId })
       }
 
+  @Test
+  fun prefetchAndExploreShareOneSubscriptionAndPreservePinsWhileReconnecting() =
+      runTest(dispatcher) {
+        val snapshots = MutableSharedFlow<List<Guide>>()
+        var subscriptions = 0
+        val viewModel = viewModel(repositoryWithSnapshots(snapshots.onStart { subscriptions++ }))
+        val prefetch = launch { viewModel.prefetchPersonalMonuments() }
+        runCurrent()
+        assertEquals(1, snapshots.subscriptionCount.value)
+        assertFalse(prefetch.isCompleted)
+
+        snapshots.emit(listOf(eiffel))
+        prefetch.join()
+        assertEquals(listOf(eiffel.id), viewModel.monuments.value.map { it.guideId })
+
+        val visit = backgroundScope.launch { viewModel.monuments.collect {} }
+        runCurrent()
+        assertEquals(1, snapshots.subscriptionCount.value)
+        assertEquals(1, subscriptions)
+        visit.cancelAndJoin()
+        advanceUntilIdle()
+        assertEquals(0, snapshots.subscriptionCount.value)
+
+        // Home can recompose after Explore closes without issuing a second warm-up read.
+        viewModel.prefetchPersonalMonuments()
+        assertEquals(0, snapshots.subscriptionCount.value)
+        val returning = backgroundScope.launch { viewModel.monuments.collect {} }
+        runCurrent()
+        assertEquals(1, snapshots.subscriptionCount.value)
+        assertEquals(2, subscriptions)
+        assertEquals(listOf(eiffel.id), viewModel.monuments.value.map { it.guideId })
+
+        snapshots.emit(listOf(colosseum))
+        runCurrent()
+        assertEquals(listOf(colosseum.id), viewModel.monuments.value.map { it.guideId })
+        snapshots.emit(emptyList())
+        runCurrent()
+        assertTrue(viewModel.monuments.value.isEmpty())
+        returning.cancelAndJoin()
+      }
+
+  @Test
+  fun prefetchTimesOutWithoutMarkingTheCollectionLoadedAndExploreCanStillLoad() =
+      runTest(dispatcher) {
+        val snapshots = MutableSharedFlow<List<Guide>>()
+        val viewModel = viewModel(repositoryWithSnapshots(snapshots))
+        val prefetch = launch { viewModel.prefetchPersonalMonuments() }
+        runCurrent()
+        assertEquals(1, snapshots.subscriptionCount.value)
+
+        advanceUntilIdle()
+        assertTrue(prefetch.isCompleted)
+        assertFalse(viewModel.monumentsLoaded.value)
+        assertEquals(0, snapshots.subscriptionCount.value)
+
+        observe(viewModel)
+        snapshots.emit(listOf(eiffel))
+        runCurrent()
+        assertTrue(viewModel.monumentsLoaded.value)
+        assertEquals(listOf(eiffel.id), viewModel.monuments.value.map { it.guideId })
+      }
+
+  @Test
+  fun cancellingHomePrefetchReleasesTheListenerWhenNobodyVisitsExplore() =
+      runTest(dispatcher) {
+        val snapshots = MutableSharedFlow<List<Guide>>()
+        val viewModel = viewModel(repositoryWithSnapshots(snapshots))
+        val prefetch = launch { viewModel.prefetchPersonalMonuments() }
+        runCurrent()
+        assertEquals(1, snapshots.subscriptionCount.value)
+
+        prefetch.cancelAndJoin()
+        advanceUntilIdle()
+
+        assertTrue(prefetch.isCancelled)
+        assertEquals(0, snapshots.subscriptionCount.value)
+        assertFalse(viewModel.monumentsLoaded.value)
+      }
+
+  private fun repositoryWithSnapshots(snapshots: Flow<List<Guide>>) =
+      mock<SavedGuideRepository>().also { whenever(it.observeSavedGuides()).thenReturn(snapshots) }
+
   private fun viewModel(
-      repository: FakeSavedGuideRepository,
+      repository: SavedGuideRepository,
       userLocation: Coordinates? = null,
   ) =
       ExploreViewModel(

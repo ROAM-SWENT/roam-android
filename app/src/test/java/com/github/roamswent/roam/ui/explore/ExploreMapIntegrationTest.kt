@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
@@ -120,6 +121,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -661,6 +663,26 @@ class ExploreMapIntegrationTest {
           personal.getPixel(14, 28),
       )
       assertEquals(bitmap(shared.name).pointerColor(), personal.pointerColor())
+    }
+  }
+
+  @Test
+  fun personalAndWishlistPinsReuseOnePlaceholderAndUpdateTogether() {
+    val saved =
+        WishlistItem("Q19675", "alice", "museum", "Saved museum", 0L, nearbyMuseum.coordinates)
+    showExplore(monument, wishlistItems = listOf(saved))
+
+    val original = composeTestRule.runOnIdle {
+      val icon = checkNotNull(monumentMarker().icon)
+      assertSame(icon, marker(saved.monumentName).icon)
+      icon
+    }
+
+    composeTestRule.runOnIdle { darkTheme.value = true }
+    composeTestRule.runOnIdle {
+      val icon = checkNotNull(monumentMarker().icon)
+      assertNotSame(original, icon)
+      assertSame(icon, marker(saved.monumentName).icon)
     }
   }
 

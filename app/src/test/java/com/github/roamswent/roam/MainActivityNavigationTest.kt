@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -73,6 +74,7 @@ import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
+import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
@@ -108,7 +110,12 @@ import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import com.github.roamswent.roam.ui.explore.ExploreBitmapDescriptorShadow
 import com.github.roamswent.roam.ui.explore.ExploreCameraUpdateShadow
+import com.github.roamswent.roam.ui.explore.ExploreFilter
+import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
+import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreMapViewShadow
+import com.github.roamswent.roam.ui.explore.ExploreViewModel
+import com.github.roamswent.roam.ui.explore.exploreViewModelKey
 import com.github.roamswent.roam.ui.home.HomeViewModel
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotificationData
@@ -156,6 +163,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -214,6 +222,118 @@ class MainActivityNavigationTest {
         .edit()
         .clear()
         .commit()
+  }
+
+  @Test
+  @Config(shadows = [ExploreMapViewShadow::class, ExploreCameraUpdateShadow::class])
+  fun signedInHomeWarmsExploreOnceAndSwitchingAccountsUsesSeparateState() {
+    val first = testUser(uid = "explorer-a")
+    val second = testUser(uid = "explorer-b")
+    val authState = MutableStateFlow(AuthUIState(user = first))
+    val authViewModel = mock<SignInViewModel>()
+    whenever(authViewModel.uiState).thenReturn(authState)
+    val recent = MutableSharedFlow<List<Guide>>(replay = 1)
+    val firstGuides = MutableSharedFlow<List<Guide>>(replay = 1)
+    val secondGuides = MutableStateFlow<List<Guide>>(emptyList())
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            location = Coordinates(48.85826, 2.29450),
+        )
+    assertTrue(firstGuides.tryEmit(listOf(guide)))
+    val map = mock<GoogleMap>()
+    whenever(map.uiSettings).thenReturn(mock<UiSettings>())
+    whenever(map.addMarker(any())).thenReturn(mock<Marker>())
+    whenever(map.addPolygon(any())).thenReturn(mock<com.google.android.gms.maps.model.Polygon>())
+    ExploreMapViewShadow.map = map
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val preferences = context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE)
+    val mine = ExploreFilterSelection(setOf(ExploreFilter.MINE))
+    ExploreFilterPreferences(preferences, first.uid).save(mine)
+    lateinit var navController: NavHostController
+    fun exploreModel(uid: String): ExploreViewModel =
+        ViewModelProvider(navController.getBackStackEntry(Routes.Home))[
+            exploreViewModelKey(uid), ExploreViewModel::class.java]
+
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val auth = mockk<FirebaseAuth>(relaxed = true)
+    every { auth.currentUser } returns null
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    mockkConstructor(FirestoreSavedGuideRepository::class, FirestoreWishlistRepository::class)
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns auth
+      every { anyConstructed<FirestoreSavedGuideRepository>().observeRecentGuides(any()) } returns
+          recent
+      every { anyConstructed<FirestoreSavedGuideRepository>().observeSavedGuides() } answers
+          {
+            if (authState.value.user?.uid == first.uid) firstGuides else secondGuides
+          }
+      every { anyConstructed<FirestoreWishlistRepository>().observeWishlist() } returns
+          MutableStateFlow(emptyList())
+
+      composeTestRule.activity.setContent {
+        val controller = rememberNavController()
+        SideEffect { navController = controller }
+        SampleAppTheme { RoamApp(authViewModel, navController = controller) }
+      }
+      waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+      composeTestRule.runOnIdle { navController.navigate(Routes.Home) }
+      waitAndAssertDisplayed(C.Tag.home_loading_indicator)
+      assertEquals(0, firstGuides.subscriptionCount.value)
+      assertTrue(recent.tryEmit(emptyList()))
+      waitAndAssertDisplayed(C.Tag.home_screen_container)
+      composeTestRule.waitUntil(5_000) { firstGuides.subscriptionCount.value == 1 }
+      val warmed = composeTestRule.runOnIdle { exploreModel(first.uid) }
+      composeTestRule.waitUntil(5_000) {
+        warmed.monuments.value.singleOrNull()?.guideId == guide.id
+      }
+      assertEquals(mine, warmed.filteredMap.value.selection)
+
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
+      waitAndAssertDisplayed(C.Tag.explore_screen_container)
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
+      waitAndAssertDisplayed(C.Tag.home_screen_container)
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
+      waitAndAssertDisplayed(C.Tag.explore_screen_container)
+      composeTestRule.runOnIdle {
+        assertSame(warmed, exploreModel(first.uid))
+        assertEquals(listOf(guide.id), warmed.monuments.value.map { it.guideId })
+      }
+      composeTestRule.waitUntil(5_000) {
+        warmed.filteredMap.value.personal.singleOrNull()?.guideId == guide.id
+      }
+      assertEquals(1, firstGuides.subscriptionCount.value)
+
+      val secondGuide = guide.copy(id = "new-account-guide", monumentName = "Other museum")
+      composeTestRule.runOnIdle {
+        secondGuides.value = listOf(secondGuide)
+        authState.value = AuthUIState(user = second)
+      }
+      composeTestRule.waitUntil(5_000) { secondGuides.subscriptionCount.value == 1 }
+      val switched = composeTestRule.runOnIdle { exploreModel(second.uid) }
+      assertNotSame(warmed, switched)
+      assertEquals(ExploreFilterSelection(), switched.filteredMap.value.selection)
+      composeTestRule.waitUntil(
+          conditionDescription = "the new account displays its own saved guide",
+          timeoutMillis = 5_000,
+      ) {
+        switched.filteredMap.value.personal.singleOrNull()?.guideId == secondGuide.id
+      }
+      assertEquals(listOf(guide.id), warmed.monuments.value.map { it.guideId })
+    } finally {
+      unmockkConstructor(FirestoreWishlistRepository::class)
+      unmockkConstructor(FirestoreSavedGuideRepository::class)
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
   }
 
   /** A new account sees onboarding after registering its username; skipping it opens Home. */
