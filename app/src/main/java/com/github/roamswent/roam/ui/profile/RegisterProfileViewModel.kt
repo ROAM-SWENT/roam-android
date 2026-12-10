@@ -32,12 +32,16 @@ enum class ProfileRegistrationStatus {
 /**
  * @property errorMessageRes The translated message for the last failure, or null.
  * @property profile The profile found or registered, so Home can show it without reading it.
+ * @property showCheckError Whether the user still has to be told that the profile check failed.
+ *   Unlike [status], which stays [ProfileRegistrationStatus.ERROR], this is cleared by
+ *   [RegisterProfileViewModel.onCheckErrorShown] so the failure is reported once.
  */
 data class RegisterProfileUiState(
     val status: ProfileRegistrationStatus = ProfileRegistrationStatus.UNKNOWN,
     val isLoading: Boolean = false,
     @param:StringRes val errorMessageRes: Int? = null,
     val profile: PublicProfile? = null,
+    val showCheckError: Boolean = false,
 )
 
 class RegisterProfileViewModel(
@@ -63,6 +67,7 @@ class RegisterProfileViewModel(
             status = ProfileRegistrationStatus.CHECKING,
             isLoading = true,
             errorMessageRes = null,
+            showCheckError = false,
         )
       }
       try {
@@ -90,6 +95,7 @@ class RegisterProfileViewModel(
               status = ProfileRegistrationStatus.ERROR,
               isLoading = false,
               errorMessageRes = R.string.register_profile_check_error,
+              showCheckError = true,
           )
         }
       }
@@ -127,6 +133,11 @@ class RegisterProfileViewModel(
         }
       }
     }
+  }
+
+  /** Records that the UI has told the user the profile check failed. */
+  fun onCheckErrorShown() {
+    _uiState.update { it.copy(showCheckError = false) }
   }
 
   @StringRes

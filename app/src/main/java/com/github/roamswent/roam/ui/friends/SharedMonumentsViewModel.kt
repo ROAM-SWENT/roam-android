@@ -1,6 +1,7 @@
 // Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.friends
@@ -40,6 +41,8 @@ import kotlinx.coroutines.launch
  * @property isRefreshing Whether the load in progress was started by
  *   [SharedMonumentsViewModel.refresh], as opposed to the first load.
  * @property error Failure to load the shared monuments, cleared by the next load.
+ * @property partialLoadError Whether the last load skipped a friend whose shares could not be read,
+ *   until [SharedMonumentsViewModel.clearPartialLoadError] or the next load.
  * @property wishlistError Whether the last wishlist change failed, until [clearWishlistError].
  */
 data class SharedMonumentsUiState(
@@ -49,6 +52,7 @@ data class SharedMonumentsUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val error: Exception? = null,
+    val partialLoadError: Boolean = false,
     val wishlistError: Boolean = false,
 ) {
   val hasPrevious: Boolean
@@ -64,8 +68,9 @@ data class SharedMonumentsUiState(
  *
  * The guides of each friend are read in parallel and sorted by their guide-wide share date. Legacy
  * shares without a date come last in repository order. A friend whose guides cannot be read is
- * skipped; loading only fails when no friend could be read at all. The city and country of the
- * visible cards are resolved lazily, and the wishlist state follows the wishlist repository.
+ * skipped and reported as a partial load; loading only fails when no friend could be read at all.
+ * The city and country of the visible cards are resolved lazily, and the wishlist state follows the
+ * wishlist repository.
  */
 internal class SharedMonumentsViewModel(
     private val friendRepository: FriendRepository,
@@ -85,6 +90,8 @@ internal class SharedMonumentsViewModel(
     val id = "$ownerUid/${guide.id}"
   }
 
+  private class LoadedEntries(val entries: List<SharedEntry>, val hasSkippedFriends: Boolean)
+
   private val _uiState = MutableStateFlow(SharedMonumentsUiState())
   val uiState: StateFlow<SharedMonumentsUiState> = _uiState.asStateFlow()
 
@@ -93,6 +100,7 @@ internal class SharedMonumentsViewModel(
   private val localities = mutableMapOf<Pair<String, Coordinates>, MonumentLocality>()
   private var pageIndex = 0
   private var error: Exception? = null
+  private var partialLoadError = false
   private var isLoading = true
   private var isRefreshing = false
   private var wishlistError = false
@@ -126,10 +134,13 @@ internal class SharedMonumentsViewModel(
     isLoading = true
     isRefreshing = isRefresh
     error = null
+    partialLoadError = false
     publish()
     loadJob = viewModelScope.launch {
       try {
-        entries = loadEntries().sortedByDescending { it.guide.shareSettings.sharedAtMillis }
+        val loaded = loadEntries()
+        entries = loaded.entries.sortedByDescending { it.guide.shareSettings.sharedAtMillis }
+        partialLoadError = loaded.hasSkippedFriends
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
@@ -187,11 +198,18 @@ internal class SharedMonumentsViewModel(
     publish()
   }
 
+  /** Clears [SharedMonumentsUiState.partialLoadError] once the UI has shown it. */
+  fun clearPartialLoadError() {
+    partialLoadError = false
+    publish()
+  }
+
   /**
    * Loads each distinct friend's shares concurrently. Returns successful results when some friend
-   * loads fail, or propagates the first failure when every friend load fails.
+   * loads fail, flagging the skipped friends, or propagates the first failure when every friend
+   * load fails.
    */
-  private suspend fun loadEntries(): List<SharedEntry> {
+  private suspend fun loadEntries(): LoadedEntries {
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
     val results = coroutineScope {
       friendUids.map { uid -> async { runCatchingNonCancellation { loadFriend(uid) } } }.awaitAll()
@@ -199,7 +217,10 @@ internal class SharedMonumentsViewModel(
     if (results.isNotEmpty() && results.all { it.isFailure }) {
       throw checkNotNull(results.first().exceptionOrNull())
     }
-    return results.flatMap { it.getOrDefault(emptyList()) }
+    return LoadedEntries(
+        entries = results.flatMap { it.getOrDefault(emptyList()) },
+        hasSkippedFriends = results.any { it.isFailure },
+    )
   }
 
   private suspend fun loadFriend(uid: String): List<SharedEntry> {
@@ -229,6 +250,7 @@ internal class SharedMonumentsViewModel(
           isLoading = isLoading,
           isRefreshing = isRefreshing,
           error = error,
+          partialLoadError = partialLoadError,
           wishlistError = wishlistError,
       )
     }

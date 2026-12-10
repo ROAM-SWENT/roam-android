@@ -255,9 +255,16 @@ internal fun RoamApp(
       Toast.makeText(context, signOutErrorMessage, Toast.LENGTH_LONG).show()
     }
   }
+  // Shown in its own effect, once per failed check: the navigation effect below runs again on
+  // every route change while the status stays ERROR.
+  LaunchedEffect(profileUiState.showCheckError) {
+    if (profileUiState.showCheckError) {
+      Toast.makeText(context, profileCheckErrorMessage, Toast.LENGTH_LONG).show()
+      registerProfileViewModel.onCheckErrorShown()
+    }
+  }
   LaunchedEffect(
       profileUiState.status,
-      profileUiState.errorMessageRes,
       currentRoute,
       authUiState.user,
   ) {
@@ -294,9 +301,6 @@ internal fun RoamApp(
             requestPostSignInPermissions()
           }
         }
-      }
-      ProfileRegistrationStatus.ERROR -> {
-        Toast.makeText(context, profileCheckErrorMessage, Toast.LENGTH_LONG).show()
       }
       else -> Unit
     }

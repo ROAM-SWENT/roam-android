@@ -25,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.doAnswer
@@ -119,6 +120,26 @@ class RegisterProfileViewModelTest {
         assertEquals(ProfileRegistrationStatus.ERROR, viewModel.uiState.value.status)
         assertEquals(R.string.register_profile_check_error, viewModel.uiState.value.errorMessageRes)
         assertFalse(viewModel.uiState.value.isLoading)
+      }
+
+  @Test
+  fun checkCurrentProfile_failureIsReportedOnceUntilTheNextCheck() =
+      runTest(dispatcher) {
+        whenever(repository.getCurrentProfile()).thenThrow(IllegalStateException("offline"))
+        val viewModel = RegisterProfileViewModel(repository)
+
+        viewModel.checkCurrentProfile()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showCheckError)
+
+        viewModel.onCheckErrorShown()
+        assertFalse(viewModel.uiState.value.showCheckError)
+        assertEquals(ProfileRegistrationStatus.ERROR, viewModel.uiState.value.status)
+
+        // A new check that fails again is reported again.
+        viewModel.checkCurrentProfile()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showCheckError)
       }
 
   @Test

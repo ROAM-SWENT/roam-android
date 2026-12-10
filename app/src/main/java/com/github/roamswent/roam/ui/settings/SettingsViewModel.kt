@@ -4,6 +4,7 @@
  * Portions of this code were adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
@@ -333,6 +334,11 @@ class SettingsViewModel(
             }
         else -> R.string.settings_password_change_error
       }
+
+  /** Clears [SettingsUIState.avatarErrorMsg] once the UI has shown it. */
+  fun clearAvatarError() {
+    _uiState.update { it.copy(avatarErrorMsg = null) }
+  }
 
   fun setAvatarError(exception: Throwable? = null) {
     _uiState.update {

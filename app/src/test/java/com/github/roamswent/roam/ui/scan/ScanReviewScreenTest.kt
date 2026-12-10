@@ -38,6 +38,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.ai.ImagePayload
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -688,6 +691,52 @@ class ScanReviewScreenTest {
   }
 
   @Test
+  fun reviewRouteReportsAnAchievementFailureAfterSaving() {
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> =
+              Result.success(guide.copy(photo = ImagePayload(byteArrayOf(1), "image/jpeg")))
+        }
+    val evaluator = mockk<AchievementEvaluator>()
+    coEvery { evaluator.evaluateAndUnlock() } throws IllegalStateException("offline")
+    showReviewRoute(sender, achievementEvaluator = evaluator)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    val message = context.getString(R.string.achievements_update_error)
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
+  fun reviewRouteReportsAVisitThatCouldNotBeRecordedOnTheLeaderboard() {
+    val nearGuide =
+        guide.copy(
+            location = Coordinates(48.8584, 2.2945),
+            monumentLocation = Coordinates(48.8583, 2.2944),
+            photo = ImagePayload(byteArrayOf(1), "image/jpeg"),
+        )
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> = Result.success(nearGuide)
+        }
+    val leaderboard = mockk<LeaderboardRepository>()
+    coEvery { leaderboard.recordVerifiedMonument(any()) } throws IllegalStateException("offline")
+    coEvery { leaderboard.getFriendsLeaderboard() } returns emptyList()
+    showReviewRoute(sender, leaderboardRepository = leaderboard)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    val message = context.getString(R.string.scan_leaderboard_record_error)
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
   fun reviewRouteSharingAllFriendsUpdatesRecipients() {
     val sender =
         object : CaptureSender {
@@ -1197,6 +1246,8 @@ class ScanReviewScreenTest {
       monumentSharingProvider: MonumentSharingProvider? = null,
       xpRepository: XpRepository? = null,
       leaderboardRepository: LeaderboardRepository? = null,
+      // Firestore is unavailable here, so the default evaluator would always report a failure.
+      achievementEvaluator: AchievementEvaluator = NoUnlockAchievementEvaluator,
   ) {
     val photo =
         File.createTempFile(
@@ -1248,6 +1299,7 @@ class ScanReviewScreenTest {
                 monumentSharingProvider = monumentSharingProvider,
                 xpRepositoryOverride = xpRepository,
                 leaderboardRepositoryOverride = leaderboardRepository,
+                achievementEvaluatorOverride = achievementEvaluator,
                 isGalleryImage = entry.arguments?.getBoolean("gallery") ?: false,
                 fromCollection = entry.arguments?.getBoolean("fromCollection") ?: false,
             )
@@ -1263,6 +1315,13 @@ class ScanReviewScreenTest {
       )
     }
     waitAndAssertDisplayed(C.Tag.scan_review_screen)
+  }
+
+  private object NoUnlockAchievementEvaluator : AchievementEvaluator {
+    override suspend fun getProgress(): List<AchievementProgress> = emptyList()
+
+    override suspend fun evaluateAndUnlock() =
+        AchievementEvaluationResult(newlyUnlocked = emptyList(), progress = emptyList())
   }
 
   private class FakeUserInterestsRepository(

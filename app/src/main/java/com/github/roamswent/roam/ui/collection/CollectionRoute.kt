@@ -135,6 +135,7 @@ fun CollectionRoute(
       onToggleFavorite = viewModel::toggleFavorite,
       onRestoreFavorite = { viewModel.setFavorite(it, isFavorite = true) },
       onFavoriteErrorShown = viewModel::clearFavoriteError,
+      onAchievementErrorShown = viewModel::clearAchievementError,
       onShowFavoritesOnlyChange = viewModel::setShowFavoritesOnly,
       onSearchQueryChange = viewModel::onSearchQueryChange,
       onOpenSharing = sharingViewModel::loadFriends,

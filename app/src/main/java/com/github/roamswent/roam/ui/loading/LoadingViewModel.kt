@@ -173,7 +173,8 @@ class LoadingViewModel(
   private val _verifiedMonumentError = MutableStateFlow<Exception?>(null)
   /**
    * Failure from recording the verified visit of the saved guide on the leaderboard, or `null`. The
-   * guide stays saved and the rest of the screen is unaffected; this is not shown in the UI yet.
+   * guide stays saved and the rest of the screen is unaffected; the UI tells the user, then calls
+   * [clearVerifiedMonumentError].
    */
   val verifiedMonumentError: StateFlow<Exception?> = _verifiedMonumentError.asStateFlow()
 
@@ -306,6 +307,16 @@ class LoadingViewModel(
   /** Clears the latest sharing error after it has been displayed. */
   fun clearSharingError() {
     _sharingError.value = null
+  }
+
+  /** Clears [achievementError] once the UI has shown it, keeping [newlyUnlockedAchievements]. */
+  fun clearAchievementError() {
+    _achievementError.value = null
+  }
+
+  /** Clears [verifiedMonumentError] once the UI has shown it. */
+  fun clearVerifiedMonumentError() {
+    _verifiedMonumentError.value = null
   }
 
   /** Clears [newlyUnlockedAchievements] and [achievementError] once handled by the UI. */

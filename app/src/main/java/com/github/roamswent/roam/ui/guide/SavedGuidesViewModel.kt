@@ -443,6 +443,14 @@ class SavedGuidesViewModel(
   }
 
   /**
+   * Clears [SavedGuidesUiState.achievementError] once the UI has shown it, keeping
+   * [SavedGuidesUiState.newlyUnlockedAchievements].
+   */
+  fun clearAchievementError() {
+    _uiState.update { it.copy(achievementError = null) }
+  }
+
+  /**
    * Clears [SavedGuidesUiState.newlyUnlockedAchievements] and [SavedGuidesUiState.achievementError]
    * once handled by the UI.
    */
