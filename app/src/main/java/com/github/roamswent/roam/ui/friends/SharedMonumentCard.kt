@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -169,7 +168,7 @@ fun SharedMonumentCard(
                   Modifier.padding(start = PHOTO_SIZE + PHOTO_GAP).heightIn(min = PHOTO_SIZE),
           )
         }
-        if (!actionsBesidePhoto) MonumentActions(state, onReadGuide)
+        if (!actionsBesidePhoto) MonumentActions(onReadGuide)
       }
     }
   }
@@ -300,47 +299,30 @@ private fun MonumentDetails(
         )
       }
     }
-    if (showActions) MonumentActions(state, onReadGuide)
+    if (showActions) MonumentActions(onReadGuide)
   }
 }
 
 @Composable
-private fun MonumentActions(state: SharedMonumentCardState, onReadGuide: () -> Unit) {
-  // Side by side when they fit; otherwise the status wraps below instead of squeezing the link.
-  FlowRow(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalArrangement = Arrangement.Center,
-      itemVerticalAlignment = Alignment.CenterVertically,
+private fun MonumentActions(onReadGuide: () -> Unit) {
+  Row(
+      modifier =
+          Modifier.widthIn(min = 48.dp)
+              .heightIn(min = 48.dp)
+              .clickable(role = Role.Button, onClick = onReadGuide),
+      verticalAlignment = Alignment.CenterVertically,
   ) {
-    Row(
-        modifier =
-            Modifier.widthIn(min = 48.dp)
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClick = onReadGuide),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-          text = stringResource(R.string.friends_shared_monument_read_guide),
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.linkText,
-      )
-      Icon(
-          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-          contentDescription = null,
-          tint = MaterialTheme.linkText,
-          modifier = Modifier.size(20.dp),
-      )
-    }
     Text(
-        text =
-            stringResource(
-                if (state.isWishlisted) R.string.explore_friend_wishlist_saved
-                else R.string.explore_friend_wishlist_add
-            ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.secondaryText,
+        text = stringResource(R.string.friends_shared_monument_read_guide),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.linkText,
+    )
+    Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.linkText,
+        modifier = Modifier.size(20.dp),
     )
   }
 }
