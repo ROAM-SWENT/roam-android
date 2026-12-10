@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.ai.GuideMilestone
 import com.github.roamswent.roam.model.ai.GuideSection
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -25,10 +28,17 @@ import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.explore.ExploreBitmapDescriptorShadow
+import com.github.roamswent.roam.ui.explore.ExploreCameraUpdateShadow
+import com.github.roamswent.roam.ui.explore.ExploreMapViewShadow
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.UiSettings
+import com.google.android.gms.maps.model.Marker
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -36,7 +46,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class SavedMonumentDetailRouteTest {
@@ -73,6 +90,54 @@ class SavedMonumentDetailRouteTest {
     composeTestRule
         .onNodeWithTag(C.Tag.monument_detail_culture)
         .assertTextEquals("A symbol of Paris.")
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(
+      shadows =
+          [
+              ExploreMapViewShadow::class,
+              ExploreCameraUpdateShadow::class,
+              ExploreBitmapDescriptorShadow::class,
+          ]
+  )
+  fun savedGuideWithAMonumentLocationShowsTheMapAndOpensExploreThere() {
+    val map = mock<GoogleMap>()
+    whenever(map.uiSettings).thenReturn(mock<UiSettings>())
+    whenever(map.addMarker(any())).thenReturn(mock<Marker>())
+    ExploreMapViewShadow.map = map
+    ExploreBitmapDescriptorShadow.failDescriptorCreation = false
+    val landmark = Coordinates(48.85826, 2.29450)
+    var opened: Coordinates? = null
+    setRoute(
+        FakeSavedGuideRepository(listOf(eiffelTower.copy(monumentLocation = landmark))),
+        guideId = "eiffel",
+        onOpenInExplore = { opened = it },
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map_probe).performScrollTo()
+    val loaded = argumentCaptor<GoogleMap.OnMapLoadedCallback>()
+    composeTestRule.runOnIdle {
+      verify(map).setOnMapLoadedCallback(loaded.capture())
+      loaded.firstValue.onMapLoaded()
+    }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map).performScrollTo().performClick()
+
+    assertEquals(landmark, opened)
+  }
+
+  @Test
+  fun savedGuideWithoutAMonumentLocationHasNoMap() {
+    setRoute(
+        FakeSavedGuideRepository(listOf(eiffelTower.copy(monumentLocation = null))),
+        guideId = "eiffel",
+        onOpenInExplore = {},
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_title).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map_probe).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_map).assertDoesNotExist()
   }
 
   @Test
@@ -276,6 +341,32 @@ class SavedMonumentDetailRouteTest {
   }
 
   @Test
+  fun sharingAGuideEvaluatesAchievementsWithTheInjectedEvaluator() {
+    val sharing = FakeMonumentSharingRepository()
+    val friends = mockk<FriendRepository>()
+    val profiles = mockk<PublicProfileRepository>()
+    coEvery { friends.getFriends() } returns listOf(Friendship("friendship", "alice"))
+    coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+    val evaluator = CountingAchievementEvaluator()
+
+    setRoute(
+        repository = FakeSavedGuideRepository(listOf(eiffelTower)),
+        guideId = "eiffel",
+        friendRepository = friends,
+        publicProfileRepository = profiles,
+        monumentSharingProvider = { sharing },
+        achievementEvaluator = evaluator,
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_audience_all_friends).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).performClick()
+
+    composeTestRule.waitUntil { evaluator.evaluations == 1 }
+    assertEquals(ShareAudience.ALL_FRIENDS, sharing.shareSettings.value["eiffel"]?.audience)
+  }
+
+  @Test
   fun backButtonOnTheErrorMessageCallsOnBackClick() {
     var backClicks = 0
     setRoute(FakeSavedGuideRepository(), guideId = "missing", onBackClick = { backClicks++ })
@@ -292,6 +383,8 @@ class SavedMonumentDetailRouteTest {
       friendRepository: FriendRepository? = null,
       publicProfileRepository: PublicProfileRepository? = null,
       monumentSharingProvider: MonumentSharingProvider? = null,
+      achievementEvaluator: AchievementEvaluator? = null,
+      onOpenInExplore: ((Coordinates) -> Unit)? = null,
   ) {
     composeTestRule.setContent {
       SampleAppTheme {
@@ -302,8 +395,24 @@ class SavedMonumentDetailRouteTest {
             friendRepository = friendRepository,
             publicProfileRepository = publicProfileRepository,
             monumentSharingProvider = monumentSharingProvider,
+            achievementEvaluator = achievementEvaluator,
+            onOpenInExplore = onOpenInExplore,
         )
       }
     }
+  }
+}
+
+/** Counts the evaluations a route asks for, without reading or unlocking anything. */
+private class CountingAchievementEvaluator : AchievementEvaluator {
+  @Volatile
+  var evaluations = 0
+    private set
+
+  override suspend fun getProgress(): List<AchievementProgress> = emptyList()
+
+  override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
+    evaluations++
+    return AchievementEvaluationResult(newlyUnlocked = emptyList(), progress = emptyList())
   }
 }

@@ -1,8 +1,10 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <noreply@mistral.ai>
 
 package com.github.roamswent.roam.ui.profile
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
@@ -235,7 +237,8 @@ class ProfileOverviewViewModel(
       achievementEvaluator.evaluateAndUnlock().progress
     } catch (exception: CancellationException) {
       throw exception
-    } catch (_: Exception) {
+    } catch (exception: Exception) {
+      Log.w(TAG, "Achievement evaluation failed; falling back to progress.", exception)
       achievementEvaluator.getProgress()
     }
   }
@@ -295,6 +298,7 @@ class ProfileOverviewViewModel(
           }
 
   private companion object {
+    const val TAG = "ProfileOverviewViewModel"
     const val FALLBACK_KEY_PREFIX = "ref_"
     const val SHARED_GUIDE_KEY_PREFIX = "guide_"
   }

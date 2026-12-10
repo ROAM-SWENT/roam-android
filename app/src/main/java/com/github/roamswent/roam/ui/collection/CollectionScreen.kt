@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -128,7 +129,6 @@ import com.github.roamswent.roam.ui.friends.FriendsSearchField
 import com.github.roamswent.roam.ui.friends.filterByUsernameQuery
 import com.github.roamswent.roam.ui.guide.SavedGuidesUiState
 import com.github.roamswent.roam.ui.home.HomeViewModel
-import com.github.roamswent.roam.ui.theme.CollectionPlaceholder
 import com.github.roamswent.roam.ui.theme.CollectionPlaceholderIcon
 import com.github.roamswent.roam.ui.theme.LoadingErrorText
 import com.github.roamswent.roam.ui.theme.LoadingTextPrimary
@@ -142,6 +142,7 @@ import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.photoButtonContainer
+import com.github.roamswent.roam.ui.theme.photoPlaceholder
 import com.github.roamswent.roam.ui.theme.secondaryText
 import java.security.MessageDigest
 import java.time.Instant
@@ -153,8 +154,8 @@ import kotlinx.coroutines.launch
 /**
  * Shows the user's saved guides as a two-column grid of cards, newest first. Guides already loaded
  * stay visible while the collection reloads or fails to refresh. Each card has a heart that calls
- * [onToggleFavorite], a delete button that calls [onDeleteGuide], and the All/Favourites chips call
- * [onShowFavoritesOnlyChange].
+ * [onToggleFavorite], a delete button that asks for confirmation and then calls [onDeleteGuide],
+ * and the All/Favourites chips call [onShowFavoritesOnlyChange].
  *
  * Unliking a guide while only favourites are shown hides its card, so a snackbar offers to undo it
  * through [onRestoreFavorite]. A [SavedGuidesUiState.favoriteError] is shown in the same snackbar,
@@ -878,7 +879,7 @@ private fun WishlistFriendAvatar(friend: WishlistFriend) {
         modifier = Modifier.fillMaxSize(),
         textStyle = MaterialTheme.typography.labelSmall,
     )
-    if (friend.avatarUrl != null) {
+    if (friend.avatarBytes == null && !friend.avatarUrl.isNullOrBlank()) {
       AsyncImage(
           model = friend.avatarUrl,
           contentDescription = null,
@@ -1029,6 +1030,7 @@ private fun GuideCard(
     onSetShareAudience: (ShareAudience, Set<String>) -> Unit,
 ) {
   var isShareDialogOpen by remember(guide.id) { mutableStateOf(false) }
+  var isDeleteDialogOpen by remember(guide.id) { mutableStateOf(false) }
   Card(
       onClick = onClick,
       shape = RoundedCornerShape(16.dp),
@@ -1051,7 +1053,7 @@ private fun GuideCard(
       }
       if (!readOnly) {
         DeleteButton(
-            onClick = onDelete,
+            onClick = { isDeleteDialogOpen = true },
             enabled = !isDeleting,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
         )
@@ -1126,6 +1128,53 @@ private fun GuideCard(
         },
     )
   }
+  if (!readOnly && isDeleteDialogOpen) {
+    DeleteGuideDialog(
+        monumentName = guide.monumentName,
+        onConfirm = {
+          isDeleteDialogOpen = false
+          onDelete()
+        },
+        onDismiss = { isDeleteDialogOpen = false },
+    )
+  }
+}
+
+/**
+ * Asks the user to confirm before [monumentName]'s guide is deleted, as the account deletion dialog
+ * does. [onConfirm] deletes the guide; cancelling or dismissing the dialog calls [onDismiss] and
+ * keeps it.
+ */
+@Composable
+internal fun DeleteGuideDialog(
+    monumentName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      modifier = Modifier.semantics { testTag = C.Tag.collection_delete_dialog },
+      title = { Text(stringResource(R.string.collection_delete_confirmation_title)) },
+      text = {
+        Text(stringResource(R.string.collection_delete_confirmation_message, monumentName))
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.semantics { testTag = C.Tag.collection_delete_confirm },
+        ) {
+          Text(stringResource(R.string.collection_delete), color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.semantics { testTag = C.Tag.collection_delete_cancel },
+        ) {
+          Text(stringResource(R.string.collection_delete_cancel))
+        }
+      },
+  )
 }
 
 @Composable
@@ -1517,12 +1566,9 @@ internal fun GuidePhoto(guide: Guide) {
         contentScale = ContentScale.Crop,
         onState = { photoState = it },
         modifier =
-            Modifier.matchParentSize()
-                .background(
-                    if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface
-                    else CollectionPlaceholder
-                )
-                .semantics { testTag = C.Tag.collection_card_photo },
+            Modifier.matchParentSize().background(MaterialTheme.photoPlaceholder).semantics {
+              testTag = C.Tag.collection_card_photo
+            },
     )
     when (photoState) {
       is AsyncImagePainter.State.Empty,
@@ -1593,13 +1639,7 @@ private fun ByteArray.sha256Hex(): String =
 private fun PhotoPlaceholder(modifier: Modifier, tag: String) {
   Box(
       contentAlignment = Alignment.Center,
-      modifier =
-          modifier
-              .background(
-                  if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface
-                  else CollectionPlaceholder
-              )
-              .semantics { testTag = tag },
+      modifier = modifier.background(MaterialTheme.photoPlaceholder).semantics { testTag = tag },
   ) {
     Icon(
         imageVector = Icons.Filled.AccountBalance,

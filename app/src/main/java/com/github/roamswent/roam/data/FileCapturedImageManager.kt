@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.data
 
 import android.content.Context
@@ -19,6 +20,10 @@ class FileCapturedImageManager(
       )
     },
 ) : CapturedImageManager {
+  /**
+   * Creates an empty JPEG file in the capture cache on the I/O dispatcher. First attempts to remove
+   * previous capture files, so callers should finish using them before allocating again.
+   */
   override suspend fun newCaptureUri(): Uri =
       withContext(ioDispatcher) {
         val directory = File(context.cacheDir, CAPTURES_DIRECTORY)
@@ -42,6 +47,10 @@ class FileCapturedImageManager(
         }
       }
 
+  /**
+   * Deletes a capture on the I/O dispatcher. Returns false for foreign URIs, invalid paths, missing
+   * files, or deletions rejected by the filesystem.
+   */
   override suspend fun deleteCapture(uri: Uri): Boolean =
       withContext(ioDispatcher) {
         if (

@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -8,21 +9,29 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +60,44 @@ class FriendProfileScreenTest {
         .performClick()
 
     assertEquals(1, backClicks)
+  }
+
+  @Test
+  fun header_staysBelowCameraCutoutTallerThanStatusBar() {
+    val cutoutTopPx = 160
+    setContentWithInsets(
+        WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, cutoutTopPx, 0, 0))
+            .build()
+    )
+
+    assertHeaderBelow(with(composeTestRule.density) { cutoutTopPx.toDp() })
+  }
+
+  @Test
+  fun header_staysBelowStatusBarWithoutCutout() {
+    val statusBarTopPx = 72
+    setContentWithInsets(
+        WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarTopPx, 0, 0))
+            .build()
+    )
+
+    assertHeaderBelow(with(composeTestRule.density) { statusBarTopPx.toDp() })
+  }
+
+  @Test
+  fun header_keepsItsSpacingWithoutInsets() {
+    composeTestRule.setContent {
+      SampleAppTheme { FriendProfileScreen(friendName = "Alice", onBackClick = {}) }
+    }
+
+    // Without any inset, the header keeps its original 28 dp top margin.
+    val backTop =
+        composeTestRule.onNodeWithTag(C.Tag.friend_profile_back_button).getBoundsInRoot().top
+    assertTrue("back button top ($backTop) must keep the 28 dp margin", backTop >= 28.dp)
+    assertTrue("back button top ($backTop) must not move down", backTop < 28.dp + 8.dp)
   }
 
   @Test
@@ -357,6 +404,24 @@ class FriendProfileScreenTest {
     val sameWithoutPhoto = withoutPhoto.copy()
     assertEquals(withoutPhoto, sameWithoutPhoto)
     assertEquals(withoutPhoto.hashCode(), sameWithoutPhoto.hashCode())
+  }
+
+  private fun setContentWithInsets(insets: WindowInsetsCompat) {
+    composeTestRule.setContent {
+      DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+        SampleAppTheme { FriendProfileScreen(friendName = "Alice", onBackClick = {}) }
+      }
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  /** Asserts that the title and the back button both start below [insetBottom]. */
+  private fun assertHeaderBelow(insetBottom: Dp) {
+    val titleTop = composeTestRule.onNodeWithTag(C.Tag.friend_profile_title).getBoundsInRoot().top
+    val backTop =
+        composeTestRule.onNodeWithTag(C.Tag.friend_profile_back_button).getBoundsInRoot().top
+    assertTrue("title top ($titleTop) must clear the inset ($insetBottom)", titleTop >= insetBottom)
+    assertTrue("back top ($backTop) must clear the inset ($insetBottom)", backTop >= insetBottom)
   }
 
   private fun validPngBytes(): ByteArray {

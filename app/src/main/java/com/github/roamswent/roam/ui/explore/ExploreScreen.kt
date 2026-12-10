@@ -124,7 +124,7 @@ import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.Polygon
 import com.google.maps.android.compose.rememberCameraPositionState
 
-private fun Coordinates.toLatLng() = LatLng(latitude, longitude)
+internal fun Coordinates.toLatLng() = LatLng(latitude, longitude)
 
 private fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -260,7 +260,10 @@ internal fun exploreMapProperties(isOnline: Boolean, isMyLocationEnabled: Boolea
         mapType = if (isOnline) MapType.NORMAL else MapType.NONE,
     )
 
-/** Hosts Explore's map, filter controls, marker previews, and filter cards. */
+/**
+ * Hosts Explore's map, filter controls, marker previews, and filter cards. When [monumentLocation]
+ * is set, opened from a guide's map, the camera starts on that monument and a pin marks it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
@@ -272,6 +275,7 @@ fun ExploreScreen(
     isOnline: Boolean = true,
     onSharedMonumentClick: (ownerUid: String, guideId: String) -> Unit = { _, _ -> },
     onPersonalMonumentClick: (guideId: String) -> Unit = {},
+    monumentLocation: Coordinates? = null,
 ) {
   val uiState by exploreViewModel.uiState.collectAsState()
   val offlineBaseMap by exploreViewModel.offlineBaseMap.collectAsState()
@@ -341,9 +345,9 @@ fun ExploreScreen(
       val mapTopPadding = with(LocalDensity.current) { topOverlayHeight.toDp() }
       val monumentsLoaded by exploreViewModel.monumentsLoaded.collectAsState()
       val userLocation = exploreUserLocation(uiState)
-      val cameraFocus = exploreCameraFocus(userLocation, monuments)
+      val cameraFocus = exploreCameraFocus(userLocation, monuments, monumentLocation)
       val cameraPositionState = rememberCameraPositionState {
-        position = exploreCameraTarget(userLocation, monuments).toCameraPosition()
+        position = exploreCameraTarget(userLocation, monuments, monumentLocation).toCameraPosition()
       }
       // Reframe only when the focus changes (the location arrives, the first monuments load), so
       // the user's panning is kept when monuments are added and across configuration changes.
@@ -351,7 +355,7 @@ fun ExploreScreen(
       LaunchedEffect(cameraFocus) {
         if (framedFocus != cameraFocus) {
           cameraPositionState.position =
-              exploreCameraTarget(userLocation, monuments).toCameraPosition()
+              exploreCameraTarget(userLocation, monuments, monumentLocation).toCameraPosition()
           framedFocus = cameraFocus
         }
       }
@@ -359,9 +363,12 @@ fun ExploreScreen(
       val scanKey = (selection as? ExploreMarkerSelection.Scan)?.key
       val personalId = scanKey?.takeIf { it.first == null }?.second
       val monumentGroups = filtered.monumentGroups
-      val selectedGroup = scanKey?.let { key ->
-        monumentGroups.firstOrNull { group -> group.pins.any { it.key == key } }
-      }
+      val selectedGroup =
+          remember(monumentGroups, scanKey) {
+            scanKey?.let { key ->
+              monumentGroups.firstOrNull { group -> group.pins.any { it.key == key } }
+            }
+          }
       val wishlistId = (selection as? ExploreMarkerSelection.Wishlist)?.key
       val selectedWishlist = filtered.wishlist.firstOrNull { it.item.monumentKey == wishlistId }
       val selectedPersonal = selectedMonumentForId(visibleMonuments, personalId)
@@ -417,7 +424,7 @@ fun ExploreScreen(
 
       // Wait for the saved monuments (a few frames at most) so the first frame is already framed
       // on them rather than on the world view.
-      if (shouldShowExploreMap(userLocation, monumentsLoaded)) {
+      if (monumentLocation != null || shouldShowExploreMap(userLocation, monumentsLoaded)) {
         val openGuide: (ExploreMonumentPin) -> Unit = { pin ->
           selection = null
           when (pin) {
@@ -442,6 +449,7 @@ fun ExploreScreen(
             mapColorScheme = exploreMapColorScheme(MaterialTheme.isDark),
         ) {
           if (!isOnline) OfflineBaseMap(offlineBaseMap)
+          if (monumentLocation != null) GuideMonumentPin(monumentLocation)
           if (renderedNearby.isNotEmpty()) {
             val icon = rememberNearbyMarkerIcon()
             renderedNearby.forEach { landmark ->
@@ -502,7 +510,7 @@ fun ExploreScreen(
                   remember(first.monument.coordinates) { first.monument.coordinates.toLatLng() }
               val markerState = remember { MarkerState(position = position) }
               SideEffect { markerState.position = position }
-              val selected = group === selectedGroup
+              val selected = group == selectedGroup
               val icon =
                   if (group.ownerUids.size == 1) artwork.getValue(first.ownerUid).icon
                   else
@@ -582,13 +590,17 @@ fun ExploreScreen(
                 onRetry = exploreViewModel::retryNearbyLandmarks,
             )
           }
-          if (friendsSelected && !friendsLoaded && filtered.summaryOwners.isEmpty()) {
+          val friendsLoading = filtered.friendsStatus == ExploreFriendsStatus.LOADING
+          val friendsFailed = filtered.friendsStatus == ExploreFriendsStatus.FAILED
+          if (
+              (friendsSelected && friendsLoading && filtered.summaryOwners.isEmpty()) ||
+                  (filtered.selection.includes(ExploreFilter.FRIENDS) && friendsFailed)
+          ) {
             val message =
-                if (filtered.friendsStatus == ExploreFriendsStatus.LOADING)
-                    R.string.explore_friends_loading
+                if (friendsLoading) R.string.explore_friends_loading
                 else R.string.explore_friends_load_error
             ExplorePreviewSurface(Modifier.testTag("explore_friends_status"), isExpanded = false) {
-              if (filtered.friendsStatus == ExploreFriendsStatus.LOADING) {
+              if (friendsLoading) {
                 RoamLoadingIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     message = stringResource(message),
@@ -707,7 +719,10 @@ fun ExploreScreen(
       selectedNearby?.let { landmark ->
         ExploreNearbyPreview(
             landmark = landmark,
-            location = nearbyPosition,
+            distanceMetres =
+                remember(landmark, nearbyPosition, exploreViewModel) {
+                  exploreViewModel.nearbyDistanceMetres(landmark)
+                },
             onDismiss = { selection = null },
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -784,7 +799,7 @@ private fun OfflineBaseMap(countries: List<BaseMapPolygon>) {
   }
 }
 
-private fun ExploreCameraTarget.toCameraPosition(): CameraPosition =
+internal fun ExploreCameraTarget.toCameraPosition(): CameraPosition =
     CameraPosition.fromLatLngZoom(center.toLatLng(), zoom)
 
 /**
@@ -821,6 +836,7 @@ private fun ExploreLocationStatus(
   }
 }
 
+/** Shows the selected monument with the actions available for its source. */
 @Composable
 internal fun ExploreMonumentCard(
     modifier: Modifier = Modifier,
@@ -982,6 +998,7 @@ internal val EXPLORE_PREVIEW_PHOTO_HEIGHT = 220.dp
 internal val EXPLORE_PREVIEW_THUMBNAIL_SIZE = 96.dp
 private val EXPLORE_PREVIEW_RADIUS = 20.dp
 
+/** Displays the monument photo and handles loading or missing images. */
 @Composable
 internal fun ExploreMonumentPhoto(
     monument: ExploreMonument,

@@ -1,6 +1,8 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 
 package com.github.roamswent.roam.model.profile
 
@@ -11,7 +13,11 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import java.util.Locale
+import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.tasks.await
 
 /** Firestore-backed public profiles with transactionally unique, case-insensitive usernames. */
@@ -19,6 +25,10 @@ class FirestorePublicProfileRepository(
     private val firestore: FirebaseFirestore = RoamFirestore.instance,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
 ) : PublicProfileRepository {
+
+  private val profileChanges = MutableSharedFlow<PublicProfileChange>(extraBufferCapacity = 16)
+
+  override fun observeProfileChanges(): Flow<PublicProfileChange> = profileChanges.asSharedFlow()
 
   override suspend fun getCurrentProfile(): PublicProfile? = withFirestoreErrors {
     val uid = requireCurrentUid()
@@ -33,6 +43,14 @@ class FirestorePublicProfileRepository(
     if (snapshot.exists()) snapshot.toPublicProfile() else null
   }
 
+  /**
+   * Claims [username] case-insensitively and creates the user's profile in one transaction. An
+   * existing profile with the same normalized username is returned unchanged.
+   *
+   * @throws PublicProfileException.InvalidUsername If the name is outside the allowed format.
+   * @throws PublicProfileException.UsernameTaken If the name already has a claim.
+   * @throws PublicProfileException.UsernameAlreadyRegistered If the user has a different name.
+   */
   override suspend fun registerUsername(username: String): PublicProfile {
     val uid = requireCurrentUid()
     val usernameLower = normalizedUsername(username)
@@ -65,10 +83,24 @@ class FirestorePublicProfileRepository(
             transaction.set(claimReference, mapOf(UID_FIELD to uid))
             PublicProfile(uid, username, isPublic = false, allowFriendRequests = true)
           }
+          .also { task ->
+            task.addOnSuccessListener(DIRECT_EXECUTOR) { profile ->
+              profileChanges.tryEmit(
+                  PublicProfileChange.UsernameUpdated(profile.uid, profile.username)
+              )
+            }
+          }
           .await()
     }
   }
 
+  /**
+   * Updates the display name and, for a different normalized username, swaps the old and new claims
+   * in one transaction. A casing-only change preserves the existing claim.
+   *
+   * @throws PublicProfileException.ProfileNotRegistered If the user has no public profile.
+   * @throws PublicProfileException.UsernameTaken If the new name already has a claim.
+   */
   override suspend fun renameUsername(username: String): PublicProfile {
     val uid = requireCurrentUid()
     val usernameLower = normalizedUsername(username)
@@ -113,6 +145,13 @@ class FirestorePublicProfileRepository(
             // The update keeps the other fields, so the returned profile keeps them too.
             currentProfile.copy(username = username)
           }
+          .also { task ->
+            task.addOnSuccessListener(DIRECT_EXECUTOR) { profile ->
+              profileChanges.tryEmit(
+                  PublicProfileChange.UsernameUpdated(profile.uid, profile.username)
+              )
+            }
+          }
           .await()
     }
   }
@@ -123,7 +162,11 @@ class FirestorePublicProfileRepository(
     val snapshot = profileReference.get().await()
     if (!snapshot.exists()) throw PublicProfileException.ProfileNotRegistered()
     val currentProfile = snapshot.toPublicProfile()
-    profileReference.update(AVATAR_FIELD, Blob.fromBytes(imageBytes)).await()
+    val updateTask = profileReference.update(AVATAR_FIELD, Blob.fromBytes(imageBytes))
+    updateTask.addOnSuccessListener(DIRECT_EXECUTOR) {
+      profileChanges.tryEmit(PublicProfileChange.AvatarUpdated(uid, imageBytes.copyOf()))
+    }
+    updateTask.await()
     currentProfile.copy(avatarBytes = imageBytes)
   }
 
@@ -133,7 +176,11 @@ class FirestorePublicProfileRepository(
     val snapshot = profileReference.get().await()
     if (!snapshot.exists()) throw PublicProfileException.ProfileNotRegistered()
     val currentProfile = snapshot.toPublicProfile()
-    profileReference.update(AVATAR_FIELD, FieldValue.delete()).await()
+    val updateTask = profileReference.update(AVATAR_FIELD, FieldValue.delete())
+    updateTask.addOnSuccessListener(DIRECT_EXECUTOR) {
+      profileChanges.tryEmit(PublicProfileChange.AvatarUpdated(uid, null))
+    }
+    updateTask.await()
     currentProfile.copy(avatarBytes = null)
   }
 
@@ -286,5 +333,12 @@ class FirestorePublicProfileRepository(
     const val MAX_USERNAME_LENGTH = 20
     const val MAX_SEARCH_RESULTS = 20
     val USERNAME_PATTERN = Regex("[A-Za-z0-9_]{3,20}")
+
+    /**
+     * Runs success listeners directly on the calling thread, so emissions fire even when the
+     * caller's coroutine scope (e.g. a viewModelScope) is cancelled while a write is in flight.
+     * This avoids Android's Looper, keeping JVM unit tests usable.
+     */
+    private val DIRECT_EXECUTOR = Executor { it.run() }
   }
 }

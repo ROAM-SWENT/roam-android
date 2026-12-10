@@ -42,6 +42,12 @@ data class Guide(
      * guides saved before this field existed.
      */
     val language: String? = null,
+    /**
+     * Where the monument itself stands, according to the AI, or null when it gave no trustworthy
+     * position or for guides saved before this field existed. Unlike [location], it never says
+     * where the user was.
+     */
+    val monumentLocation: Coordinates? = null,
 ) {
   override fun equals(other: Any?): Boolean =
       other is Guide &&
@@ -62,7 +68,8 @@ data class Guide(
           overview == other.overview &&
           timeline == other.timeline &&
           wikidataId == other.wikidataId &&
-          language == other.language
+          language == other.language &&
+          monumentLocation == other.monumentLocation
 
   override fun hashCode(): Int {
     var result = id.hashCode()
@@ -83,6 +90,7 @@ data class Guide(
     result = 31 * result + timeline.hashCode()
     result = 31 * result + (wikidataId?.hashCode() ?: 0)
     result = 31 * result + (language?.hashCode() ?: 0)
+    result = 31 * result + (monumentLocation?.hashCode() ?: 0)
     return result
   }
 }

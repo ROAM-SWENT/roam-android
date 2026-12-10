@@ -1,8 +1,11 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.profile
+
+import com.github.roamswent.roam.model.guide.Guide
 
 /** A showcase entry that is safe to render on a friend's profile. */
 data class FriendShowcaseEntry(
@@ -58,7 +61,15 @@ interface FriendProfileRepository {
   /**
    * Loads [friendUid]'s public profile and accessible showcase entries.
    *
-   * Showcase entries whose guide access has been revoked remain visible as private entries.
+   * Showcase entries whose guide [friendUid] does not show remain visible as private entries.
    */
   suspend fun getFriendProfile(friendUid: String): FriendProfileData?
+
+  /**
+   * Loads the guide [guideId] that [friendUid] shows in their showcase, whether or not it is shared
+   * with the signed-in user.
+   *
+   * @return The guide, or null when the showcase does not show it.
+   */
+  suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide?
 }

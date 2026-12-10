@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.showcase
@@ -23,6 +24,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Loads showcase candidates from the signed-in user's saved guides and persists their selection.
+ * When the showcase shares its guides, each selected guide is copied next to it (see
+ * [ShowcasedGuides]), and the copies of guides it no longer shares are deleted in the same write.
  *
  * @param savedGuideRepository repository containing the user's collection.
  * @param locationNameResolver resolves guide coordinates to a city and country.
@@ -70,7 +73,10 @@ class FirestoreShowcaseRepository(
   override suspend fun getSelectedMonumentIds(): List<String> =
       showcaseDocument().get().await().get(SHOWCASE_FIELD).asStringList()
 
-  override suspend fun saveSelectedMonumentIds(monumentIds: List<String>) {
+  override suspend fun isSharingGuides(): Boolean =
+      showcaseDocument().get().await().getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
+
+  override suspend fun saveSelectedMonumentIds(monumentIds: List<String>, shareGuides: Boolean) {
     if (monumentIds.any { id -> availableMonuments.none { it.id == id } }) {
       getAvailableMonuments()
     }
@@ -94,8 +100,24 @@ class FirestoreShowcaseRepository(
                 }
           }
         }
-    val payload = mapOf(SHOWCASE_FIELD to monumentIds, SHOWCASE_METADATA_FIELD to metadata)
-    showcaseDocument().set(payload, SetOptions.merge()).await()
+    val payload =
+        mapOf(
+            SHOWCASE_FIELD to monumentIds,
+            SHOWCASE_METADATA_FIELD to metadata,
+            ShowcasedGuides.SHARE_GUIDES_FIELD to shareGuides,
+        )
+    val copies =
+        if (shareGuides) monumentIds.mapNotNull { savedGuideRepository.getGuide(it) }
+        else emptyList()
+    // A guide left out of the new selection, or no longer shared, loses its copy.
+    val copyIds = copies.mapTo(HashSet()) { it.id }
+    val staleIds = (getSelectedMonumentIds() + monumentIds).distinct().filterNot(copyIds::contains)
+    val guides = showcaseDocument().collection(ShowcasedGuides.COLLECTION)
+    val batch = firestore.batch()
+    batch.set(showcaseDocument(), payload, SetOptions.merge())
+    copies.forEach { batch.set(guides.document(it.id), ShowcasedGuides.toFields(it)) }
+    staleIds.forEach { batch.delete(guides.document(it)) }
+    batch.commit().await()
   }
 
   private fun showcaseDocument() =

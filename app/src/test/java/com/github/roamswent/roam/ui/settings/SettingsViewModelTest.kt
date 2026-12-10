@@ -2,6 +2,7 @@
  * Portions of this code were generated with the help of GitHub Copilot.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 package com.github.roamswent.roam.ui.settings
@@ -1002,6 +1003,126 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.isAvatarSaving)
       }
 
+  /**
+   * A username rename committed while an avatar upload is still in flight must survive the upload
+   * finishing with a stale snapshot: only the avatar is merged into the UI state.
+   */
+  @Test
+  fun uploadAvatar_finishingAfterRenameKeepsTheRenamedUsername() =
+      runTest(dispatcher) {
+        val newPhoto = byteArrayOf(1, 2, 3)
+        val uploadResult = CompletableDeferred<PublicProfile>()
+        val blockingRepository =
+            object : PublicProfileRepository by publicProfileRepository {
+              override suspend fun uploadAvatar(imageBytes: ByteArray): PublicProfile =
+                  uploadResult.await()
+            }
+        loadProfileOf(PublicProfile("uid", "ada_old"))
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
+        viewModel.loadProfile()
+        advanceUntilIdle()
+        assertEquals("ada_old", viewModel.uiState.value.publicProfile?.username)
+
+        viewModel.uploadAvatar(newPhoto)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isAvatarSaving)
+
+        // The rename commits while the upload is still in flight.
+        whenever(publicProfileRepository.renameUsername("ada_new"))
+            .thenReturn(PublicProfile("uid", "ada_new"))
+        viewModel.renameUsername("ada_new")
+        advanceUntilIdle()
+        assertEquals("ada_new", viewModel.uiState.value.publicProfile?.username)
+
+        // The upload finishes with a stale snapshot carrying the old username.
+        uploadResult.complete(PublicProfile("uid", "ada_old", avatarBytes = newPhoto))
+        advanceUntilIdle()
+
+        val profile = viewModel.uiState.value.publicProfile
+        assertEquals("ada_new", profile?.username)
+        assertTrue(profile?.avatarBytes?.contentEquals(newPhoto) == true)
+        assertFalse(viewModel.uiState.value.isAvatarSaving)
+      }
+
+  /** Same as above for an avatar removal: the committed rename survives the removal landing. */
+  @Test
+  fun removeAvatar_finishingAfterRenameKeepsTheRenamedUsername() =
+      runTest(dispatcher) {
+        val removeResult = CompletableDeferred<PublicProfile>()
+        val blockingRepository =
+            object : PublicProfileRepository by publicProfileRepository {
+              override suspend fun removeAvatar(): PublicProfile = removeResult.await()
+            }
+        loadProfileOf(PublicProfile("uid", "ada_old", avatarBytes = byteArrayOf(1)))
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
+        viewModel.loadProfile()
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.publicProfile?.avatarBytes?.isNotEmpty())
+
+        viewModel.removeAvatar()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isAvatarSaving)
+
+        whenever(publicProfileRepository.renameUsername("ada_new"))
+            .thenReturn(PublicProfile("uid", "ada_new"))
+        viewModel.renameUsername("ada_new")
+        advanceUntilIdle()
+        assertEquals("ada_new", viewModel.uiState.value.publicProfile?.username)
+
+        // The removal finishes with a stale snapshot carrying the old username and photo.
+        removeResult.complete(
+            PublicProfile("uid", "ada_old", avatarBytes = byteArrayOf(1)),
+        )
+        advanceUntilIdle()
+
+        val profile = viewModel.uiState.value.publicProfile
+        assertEquals("ada_new", profile?.username)
+        assertNull(profile?.avatarBytes)
+        assertFalse(viewModel.uiState.value.isAvatarSaving)
+      }
+
+  /**
+   * An avatar uploaded before a rename commits must survive the rename finishing with a stale
+   * snapshot: only the username is merged into the UI state.
+   */
+  @Test
+  fun renameUsername_finishingAfterUploadKeepsTheCommittedAvatar() =
+      runTest(dispatcher) {
+        val newPhoto = byteArrayOf(1, 2, 3)
+        val renameResult = CompletableDeferred<PublicProfile>()
+        val blockingRepository =
+            object : PublicProfileRepository by publicProfileRepository {
+              override suspend fun renameUsername(username: String): PublicProfile =
+                  renameResult.await()
+            }
+        loadProfileOf(PublicProfile("uid", "ada_old"))
+        val viewModel = newViewModel(publicProfileRepository = blockingRepository)
+        viewModel.loadProfile()
+        advanceUntilIdle()
+
+        whenever(publicProfileRepository.uploadAvatar(newPhoto))
+            .thenReturn(PublicProfile("uid", "ada_old", avatarBytes = newPhoto))
+        viewModel.uploadAvatar(newPhoto)
+        advanceUntilIdle()
+        assertTrue(
+            viewModel.uiState.value.publicProfile?.avatarBytes?.contentEquals(newPhoto) == true
+        )
+
+        // The rename hangs while its transaction is in flight.
+        viewModel.renameUsername("ada_new")
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isUsernameSaving)
+
+        // The rename finishes with a stale snapshot that does not carry the uploaded photo.
+        renameResult.complete(PublicProfile("uid", "ada_new"))
+        advanceUntilIdle()
+
+        val profile = viewModel.uiState.value.publicProfile
+        assertEquals("ada_new", profile?.username)
+        assertTrue(profile?.avatarBytes?.contentEquals(newPhoto) == true)
+        assertFalse(viewModel.uiState.value.isUsernameSaving)
+      }
+
   @Test
   fun renameUsername_unexpectedFailureSetsGenericUpdateError() =
       runTest(dispatcher) {
@@ -1300,6 +1421,13 @@ class SettingsViewModelTest {
           assertFalse(viewModel.uiState.value.isPasswordChanging)
         }
       }
+
+  /** Stubs the repositories so [SettingsViewModel.loadProfile] resolves the given profile. */
+  private suspend fun loadProfileOf(publicProfile: PublicProfile) {
+    whenever(profileRepository.loadProfile())
+        .thenReturn(Result.success(UserProfile("Name", "user@example.com", "Google")))
+    whenever(publicProfileRepository.getCurrentProfile()).thenReturn(publicProfile)
+  }
 
   private fun newViewModel(
       authRepository: AuthRepository = repository,

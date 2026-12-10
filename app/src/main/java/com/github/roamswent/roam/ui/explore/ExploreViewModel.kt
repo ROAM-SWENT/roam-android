@@ -79,7 +79,7 @@ sealed interface ExploreUiState {
   data class LocationAvailable(val coordinates: Coordinates) : ExploreUiState
 }
 
-/** The map shares one avatar icon across the independent pins from this owner. */
+/** Shared monuments from one owner, with profile and scan dates for map previews. */
 data class ExploreFriendMonuments(
     val ownerUid: String,
     val profile: PublicProfile?,
@@ -144,11 +144,12 @@ class ExploreViewModel(
           .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-  /** Reloads on resume while retaining the previous pins until a new snapshot is available. */
+  /** Reloads when observation resumes and keeps previous pins until a new snapshot arrives. */
   internal val friendMonuments: StateFlow<ExploreFriendsState> =
       observeFriends(friendRepository)
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
 
+  /** Combines live shares for the current friends and reports partial load failures. */
   private fun observeFriends(friendRepository: FriendRepository): Flow<ExploreFriendsState> = flow {
     emit(friendMonuments.value.copy(status = ExploreFriendsStatus.LOADING))
     val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
@@ -172,6 +173,7 @@ class ExploreViewModel(
         emit(friendMonuments.value.copy(status = ExploreFriendsStatus.FAILED))
       }
 
+  /** Observes one owner's guides and loads their profile after the first mappable share. */
   private fun observeFriendMonuments(ownerUid: String): Flow<Result<ExploreFriendMonuments>> =
       flow {
         var profile: PublicProfile? = null
@@ -257,6 +259,7 @@ class ExploreViewModel(
     }
   }
 
+  /** Looks up the friends who saved this monument to their wishlists. */
   internal suspend fun friendsWhoWishlisted(
       key: String,
       alternateKeys: Set<String> = emptySet(),
@@ -319,6 +322,10 @@ class ExploreViewModel(
 
   /** Latest position from the existing Nearby search stream, independent of camera framing. */
   internal val nearbyLocation = _nearbyLocation.asStateFlow()
+
+  /** Returns the distance in metres from the latest Nearby location to the landmark. */
+  internal fun nearbyDistanceMetres(landmark: NearbyLandmark): Double? =
+      nearbyLocation.value?.distanceTo(landmark.coordinates)
 
   /**
    * The last successfully loaded nearby landmarks, or null if none were loaded since location
@@ -454,6 +461,7 @@ class ExploreViewModel(
     nearbyLandmarkRetries.update { it + 1 }
   }
 
+  /** Refreshes Nearby results as the search center moves and retains results on failure. */
   private fun nearbyLandmarkStates(
       repository: NearbyLandmarkRepository
   ): Flow<NearbyLandmarksState> = flow {

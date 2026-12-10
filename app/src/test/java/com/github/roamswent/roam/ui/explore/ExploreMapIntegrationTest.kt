@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 package com.github.roamswent.roam.ui.explore
 
 import android.Manifest
@@ -64,8 +65,6 @@ import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
-import com.github.roamswent.roam.model.guide.MonumentShareSettings
-import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.resolveMonumentLocality
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
@@ -115,6 +114,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -715,17 +715,11 @@ class ExploreMapIntegrationTest {
   @Test
   fun sharedPinPreviewOpensItsDetailThroughAppNavigation() {
     val guide =
-        Guide(
+        sharedExploreGuide(
             id = "shared-guide",
-            photoBytes = byteArrayOf(),
-            monumentName = "Shared tower",
-            confidence = 1.0,
-            history = "A shared landmark",
-            facts = emptyList(),
-            culture = "",
-            discoveryDate = null,
             location = coordinates,
-            shareSettings = MonumentShareSettings(audience = ShareAudience.ALL_FRIENDS),
+            name = "Shared tower",
+            history = "A shared landmark",
         )
     val profile = PublicProfile("viewer", "Viewer")
     val friends = mock<FriendRepository>()
@@ -734,6 +728,7 @@ class ExploreMapIntegrationTest {
       whenever(friends.getFriends()).thenReturn(listOf(Friendship("friendship", "owner")))
       whenever(profiles.getCurrentProfile()).thenReturn(profile)
       whenever(profiles.getProfile("owner")).thenReturn(PublicProfile("owner", "Alice"))
+      whenever(profiles.observeProfileChanges()).thenReturn(emptyFlow())
     }
     val auth = mock<SignInViewModel>()
     whenever(auth.uiState).thenReturn(MutableStateFlow(AuthUIState(user = mock())))
@@ -874,12 +869,13 @@ class ExploreMapIntegrationTest {
     }
     val trioTitle = "Shared tower (3 shared guides)"
     val overflowTitle = "Shared tower (4 shared guides)"
+    val avatarCenterY = 28
     val avatarCenters = listOf(24, 50, 76)
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       composeTestRule.runOnIdle {
         val icon = markers.firstOrNull { it.title == trioTitle }?.icon
         val image = ExploreBitmapDescriptorShadow.bitmaps[icon]
-        image != null && avatarCenters.map { image.getPixel(it, 28) } == colors.take(3)
+        image != null && avatarCenters.map { image.getPixel(it, avatarCenterY) } == colors.take(3)
       }
     }
     val trioWidth = composeTestRule.runOnIdle {
@@ -893,14 +889,17 @@ class ExploreMapIntegrationTest {
       assertEquals(2, markers.size)
       val overflow = bitmap(overflowTitle)
       assertTrue(overflow.width > trioWidth)
-      assertNotEquals(0, overflow.getPixel(overflow.width - 4, 28))
-      assertEquals(colors.take(3), avatarCenters.map { overflow.getPixel(it, 28) })
+      assertNotEquals(0, overflow.getPixel(overflow.width - 4, avatarCenterY))
+      assertEquals(colors.take(3), avatarCenters.map { overflow.getPixel(it, avatarCenterY) })
       assertEquals(List(3) { Size(48, 48) }, requestedPhotoSizes.toList())
-      assertEquals(Color.White.toArgb(), overflow.getPixel(1, 28))
+      assertEquals(Color.White.toArgb(), overflow.getPixel(1, avatarCenterY))
       darkTheme.value = true
     }
     composeTestRule.runOnIdle {
-      assertEquals(darkColorScheme().outline.toArgb(), bitmap(overflowTitle).getPixel(1, 28))
+      assertEquals(
+          darkColorScheme().outline.toArgb(),
+          bitmap(overflowTitle).getPixel(1, avatarCenterY),
+      )
       assertTrue(clickListener.onMarkerClick(marker(overflowTitle).marker))
       assertTrue(opened.isEmpty())
     }
@@ -1872,6 +1871,10 @@ class ExploreMapIntegrationTest {
     summary.assertDoesNotExist()
     empty.assertDoesNotExist()
 
+    composeTestRule.onNodeWithTag("explore_filter_all").performClick()
+    feedback.assertIsDisplayed()
+    composeTestRule.onNodeWithTag("explore_filter_friends").performClick()
+
     composeTestRule.runOnIdle { status.value = ExploreFriendsStatus.LOADED }
     feedback.assertDoesNotExist()
     composeTestRule.onNodeWithText("0 shared monuments").assertIsDisplayed()
@@ -2008,6 +2011,9 @@ class ExploreMapIntegrationTest {
     whenever(viewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(viewModel.nearbyLandmarks).thenReturn(nearby)
     whenever(viewModel.nearbyLocation).thenReturn(nearbyPosition)
+    whenever(viewModel.nearbyDistanceMetres(any())).thenAnswer { call ->
+      nearbyPosition.value?.distanceTo(call.getArgument<NearbyLandmark>(0).coordinates)
+    }
     val permission = mock<LocationPermissionController>()
     whenever(permission.state).thenReturn(permissionState)
     composeTestRule.setContent {
@@ -2052,8 +2058,16 @@ class ExploreMapIntegrationTest {
   private fun monumentBitmap(): Bitmap = bitmap(monument.name)
 
   private fun assertHasInitial(bitmap: Bitmap) {
-    val background = bitmap.getPixel(14, 28)
-    assertTrue((24..40).any { x -> (20..36).any { y -> bitmap.getPixel(x, y) != background } })
+    val avatarCenterX = bitmap.width / 2
+    val avatarCenterY = bitmap.height * 28 / 63
+    val letterHalfSize = bitmap.width / 8
+    val backgroundSampleX = bitmap.width * 14 / 64
+    val background = bitmap.getPixel(backgroundSampleX, avatarCenterY)
+    val letterColumns = (avatarCenterX - letterHalfSize)..(avatarCenterX + letterHalfSize)
+    val letterRows = (avatarCenterY - letterHalfSize)..(avatarCenterY + letterHalfSize)
+    assertTrue(
+        letterColumns.any { x -> letterRows.any { y -> bitmap.getPixel(x, y) != background } }
+    )
   }
 
   private fun waitForPhoto(width: Int, color: Int, name: String = monument.name) {

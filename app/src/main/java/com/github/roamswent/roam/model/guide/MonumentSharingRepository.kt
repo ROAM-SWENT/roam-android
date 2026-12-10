@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
@@ -36,6 +37,11 @@ interface MonumentSharingRepository {
    */
   suspend fun dismissSharedGuide(ownerUid: String, guideId: String)
 
+  /**
+   * Reads the signed-in owner's sharing settings for [guideId].
+   *
+   * @throws MonumentSharingException.GuideNotFound If the guide is missing.
+   */
   suspend fun getShareSettings(guideId: String): MonumentShareSettings
 
   /**
@@ -47,8 +53,13 @@ interface MonumentSharingRepository {
    */
   suspend fun getSharedGuideFrom(ownerUid: String, guideId: String): Guide?
 
+  /**
+   * Returns the accessible shared guides from [ownerUid], excluding guides dismissed by the current
+   * user. The owner also receives only guides with an active sharing audience.
+   */
   suspend fun getSharedGuidesFrom(ownerUid: String): List<Guide>
 
+  /** Observes changes to the visible shared guides from [ownerUid] for the current user. */
   fun observeSharedGuidesFrom(ownerUid: String): Flow<List<Guide>>
 }
 

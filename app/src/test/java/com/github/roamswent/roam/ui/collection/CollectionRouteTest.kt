@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
+import com.github.roamswent.roam.model.achievement.AchievementEvaluator
+import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
@@ -216,6 +219,75 @@ class CollectionRouteTest {
     composeTestRule.onNodeWithText("Alice also has it on their wishlist").assertIsDisplayed()
     composeTestRule.runOnIdle { liveWishlist.value = emptyList() }
     composeTestRule.onNodeWithText("Alice also has it on their wishlist").assertDoesNotExist()
+  }
+
+  @Test
+  fun injectedFriendWishlistRepositoryAttributesWishlistsToFriends() {
+    val friends = mockk<FriendRepository>()
+    val profiles = mockk<PublicProfileRepository>()
+    val friendWishlists = mockk<FriendWishlistRepository>()
+    coEvery { friends.getFriends() } returns listOf(Friendship("a", "alice"))
+    coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+    every { friendWishlists.observeWishlistedMonuments("alice") } returns
+        MutableStateFlow(listOf(FriendWishlistEntry("Colosseum")))
+    val sharing = FakeMonumentSharingRepository()
+    val wishlist = FakeWishlistRepository()
+    val key = WishlistMonumentKey.forSharedGuide("alice", colosseum.id)
+    wishlist.items.value =
+        listOf(WishlistItem(key, "alice", colosseum.id, colosseum.monumentName, 1))
+    wishlist.guides[key] = colosseum
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionRoute(
+            repository = FakeSavedGuideRepository(),
+            friendRepository = friends,
+            publicProfileRepository = profiles,
+            monumentSharingProvider = { sharing },
+            wishlistRepository = wishlist,
+            locationNameResolver = { LocationName("Rome", "Italy") },
+            friendWishlistRepository = friendWishlists,
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_filter_wishlist).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithText("Alice also has it on their wishlist")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    coVerify { friendWishlists.observeWishlistedMonuments("alice") }
+  }
+
+  @Test
+  fun sharingAGuideEvaluatesAchievementsWithTheInjectedEvaluator() {
+    val friends = mockk<FriendRepository>()
+    val profiles = mockk<PublicProfileRepository>()
+    coEvery { friends.getFriends() } returns listOf(Friendship("a", "alice"))
+    coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+    val sharing = FakeMonumentSharingRepository()
+    val evaluator = CountingAchievementEvaluator()
+    composeTestRule.setContent {
+      SampleAppTheme {
+        CollectionRoute(
+            repository = FakeSavedGuideRepository(listOf(colosseum)),
+            friendRepository = friends,
+            publicProfileRepository = profiles,
+            monumentSharingProvider = { sharing },
+            wishlistRepository = FakeWishlistRepository(),
+            locationNameResolver = { LocationName("Rome", "Italy") },
+            achievementEvaluator = evaluator,
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_card_share).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_audience_all_friends).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).performClick()
+
+    composeTestRule.waitUntil { evaluator.evaluations == 1 }
+    assertEquals(ShareAudience.ALL_FRIENDS, sharing.shareSettings.value[colosseum.id]?.audience)
   }
 
   @Test
@@ -497,4 +569,18 @@ class CollectionRouteTest {
           culture = "Culture",
           discoveryDate = discoveryDate,
       )
+}
+
+/** Counts the evaluations a route asks for, without reading or unlocking anything. */
+private class CountingAchievementEvaluator : AchievementEvaluator {
+  @Volatile
+  var evaluations = 0
+    private set
+
+  override suspend fun getProgress(): List<AchievementProgress> = emptyList()
+
+  override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
+    evaluations++
+    return AchievementEvaluationResult(newlyUnlocked = emptyList(), progress = emptyList())
+  }
 }

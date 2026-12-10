@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -168,6 +169,10 @@ class FriendsViewModel(
     loadJob = viewModelScope.launch { refreshFriendLists() }
   }
 
+  /**
+   * Cancels the previous search and debounces lookup of the trimmed [prefix]. A blank prefix clears
+   * the results immediately.
+   */
   fun searchUsers(prefix: String) {
     searchJob?.cancel()
     if (prefix.isBlank()) {

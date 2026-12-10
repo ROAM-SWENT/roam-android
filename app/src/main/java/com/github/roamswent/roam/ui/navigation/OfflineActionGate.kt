@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -36,6 +37,11 @@ internal fun OfflineAction.requiresInternet(): Boolean =
         this == OfflineAction.START_DISCOVERY ||
         this == OfflineAction.OPEN_FRIENDS
 
+/**
+ * Returns a handler that runs the supplied action callback immediately when allowed. A blocked
+ * action shows a dismissible dialog. The callback is discarded, so reconnection requires a new
+ * attempt.
+ */
 @Composable
 internal fun rememberOfflineActionGate(isOnline: Boolean): (OfflineAction, () -> Unit) -> Unit {
   var blockedAction by remember { mutableStateOf<OfflineAction?>(null) }

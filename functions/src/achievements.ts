@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
 import { FieldValue, Firestore, getFirestore } from "firebase-admin/firestore";
@@ -299,6 +300,17 @@ export async function unlockAchievementForUser(
 }
 
 /**
+ * Rejects the call when the client pinned an expected caller that no longer matches the
+ * authenticated user, so a token-refresh retry cannot land on another account. An omitted
+ * `expectedUid` is allowed for backwards compatibility with older clients.
+ */
+export function assertExpectedUidMatches(uid: string, expectedUid: unknown): void {
+  if (expectedUid !== undefined && (typeof expectedUid !== "string" || expectedUid !== uid)) {
+    throw new HttpsError("unauthenticated", "Authenticated user does not match expectedUid.");
+  }
+}
+
+/**
  * Callable Cloud Function that verifies achievement requirements server-side before unlocking
  * an achievement for the authenticated caller.
  */
@@ -311,6 +323,7 @@ export const unlockAchievement = onCall(
     if (typeof achievementId !== "string") {
       throw new HttpsError("invalid-argument", "achievementId must be a string.");
     }
+    assertExpectedUidMatches(uid, request.data?.expectedUid);
     return unlockAchievementForUser(uid, achievementId);
   },
 );
