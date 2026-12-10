@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Codex <codex@openai.com>
@@ -59,10 +60,46 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Creates the shared placeholder for personal and Wishlist pins on this map. */
+@Composable
+internal fun rememberMonumentPlaceholderIcon(): BitmapDescriptor? {
+  val density = LocalDensity.current
+  val placeholderPainter = rememberVectorPainter(Icons.Filled.AccountBalance)
+  val pinColor = MaterialTheme.monumentMarkerBody.toArgb()
+  val pointerColor = MaterialTheme.accentContainer.toArgb()
+  val borderColor = MaterialTheme.monumentMarkerBorder.toArgb()
+  val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+  return remember(
+      pinColor,
+      pointerColor,
+      borderColor,
+      placeholderColor,
+      density.density,
+  ) {
+    try {
+      val bitmap =
+          createMonumentMarkerBitmap(
+              thumbnail = null,
+              placeholder = MarkerPlaceholder.Picture(placeholderPainter),
+              density = density,
+              pinColor = pinColor,
+              borderColor = borderColor,
+              placeholderColor = placeholderColor,
+              pointerColor = pointerColor,
+          )
+      BitmapDescriptorFactory.fromBitmap(bitmap)
+    } catch (exception: RuntimeException) {
+      Log.e(TAG, "Failed to create monument placeholder marker", exception)
+      null
+    }
+  }
+}
+
 /** Draws Explore's monument pin with a photo or the shared landmark placeholder. */
 @Composable
 internal fun ExploreMonumentMarker(
     monument: ExploreMonument,
+    placeholderIcon: BitmapDescriptor?,
     state: MarkerState,
     isSelected: Boolean,
     priority: ExploreMarkerPriority = ExploreMarkerPriority.PERSONAL,
@@ -70,7 +107,6 @@ internal fun ExploreMonumentMarker(
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current
-  val placeholderPainter = rememberVectorPainter(Icons.Filled.AccountBalance)
   val pinColor = MaterialTheme.monumentMarkerBody.toArgb()
   val pointerColor = MaterialTheme.accentContainer.toArgb()
   val borderColor = MaterialTheme.monumentMarkerBorder.toArgb()
@@ -115,31 +151,33 @@ internal fun ExploreMonumentMarker(
   }
 
   val markerIcon =
-      remember(
-          photoBitmap,
-          pinColor,
-          pointerColor,
-          borderColor,
-          placeholderColor,
-          density.density,
-      ) {
-        try {
-          val bitmap =
-              createMonumentMarkerBitmap(
-                  thumbnail = photoBitmap,
-                  placeholder = MarkerPlaceholder.Picture(placeholderPainter),
-                  density = density,
-                  pinColor = pinColor,
-                  borderColor = borderColor,
-                  placeholderColor = placeholderColor,
-                  pointerColor = pointerColor,
-              )
-          BitmapDescriptorFactory.fromBitmap(bitmap)
-        } catch (exception: RuntimeException) {
-          Log.e(TAG, "Failed to create monument marker for ${monument.guideId}", exception)
-          null
-        }
-      }
+      if (photoBitmap == null) placeholderIcon
+      else
+          remember(
+              photoBitmap,
+              pinColor,
+              pointerColor,
+              borderColor,
+              placeholderColor,
+              density.density,
+          ) {
+            try {
+              val bitmap =
+                  createMonumentMarkerBitmap(
+                      thumbnail = photoBitmap,
+                      placeholder = null,
+                      density = density,
+                      pinColor = pinColor,
+                      borderColor = borderColor,
+                      placeholderColor = placeholderColor,
+                      pointerColor = pointerColor,
+                  )
+              BitmapDescriptorFactory.fromBitmap(bitmap)
+            } catch (exception: RuntimeException) {
+              Log.e(TAG, "Failed to create monument marker for ${monument.guideId}", exception)
+              null
+            }
+          }
   Marker(
       state = state,
       title = monument.name,
@@ -386,7 +424,7 @@ internal sealed interface MarkerPlaceholder {
 /** Draws a centered thumbnail or fallback inside the monument pin. */
 internal fun createMonumentMarkerBitmap(
     thumbnail: Bitmap?,
-    placeholder: MarkerPlaceholder,
+    placeholder: MarkerPlaceholder?,
     density: Density,
     pinColor: Int,
     borderColor: Int,
@@ -426,6 +464,7 @@ internal fun createMonumentMarkerBitmap(
     pinPaint.color = pinColor
     canvas.drawCircle(centerX, circleCenterY, thumbnailRadius, pinPaint)
     when (placeholder) {
+      null -> Unit
       is MarkerPlaceholder.Picture -> {
         drawPainter(
             canvas = canvas,

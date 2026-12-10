@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -36,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,6 +114,7 @@ import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
 import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreScreen
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
+import com.github.roamswent.roam.ui.explore.exploreViewModelKey
 import com.github.roamswent.roam.ui.friends.FriendsRoute
 import com.github.roamswent.roam.ui.home.HomeScreen
 import com.github.roamswent.roam.ui.home.HomeViewModel
@@ -156,6 +159,7 @@ import com.github.roamswent.roam.ui.theme.ThemeViewModel
 import com.github.roamswent.roam.ui.theme.ThemeViewModelFactory
 import com.github.roamswent.roam.ui.theme.screenBackground
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -353,10 +357,10 @@ internal fun RoamApp(
         testOverrides?.notificationInstallationRepository
             ?: FirestoreNotificationInstallationRepository()
       }
-  // One cache for the whole app session, so reopening Explore does not search again. Test runs
+  // One cache for the signed-in account, so reopening Explore does not search again. Test runs
   // never reach the network unless they provide a repository.
   val nearbyLandmarkRepository =
-      remember(testOverrides) {
+      remember(testOverrides, authUiState.user?.uid) {
         if (testOverrides != null) testOverrides.nearbyLandmarkRepository
         else
             CachingNearbyLandmarkRepository(
@@ -611,6 +615,38 @@ internal fun RoamApp(
       content(innerPadding)
     }
   }
+  val exploreAccount by rememberUpdatedState(authUiState.user?.uid)
+  val createExploreViewModel: (String?) -> ExploreViewModel = { account ->
+    val filterPreferences =
+        account
+            ?.takeIf { testOverrides == null }
+            ?.let {
+              ExploreFilterPreferences(
+                  context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE),
+                  it,
+              )
+            }
+    ExploreViewModel(
+        testOverrides?.exploreLocationProvider
+            ?: AndroidLocationProvider(context.applicationContext),
+        savedGuideRepository.value,
+        AssetOfflineBaseMapRepository(context.applicationContext),
+        testOverrides?.friendRepository ?: FirestoreFriendRepository(),
+        publicProfileRepository,
+        monumentSharingRepository,
+        wishlistRepository =
+            if (testOverrides == null)
+                FirestoreWishlistRepository(
+                    publicProfileRepository = publicProfileRepository,
+                )
+            else testOverrides.wishlistRepository,
+        nearbyLandmarkRepository = nearbyLandmarkRepository,
+        initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
+        saveFilterSelection = { filterPreferences?.save(it) },
+        mapComputationDispatcher = Dispatchers.Default,
+    )
+  }
+  val exploreFactory by rememberUpdatedState(createExploreViewModel)
   Surface(
       modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container },
       color = MaterialTheme.colorScheme.background,
@@ -708,6 +744,14 @@ internal fun RoamApp(
             containerColor = MaterialTheme.screenBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { innerPadding ->
+          val account = exploreAccount
+          if (
+              account != null && testOverrides == null && isProfileLoaded && !recentScans.isLoading
+          ) {
+            val exploreViewModel: ExploreViewModel =
+                viewModel(key = exploreViewModelKey(account)) { exploreFactory(account) }
+            LaunchedEffect(exploreViewModel) { exploreViewModel.prefetchPersonalMonuments() }
+          }
           // Home is drawn only once its username, picture and recent scans are ready (#415).
           if (!isProfileLoaded || recentScans.isLoading) {
             Box(
@@ -1091,35 +1135,18 @@ internal fun RoamApp(
         val monumentLocation = position?.let { Coordinates(it[0], it[1]) }
         val userName by homeViewModel.userName.collectAsState()
         val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-        val exploreViewModel: ExploreViewModel = viewModel {
-          val filterPreferences =
-              authUiState.user
-                  ?.uid
-                  ?.takeIf { testOverrides == null }
-                  ?.let {
-                    ExploreFilterPreferences(
-                        context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE),
-                        it,
-                    )
-                  }
-          ExploreViewModel(
-              testOverrides?.exploreLocationProvider ?: AndroidLocationProvider(context),
-              savedGuideRepository.value,
-              AssetOfflineBaseMapRepository(context),
-              testOverrides?.friendRepository ?: FirestoreFriendRepository(),
-              publicProfileRepository,
-              monumentSharingRepository,
-              wishlistRepository =
-                  if (testOverrides == null)
-                      FirestoreWishlistRepository(
-                          publicProfileRepository = publicProfileRepository,
-                      )
-                  else testOverrides.wishlistRepository,
-              nearbyLandmarkRepository = nearbyLandmarkRepository,
-              initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
-              saveFilterSelection = { filterPreferences?.save(it) },
-          )
-        }
+        val homeEntry =
+            remember(entry) {
+              runCatching { navController.getBackStackEntry(Routes.Home) }.getOrNull()
+            }
+        val account = exploreAccount
+        val exploreViewModel: ExploreViewModel =
+            viewModel(
+                viewModelStoreOwner = homeEntry ?: entry,
+                key = exploreViewModelKey(account),
+            ) {
+              exploreFactory(account)
+            }
         val explorePermissionController =
             testOverrides?.exploreLocationPermissionController
                 ?: rememberLocationPermissionController(

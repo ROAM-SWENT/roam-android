@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -140,10 +141,10 @@ internal fun exploreUserLocation(state: ExploreUiState): Coordinates? =
     (state as? ExploreUiState.LocationAvailable)?.coordinates
 
 /**
- * The map is drawn once the camera has something to frame: the user's location, or the saved
- * monuments (loaded, even if there are none).
+ * The camera can be framed once the user's location is known or the saved monuments (loaded, even
+ * if there are none).
  */
-internal fun shouldShowExploreMap(userLocation: Coordinates?, monumentsLoaded: Boolean): Boolean =
+internal fun canFrameExploreCamera(userLocation: Coordinates?, monumentsLoaded: Boolean): Boolean =
     userLocation != null || monumentsLoaded
 
 internal fun selectedMonumentForId(
@@ -352,8 +353,11 @@ fun ExploreScreen(
       // Reframe only when the focus changes (the location arrives, the first monuments load), so
       // the user's panning is kept when monuments are added and across configuration changes.
       var framedFocus by rememberSaveable { mutableStateOf(cameraFocus) }
-      LaunchedEffect(cameraFocus) {
-        if (framedFocus != cameraFocus) {
+      LaunchedEffect(cameraFocus, monumentsLoaded) {
+        if (
+            framedFocus != cameraFocus &&
+                (monumentLocation != null || canFrameExploreCamera(userLocation, monumentsLoaded))
+        ) {
           cameraPositionState.position =
               exploreCameraTarget(userLocation, monuments, monumentLocation).toCameraPosition()
           framedFocus = cameraFocus
@@ -422,143 +426,144 @@ fun ExploreScreen(
         }
       }
 
-      // Wait for the saved monuments (a few frames at most) so the first frame is already framed
-      // on them rather than on the world view.
-      if (monumentLocation != null || shouldShowExploreMap(userLocation, monumentsLoaded)) {
-        val openGuide: (ExploreMonumentPin) -> Unit = { pin ->
-          selection = null
-          when (pin) {
-            is ExplorePersonalPin -> onPersonalMonumentClick(pin.monument.guideId)
-            is ExploreSharedPin -> onSharedMonumentClick(pin.ownerUid, pin.monument.guideId)
-          }
+      val openGuide: (ExploreMonumentPin) -> Unit = { pin ->
+        selection = null
+        when (pin) {
+          is ExplorePersonalPin -> onPersonalMonumentClick(pin.monument.guideId)
+          is ExploreSharedPin -> onSharedMonumentClick(pin.ownerUid, pin.monument.guideId)
         }
-        GoogleMap(
-            modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.explore_map },
-            cameraPositionState = cameraPositionState,
-            contentPadding =
-                PaddingValues(
-                    top = if (isPreviewExpanded || isNearbyExpanded) 0.dp else mapTopPadding
-                ),
-            properties =
-                exploreMapProperties(
-                    isOnline = isOnline,
-                    isMyLocationEnabled =
-                        permissionState.isGranted && hasLocationPermission(context),
-                ),
-            uiSettings = MapUiSettings(myLocationButtonEnabled = false),
-            mapColorScheme = exploreMapColorScheme(MaterialTheme.isDark),
-        ) {
-          if (!isOnline) OfflineBaseMap(offlineBaseMap)
-          if (monumentLocation != null) GuideMonumentPin(monumentLocation)
-          if (renderedNearby.isNotEmpty()) {
-            val icon = rememberNearbyMarkerIcon()
-            renderedNearby.forEach { landmark ->
-              key(landmark.id) {
-                val position = landmark.coordinates.toLatLng()
-                val state = remember { MarkerState(position = position) }
-                SideEffect { state.position = position }
-                val selected = selectedNearby?.id == landmark.id
-                Marker(
-                    state = state,
-                    title = landmark.name,
-                    icon = if (selected) null else icon,
-                    anchor = EXPLORE_PIN_ANCHOR,
-                    tag = "${C.Tag.explore_nearby_marker}_${landmark.id}",
-                    zIndex = ExploreMarkerPriority.NEARBY.zIndex(selected),
-                    onClick = {
-                      selection = ExploreMarkerSelection.Nearby(landmark.id)
-                      true
-                    },
-                )
-              }
-            }
-          }
-          visibleMonuments.forEach { monument ->
-            key(monument.guideId) {
-              val position = monument.coordinates.toLatLng()
-              ExploreMonumentMarker(
-                  monument = monument,
-                  state = remember(position) { MarkerState(position = position) },
-                  isSelected = selectedPersonal?.guideId == monument.guideId,
-                  onClick = {
-                    selection = ExploreMarkerSelection.Scan(null to monument.guideId)
-                    true
-                  },
-              )
-            }
-          }
-          filtered.wishlist.forEach { (item, monument) ->
-            key(ExploreFilter.WISHLIST, item.monumentKey) {
-              val position = monument.coordinates.toLatLng()
-              ExploreMonumentMarker(
-                  monument = monument,
-                  state = remember(position) { MarkerState(position = position) },
-                  isSelected = selectedWishlist?.item?.monumentKey == item.monumentKey,
-                  priority = ExploreMarkerPriority.WISHLIST,
-                  onClick = {
-                    selection = ExploreMarkerSelection.Wishlist(item.monumentKey)
-                    true
-                  },
-              )
-            }
-          }
-          monumentGroups.forEach { group ->
-            val first = group.first
-            val groupId = first.key
-            key(groupId) {
-              val position =
-                  remember(first.monument.coordinates) { first.monument.coordinates.toLatLng() }
-              val markerState = remember { MarkerState(position = position) }
-              SideEffect { markerState.position = position }
-              val selected = group == selectedGroup
-              val icon =
-                  if (group.ownerUids.size == 1) artwork.getValue(first.ownerUid).icon
-                  else
-                      rememberMonumentGroupIcon(
-                          group.visibleOwnerUids.map(artwork::getValue),
-                          group.additionalOwnerCount,
-                      )
+      }
+      GoogleMap(
+          modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.explore_map },
+          cameraPositionState = cameraPositionState,
+          contentPadding =
+              PaddingValues(
+                  top = if (isPreviewExpanded || isNearbyExpanded) 0.dp else mapTopPadding
+              ),
+          properties =
+              exploreMapProperties(
+                  isOnline = isOnline,
+                  isMyLocationEnabled = permissionState.isGranted && hasLocationPermission(context),
+              ),
+          uiSettings = MapUiSettings(myLocationButtonEnabled = false),
+          mapColorScheme = exploreMapColorScheme(MaterialTheme.isDark),
+      ) {
+        if (!isOnline) OfflineBaseMap(offlineBaseMap)
+        if (monumentLocation != null) GuideMonumentPin(monumentLocation)
+        if (renderedNearby.isNotEmpty()) {
+          val icon = rememberNearbyMarkerIcon()
+          renderedNearby.forEach { landmark ->
+            key(landmark.id) {
+              val position = landmark.coordinates.toLatLng()
+              val state = remember { MarkerState(position = position) }
+              SideEffect { state.position = position }
+              val selected = selectedNearby?.id == landmark.id
               Marker(
-                  state = markerState,
-                  title =
-                      if (group.pins.size == 1) first.monument.name
-                      else
-                          stringResource(
-                              if (group.hasPersonal) R.string.explore_monument_group_marker
-                              else R.string.explore_friend_pin_group_marker,
-                              first.monument.name,
-                              group.pins.size,
-                          ),
+                  state = state,
+                  title = landmark.name,
                   icon = if (selected) null else icon,
                   anchor = EXPLORE_PIN_ANCHOR,
-                  zIndex =
-                      (if (group.hasPersonal) ExploreMarkerPriority.PERSONAL
-                          else ExploreMarkerPriority.FRIEND)
-                          .zIndex(selected),
+                  tag = "${C.Tag.explore_nearby_marker}_${landmark.id}",
+                  zIndex = ExploreMarkerPriority.NEARBY.zIndex(selected),
                   onClick = {
-                    selection = ExploreMarkerSelection.Scan(groupId)
+                    selection = ExploreMarkerSelection.Nearby(landmark.id)
                     true
                   },
               )
             }
           }
         }
-        selectedGroup?.let { group ->
-          key(selection) {
-            ExploreMonumentGroupPreview(
-                group = group,
-                friends = filtered.friends,
-                personalProfileName = profileName,
-                personalAvatarBytes = profileAvatarBytes,
-                mapArtwork = artwork,
-                viewModel = exploreViewModel,
-                expanded = isExpanded,
-                onExpandedChange = { isExpanded = it },
-                onDismiss = { selection = null },
-                onGuideClick = openGuide,
-                modifier = Modifier.align(Alignment.BottomCenter),
+        val placeholderIcon =
+            if (visibleMonuments.isNotEmpty() || filtered.wishlist.isNotEmpty()) {
+              rememberMonumentPlaceholderIcon()
+            } else null
+        visibleMonuments.forEach { monument ->
+          key(monument.guideId) {
+            val position = monument.coordinates.toLatLng()
+            ExploreMonumentMarker(
+                placeholderIcon = placeholderIcon,
+                monument = monument,
+                state = remember(position) { MarkerState(position = position) },
+                isSelected = selectedPersonal?.guideId == monument.guideId,
+                onClick = {
+                  selection = ExploreMarkerSelection.Scan(null to monument.guideId)
+                  true
+                },
             )
           }
+        }
+        filtered.wishlist.forEach { (item, monument) ->
+          key(ExploreFilter.WISHLIST, item.monumentKey) {
+            val position = monument.coordinates.toLatLng()
+            ExploreMonumentMarker(
+                placeholderIcon = placeholderIcon,
+                monument = monument,
+                state = remember(position) { MarkerState(position = position) },
+                isSelected = selectedWishlist?.item?.monumentKey == item.monumentKey,
+                priority = ExploreMarkerPriority.WISHLIST,
+                onClick = {
+                  selection = ExploreMarkerSelection.Wishlist(item.monumentKey)
+                  true
+                },
+            )
+          }
+        }
+        monumentGroups.forEach { group ->
+          val first = group.first
+          val groupId = first.key
+          key(groupId) {
+            val position =
+                remember(first.monument.coordinates) { first.monument.coordinates.toLatLng() }
+            val markerState = remember { MarkerState(position = position) }
+            SideEffect { markerState.position = position }
+            val selected = group == selectedGroup
+            val icon =
+                if (group.ownerUids.size == 1) artwork.getValue(first.ownerUid).icon
+                else
+                    rememberMonumentGroupIcon(
+                        group.visibleOwnerUids.map(artwork::getValue),
+                        group.additionalOwnerCount,
+                    )
+            Marker(
+                state = markerState,
+                title =
+                    if (group.pins.size == 1) first.monument.name
+                    else
+                        stringResource(
+                            if (group.hasPersonal) R.string.explore_monument_group_marker
+                            else R.string.explore_friend_pin_group_marker,
+                            first.monument.name,
+                            group.pins.size,
+                        ),
+                icon = if (selected) null else icon,
+                anchor = EXPLORE_PIN_ANCHOR,
+                zIndex =
+                    (if (group.hasPersonal) ExploreMarkerPriority.PERSONAL
+                        else ExploreMarkerPriority.FRIEND)
+                        .zIndex(selected),
+                onClick = {
+                  selection = ExploreMarkerSelection.Scan(groupId)
+                  true
+                },
+            )
+          }
+        }
+      }
+      selectedGroup?.let { group ->
+        key(selection) {
+          ExploreMonumentGroupPreview(
+              group = group,
+              friends = filtered.friends,
+              personalProfileName = profileName,
+              personalAvatarBytes = profileAvatarBytes,
+              mapArtwork = artwork,
+              viewModel = exploreViewModel,
+              expanded = isExpanded,
+              onExpandedChange = { isExpanded = it },
+              onDismiss = { selection = null },
+              onGuideClick = openGuide,
+              modifier = Modifier.align(Alignment.BottomCenter),
+          )
         }
       }
       if (!isPreviewExpanded && !isNearbyExpanded) {

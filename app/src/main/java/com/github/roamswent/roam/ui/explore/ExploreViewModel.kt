@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -27,6 +28,8 @@ import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -42,6 +45,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -52,6 +56,11 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Identifies the Explore state for an account within the Home navigation entry. */
+internal fun exploreViewModelKey(accountUid: String?): String = "explore:$accountUid"
 
 internal enum class ExploreWishlistStatus {
   LOADING,
@@ -107,6 +116,7 @@ class ExploreViewModel(
     private val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
     initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
     private val saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
+    private val mapComputationDispatcher: CoroutineContext = EmptyCoroutineContext,
 ) : ViewModel() {
   private val _uiState =
       MutableStateFlow<ExploreUiState>(
@@ -118,8 +128,7 @@ class ExploreViewModel(
 
   /**
    * True once the saved monuments have been read (from the local cache when offline), or once
-   * reading ended or failed. Lets the UI wait for them before framing the map, instead of showing
-   * the world view for a moment and then jumping to the monuments.
+   * reading ended or failed. The map can initialize while this snapshot is pending.
    */
   val monumentsLoaded: StateFlow<Boolean> = _monumentsLoaded.asStateFlow()
 
@@ -140,9 +149,17 @@ class ExploreViewModel(
   val monuments: StateFlow<List<ExploreMonument>> =
       savedGuides
           .filterNotNull()
-          .map { it.toExploreMonuments() }
+          .map { withContext(mapComputationDispatcher) { it.toExploreMonuments() } }
           .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+  /** Warms the existing personal snapshot after Home finishes loading. */
+  internal suspend fun prefetchPersonalMonuments() {
+    if (monumentsLoaded.value) return
+    withTimeoutOrNull(PREFETCH_TIMEOUT_MILLIS) {
+      combine(monuments, monumentsLoaded) { _, loaded -> loaded }.first { it }
+    }
+  }
 
   /** Reloads when observation resumes and keeps previous pins until a new snapshot arrives. */
   internal val friendMonuments: StateFlow<ExploreFriendsState> =
@@ -179,7 +196,7 @@ class ExploreViewModel(
         var profile: PublicProfile? = null
         var profileLoaded = false
         monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
-          val monuments = guides.toExploreMonuments()
+          val monuments = withContext(mapComputationDispatcher) { guides.toExploreMonuments() }
           val scanDates = buildMap {
             for (guide in guides) {
               val date = guide.discoveryDate
@@ -401,14 +418,16 @@ class ExploreViewModel(
               wishlistItems,
           ) { selection, guides, friends, nearby, wishlist ->
             val filtered =
-                filterExploreMap(
-                    selection,
-                    guides.orEmpty(),
-                    friends.friends,
-                    nearby,
-                    friends.status,
-                    wishlist,
-                )
+                withContext(mapComputationDispatcher) {
+                  filterExploreMap(
+                      selection,
+                      guides.orEmpty(),
+                      friends.friends,
+                      nearby,
+                      friends.status,
+                      wishlist,
+                  )
+                }
             // Prune unavailable friends only after receiving a complete snapshot.
             if (filtered.selection != selection && filterSelection.value == selection) {
               updateFilters(filtered.selection)
@@ -559,6 +578,8 @@ class ExploreViewModel(
 
   private companion object {
     const val TAG = "ExploreViewModel"
+
+    const val PREFETCH_TIMEOUT_MILLIS = 3_000L
 
     /** Keeps observing across short interruptions such as configuration changes. */
     const val STOP_TIMEOUT_MILLIS = 5_000L
