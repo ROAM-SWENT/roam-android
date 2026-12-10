@@ -110,6 +110,7 @@ import com.github.roamswent.roam.ui.explore.ExploreBitmapDescriptorShadow
 import com.github.roamswent.roam.ui.explore.ExploreCameraUpdateShadow
 import com.github.roamswent.roam.ui.explore.ExploreMapViewShadow
 import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.home.RefreshProfileOnResume
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotificationData
 import com.github.roamswent.roam.ui.notifications.FriendRequestNotifications
