@@ -251,11 +251,11 @@ class FirestoreShowcaseRepositoryTest {
     // Offline, Firestore keeps the batch on the device and never completes its task.
     every { batch.commit() } returns TaskCompletionSource<Void>().task
 
-    val error = runCatching {
+    val result = runCatching {
       repository.saveSelectedMonumentIds(listOf("first"), shareGuides = false)
-    }.exceptionOrNull()
+    }
 
-    assertTrue(error is WriteNotConfirmedException)
+    assertTrue(result.exceptionOrNull() is WriteNotConfirmedException)
     verify { batch.commit() }
   }
 
