@@ -1,10 +1,12 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
 package com.github.roamswent.roam.model.ai
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import com.github.roamswent.roam.model.network.AndroidNetworkStatus
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.APINotConfiguredException
@@ -30,10 +32,13 @@ import kotlinx.coroutines.CancellationException
 /**
  * The only class that talks to Firebase AI Logic. Sends the photo and prompt to Gemini and turns
  * every failure into a [DiscoveryException]. The App Check token is attached by the SDK.
+ *
+ * @param networkStatus tells whether the device is online; offline, nothing is uploaded.
  */
 class FirebaseGeminiClient(
-    private val context: Context,
+    context: Context,
     modelName: String = MODEL_NAME,
+    private val networkStatus: NetworkStatus = AndroidNetworkStatus(context),
 ) : GeminiClient {
 
   companion object {
@@ -51,7 +56,7 @@ class FirebaseGeminiClient(
   }
 
   override suspend fun generate(prompt: String, image: ImagePayload): String {
-    if (!isOnline()) throw NetworkUnavailableException()
+    if (!networkStatus.isOnline()) throw NetworkUnavailableException()
     val bitmap =
         BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size)
             ?: throw RejectedImageException(RejectionReason.Undecodable)
@@ -72,12 +77,6 @@ class FirebaseGeminiClient(
   private fun photoAndPrompt(bitmap: Bitmap, prompt: String) = content {
     image(bitmap)
     text(prompt)
-  }
-
-  private fun isOnline(): Boolean {
-    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
-    val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
-    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
   }
 }
 

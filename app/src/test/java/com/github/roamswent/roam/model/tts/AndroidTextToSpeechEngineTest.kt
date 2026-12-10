@@ -1,5 +1,6 @@
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.model.tts
 
 import android.content.Context
@@ -737,6 +738,7 @@ class AndroidTextToSpeechEngineTest {
     val onlineCaps =
         mockk<NetworkCapabilities> {
           every { hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } returns true
+          every { hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } returns true
         }
     val rawContext = mockk<Context>()
     every { rawContext.applicationContext } returns null
