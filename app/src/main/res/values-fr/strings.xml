@@ -620,4 +620,5 @@
         <item quantity="other">Vous avez gagné %1$d places</item>
     </plurals>
     <string name="scan_reward_continue">Continuer vers votre guide</string>
+    <string name="scan_reward_unavailable">Les XP de ce scan n’ont pas pu être calculés.</string>
 </resources>

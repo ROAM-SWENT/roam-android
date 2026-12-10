@@ -17,6 +17,12 @@ interface AchievementRepository {
   suspend fun unlockAchievement(achievementId: String): UnlockAchievementResult
 
   /**
+   * Starts the server that unlocks achievements, so the next [unlockAchievement] does not wait for
+   * it to start. Unlocks nothing. Does nothing by default, for repositories without such a server.
+   */
+  suspend fun warmUp() = Unit
+
+  /**
    * Loads all valid unlocked achievements for the signed-in user.
    *
    * @return Unlocked achievements sorted by ascending unlock timestamp and achievement ID.

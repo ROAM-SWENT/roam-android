@@ -37,7 +37,7 @@ class DefaultAchievementEvaluatorProvider(
 
 /**
  * Wraps this [AchievementEvaluatorProvider] in a lazy [AchievementEvaluator] that defers creating
- * the underlying evaluator until the first [getProgress] or [evaluateAndUnlock] call.
+ * the underlying evaluator until the first [getProgress], [evaluateAndUnlock] or [warmUp] call.
  *
  * @return A lazy delegating [AchievementEvaluator].
  */
@@ -49,4 +49,6 @@ fun AchievementEvaluatorProvider.asLazyEvaluator(): AchievementEvaluator =
 
       override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
           delegate.evaluateAndUnlock()
+
+      override suspend fun warmUp() = delegate.warmUp()
     }

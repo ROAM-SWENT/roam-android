@@ -88,6 +88,23 @@ class FirestoreAchievementRepository(
   }
 
   /**
+   * Sends a warm-up request to the `unlockAchievement` Cloud Function, which only starts an
+   * instance, so the unlocks that follow a scan do not wait for a cold start.
+   *
+   * @throws AchievementRepositoryException.UnauthenticatedUser if no valid signed-in user exists.
+   * @throws AchievementRepositoryException.FirestoreFailure if the Cloud Function call fails.
+   */
+  override suspend fun warmUp() {
+    requireCurrentUid()
+    withFirestoreErrors {
+      functionsInstance
+          .getHttpsCallable(UNLOCK_ACHIEVEMENT_FUNCTION)
+          .call(mapOf(WARM_UP_FIELD to true))
+          .await()
+    }
+  }
+
+  /**
    * Invokes the `unlockAchievement` callable Cloud Function for [achievementId] on behalf of
    * [expectedUid] and parses its response status. The server rejects the call when it runs under a
    * different signed-in user, so a token-refresh retry cannot land on another account.
@@ -291,6 +308,7 @@ class FirestoreAchievementRepository(
     const val FUNCTIONS_REGION = "europe-west1"
     const val UNLOCK_ACHIEVEMENT_FUNCTION = "unlockAchievement"
     const val ACHIEVEMENT_ID_FIELD = "achievementId"
+    const val WARM_UP_FIELD = "warmUp"
     const val EXPECTED_UID_FIELD = "expectedUid"
     const val STATUS_FIELD = "status"
     const val STATUS_UNLOCKED = "UNLOCKED"

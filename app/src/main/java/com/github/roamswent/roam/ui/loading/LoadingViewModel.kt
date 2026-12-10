@@ -228,6 +228,15 @@ class LoadingViewModel(
    */
   val scanReward: StateFlow<ScanRewardState> = _scanReward.asStateFlow()
 
+  private val _rewardUnavailable = MutableStateFlow(false)
+  /**
+   * Whether the reward of the latest scan could not be computed, because it took longer than
+   * [REWARD_TIMEOUT_MILLIS] or the XP before the scan could not be read. The guide then says so
+   * rather than leaving the user to find XP they cannot explain. Cleared by
+   * [clearRewardUnavailable].
+   */
+  val rewardUnavailable: StateFlow<Boolean> = _rewardUnavailable.asStateFlow()
+
   /** XP and leaderboard read when the latest discovery started, before it could earn anything. */
   private var rewardSnapshot: Deferred<RewardSnapshot>? = null
   private var rewardTimeoutJob: Job? = null
@@ -352,6 +361,7 @@ class LoadingViewModel(
     discoveryJob?.cancel()
     resetDiscovery()
     rewardSnapshot = xpRepository?.let { xp -> viewModelScope.async { readRewardSnapshot(xp) } }
+    warmUpAchievements()
     navigationFinished = false
     discoveryStarted = true
     discoveryJob = viewModelScope.launch {
@@ -397,10 +407,11 @@ class LoadingViewModel(
    * before the save is confirmed, which only happens once back online.
    *
    * A verified visit is recorded only after the save is confirmed, in the same coroutine, so a
-   * failed save never counts. If the user leaves the screen before that confirmation, the guide is
-   * still saved but the visit is not counted: briefly online, while Firestore acknowledges the
-   * write, and for as long as the device stays offline, as the confirmation waits for the
-   * connection.
+   * failed save never counts. It is recorded while the achievements are evaluated, and the wishlist
+   * is cleaned up alongside, so neither delays the reward. If the user leaves the screen before
+   * that confirmation, the guide is still saved but the visit is not counted: briefly online, while
+   * Firestore acknowledges the write, and for as long as the device stays offline, as the
+   * confirmation waits for the connection.
    */
   private fun saveToCollection(guide: MonumentGuide) {
     val discoveryDate = clock()
@@ -420,8 +431,8 @@ class LoadingViewModel(
     // Results of requests made for a previous guide are now stale.
     confirmedLocationRequest = ++lastLocationRequest
     latestLocationRequestFailed = false
-    val rewardId = startRewardWait()
     val snapshot = rewardSnapshot
+    val rewardId = startRewardWait(snapshot)
     // One proximity check decides both the Explore offer and whether the visit is verified.
     val proximity = ProximityPolicy.check(guide.location, guide.monumentLocation)
     offerExplore(guide, proximity)
@@ -460,10 +471,12 @@ class LoadingViewModel(
             false
           }
       if (saved) {
-        val verified = verifiedMonument?.let { recordVerifiedMonument(it) }
-        removeFromWishlist(guide)
+        // The wishlist plays no part in the reward, so the reward does not wait for it.
+        launch { removeFromWishlist(guide) }
+        // The visit and the achievements do not depend on each other, so both run at once.
+        val verified = async { verifiedMonument?.let { recordVerifiedMonument(it) } }
         val unlocked = evaluateAchievements()
-        publishReward(rewardId, snapshot, verified, unlocked)
+        publishReward(rewardId, snapshot, verified.await(), unlocked)
       } else if (rewardId == rewardWaitId) {
         endRewardWait(ScanRewardState.None)
       }
@@ -475,29 +488,44 @@ class LoadingViewModel(
     endRewardWait(ScanRewardState.None)
   }
 
-  private fun startRewardWait(): Int {
+  /**
+   * Starts waiting for the reward of a new scan and returns its id. [snapshot] is the state read
+   * before the scan, `null` without an [xpRepository], in which case there is no reward to wait
+   * for.
+   */
+  private fun startRewardWait(snapshot: Deferred<RewardSnapshot>?): Int {
     rewardTimeoutJob?.cancel()
     val id = ++rewardWaitId
-    if (xpRepository == null) {
+    _rewardUnavailable.value = false
+    if (snapshot == null) {
       _scanReward.value = ScanRewardState.None
       return id
     }
     _scanReward.value = ScanRewardState.Pending
-    val snapshot = rewardSnapshot
-    // Offline, the save is never confirmed: the guide must not wait for it.
     rewardTimeoutJob = viewModelScope.launch {
       // Without the XP before the scan there is no level to show, so do not wait for the rest.
-      launch { if (snapshot?.await()?.xp == null) endRewardWait(ScanRewardState.None) }
+      launch { if (snapshot.await().xp == null) endRewardWait(unavailable = true) }
+      // Offline, the save is never confirmed: the guide must not wait for it.
       delay(REWARD_TIMEOUT_MILLIS)
-      endRewardWait(ScanRewardState.None)
+      endRewardWait(unavailable = true)
     }
     return id
   }
 
-  private fun endRewardWait(state: ScanRewardState) {
+  /** Ends the reward wait with [state]; [unavailable] when the reward could not be computed. */
+  private fun endRewardWait(
+      state: ScanRewardState = ScanRewardState.None,
+      unavailable: Boolean = false,
+  ) {
     rewardTimeoutJob?.cancel()
     rewardTimeoutJob = null
     _scanReward.value = state
+    if (unavailable) _rewardUnavailable.value = true
+  }
+
+  /** Clears [rewardUnavailable] once the guide has shown it. */
+  fun clearRewardUnavailable() {
+    _rewardUnavailable.value = false
   }
 
   /**
@@ -516,7 +544,7 @@ class LoadingViewModel(
     if (superseded()) return
     val xpBefore = snapshot?.xp
     if (xpBefore == null) {
-      endRewardWait(ScanRewardState.None)
+      endRewardWait(unavailable = true)
       return
     }
     val gained = XpRewards.predictedGain(verified, unlocked.size)
@@ -580,6 +608,24 @@ class LoadingViewModel(
       Log.w(TAG, "The verified monument could not be recorded on the leaderboard.", exception)
       _verifiedMonumentError.value = exception
       null
+    }
+  }
+
+  /**
+   * Unlocking an achievement after the save calls a Cloud Function that can take seconds to start.
+   * Starting it now, while the guide is generated, keeps that out of the reward wait. A failure
+   * only means the unlock may be slower, so it is logged and otherwise ignored.
+   */
+  private fun warmUpAchievements() {
+    val evaluator = achievementEvaluator ?: return
+    viewModelScope.launch {
+      try {
+        evaluator.warmUp()
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (exception: Exception) {
+        Log.w(TAG, "Could not warm up achievement unlocks.", exception)
+      }
     }
   }
 
@@ -753,7 +799,7 @@ class LoadingViewModel(
       }
 
   companion object {
-    /** Longest the guide waits for the reward of its scan. */
+    /** Longest the guide waits for the reward of its scan, counted from when the save starts. */
     const val REWARD_TIMEOUT_MILLIS = 5_000L
     private const val DISCOVERY_TIMEOUT_MILLIS = 60_000L
     private const val TAG = "LoadingViewModel"
