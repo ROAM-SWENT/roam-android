@@ -162,6 +162,32 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
+  fun friendCountUnavailableFailureIsPropagated() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val unavailable =
+        mockk<FirebaseFunctionsException>(relaxed = true) {
+          every { code } returns FirebaseFunctionsException.Code.UNAVAILABLE
+          every { message } returns FirebaseFunctionsException.Code.UNAVAILABLE.name
+        }
+    every { callable.call(any()) } returns Tasks.forException(unavailable)
+
+    val result = runCatching {
+      repository(
+              profileRepository = profileRepository,
+              functions = functions,
+          )
+          .getFriendProfile("friend-1")
+    }
+
+    val propagated = result.exceptionOrNull() as? FirebaseFunctionsException
+    assertEquals(FirebaseFunctionsException.Code.UNAVAILABLE, propagated?.code)
+  }
+
+  @Test
   fun friendCountPermissionDeniedReturnsZeroAndStillLoadsProfile() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
