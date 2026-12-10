@@ -101,6 +101,16 @@ test("acceptedFriendCountForViewer denies non-friends without querying the count
   );
 });
 
+test("acceptedFriendCountForViewer denies when the friendship document is missing", async () => {
+  const firestore = fakeFirestore();
+
+  await assert.rejects(
+    acceptedFriendCountForViewer(firestore, "viewer-uid", "friend-uid"),
+    { code: "permission-denied" },
+  );
+  assert.deepEqual(firestore.reads, authorizationPaths);
+});
+
 for (const blockedPath of authorizationPaths.slice(1, 3)) {
   test(`acceptedFriendCountForViewer denies when blocked at ${blockedPath}`, async () => {
     const firestore = fakeFirestore({

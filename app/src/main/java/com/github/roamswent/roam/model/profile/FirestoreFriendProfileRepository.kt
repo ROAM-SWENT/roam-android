@@ -5,7 +5,6 @@
 
 package com.github.roamswent.roam.model.profile
 
-import android.util.Log
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.monument.WikidataId
@@ -158,16 +157,11 @@ class FirestoreFriendProfileRepository(
               .getHttpsCallable(FRIEND_COUNT_FUNCTION)
               .call(mapOf(FRIEND_UID_FIELD to friendUid))
               .await()
-        } catch (exception: CancellationException) {
-          throw exception
         } catch (exception: FirebaseFunctionsException) {
           if (exception.code == FirebaseFunctionsException.Code.PERMISSION_DENIED) return 0
-          Log.e(TAG, "getAcceptedFriendCount Cloud Function call failed.", exception)
-          throw exception
-        } catch (exception: Exception) {
-          Log.e(TAG, "getAcceptedFriendCount Cloud Function call failed.", exception)
           throw exception
         }
+
     val count = (result.data as? Map<*, *>)?.get(FRIEND_COUNT_FIELD) as? Number
     check(count != null && count.toLong() in 0..Int.MAX_VALUE.toLong()) {
       "Unexpected getAcceptedFriendCount response."
@@ -212,7 +206,6 @@ class FirestoreFriendProfileRepository(
   )
 
   private companion object {
-    const val TAG = "FriendProfileDebug"
     const val FUNCTIONS_REGION = "europe-west1"
     const val FRIEND_COUNT_FUNCTION = "getAcceptedFriendCount"
     const val FRIEND_UID_FIELD = "friendUid"
