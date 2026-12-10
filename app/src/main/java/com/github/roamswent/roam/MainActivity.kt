@@ -277,6 +277,7 @@ internal fun RoamApp(
   // Without overrides, every field is null and each destination builds its own dependency.
   val overrides = testOverrides ?: NO_TEST_OVERRIDES
   val profileCheckErrorMessage = stringResource(R.string.register_profile_check_error)
+  val signOutErrorMessage = stringResource(R.string.settings_error_sign_out)
   // Configure the shared Firestore instance before profile lookups can start it.
   val monumentSharingRepository = remember {
     testOverrides?.monumentSharingRepository
@@ -419,22 +420,16 @@ internal fun RoamApp(
   val permissionState by permissionController.state.collectAsState()
   val currentBackStackEntry by navController.currentBackStackEntryAsState()
   val cancelProfileRegistration: () -> Unit = {
-    val failure = authViewModel.signOut().exceptionOrNull()
-    if (failure == null) {
+    if (authViewModel.signOut().isSuccess) {
       registerProfileViewModel.reset()
       navController.navigate(Routes.SignIn) { popUpTo(navController.graph.id) { inclusive = true } }
     } else {
-      Toast.makeText(
-              context,
-              failure.localizedMessage ?: profileCheckErrorMessage,
-              Toast.LENGTH_LONG,
-          )
-          .show()
+      Toast.makeText(context, signOutErrorMessage, Toast.LENGTH_LONG).show()
     }
   }
   LaunchedEffect(
       profileUiState.status,
-      profileUiState.errorMessage,
+      profileUiState.errorMessageRes,
       currentBackStackEntry?.destination?.route,
       authUiState.user,
   ) {
@@ -469,12 +464,7 @@ internal fun RoamApp(
         }
       }
       ProfileRegistrationStatus.ERROR -> {
-        Toast.makeText(
-                context,
-                profileUiState.errorMessage ?: profileCheckErrorMessage,
-                Toast.LENGTH_LONG,
-            )
-            .show()
+        Toast.makeText(context, profileCheckErrorMessage, Toast.LENGTH_LONG).show()
       }
       else -> Unit
     }

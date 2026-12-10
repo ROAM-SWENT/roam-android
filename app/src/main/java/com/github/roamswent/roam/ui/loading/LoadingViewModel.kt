@@ -163,6 +163,13 @@ class LoadingViewModel(
   /** Failure from the most recent attempt to save a discovered guide to the collection. */
   val saveError: StateFlow<Exception?> = _saveError.asStateFlow()
 
+  private val _showSaveError = MutableStateFlow(false)
+  /**
+   * Whether the user still has to be told that the guide was not saved. Unlike [saveError], which
+   * keeps the favourite heart hidden, this is cleared by [clearSaveErrorMessage] once shown.
+   */
+  val showSaveError: StateFlow<Boolean> = _showSaveError.asStateFlow()
+
   private val _verifiedMonumentError = MutableStateFlow<Exception?>(null)
   /**
    * Failure from recording the verified visit of the saved guide on the leaderboard, or `null`. The
@@ -445,6 +452,7 @@ class LoadingViewModel(
       val saved =
           try {
             _saveError.value = null
+            _showSaveError.value = false
             _verifiedMonumentError.value = null
             val photo = checkNotNull(guide.photo) { "The discovery returned no photo to save" }
             savedGuideRepository.addGuide(
@@ -461,6 +469,7 @@ class LoadingViewModel(
             throw exception
           } catch (exception: Exception) {
             _saveError.value = exception
+            _showSaveError.value = true
             if (activeGuideId == guideId) {
               // Without a saved guide there is nothing to favourite or put on Explore.
               activeGuideId = null
@@ -751,6 +760,11 @@ class LoadingViewModel(
         }
       }
     }
+  }
+
+  /** Records that the UI has told the user the guide was not saved. */
+  fun clearSaveErrorMessage() {
+    _showSaveError.value = false
   }
 
   /** Clears [favoriteError] once the UI has shown it. */

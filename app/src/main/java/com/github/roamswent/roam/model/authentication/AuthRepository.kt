@@ -2,6 +2,7 @@
  * This code was adapted from the bootcamp solution provided for SWENT.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -45,6 +46,28 @@ class AccountDeletionException(
     val reason: AccountDeletionFailureReason,
     cause: Throwable,
 ) : Exception(cause)
+
+/** Why a sign-in, sign-up or email verification request failed, so the UI can explain it. */
+enum class AuthFailureReason {
+  INVALID_EMAIL,
+  EMAIL_ALREADY_IN_USE,
+  WEAK_PASSWORD,
+  INCORRECT_CREDENTIALS,
+  USER_DISABLED,
+  TOO_MANY_REQUESTS,
+  NETWORK,
+  FAILED,
+}
+
+/**
+ * A failed sign-in, sign-up or email verification request. [message] is technical and meant for
+ * logs; the UI shows a translated text chosen from [reason].
+ */
+class AuthException(
+    val reason: AuthFailureReason,
+    message: String,
+    cause: Throwable? = null,
+) : IllegalStateException(message, cause)
 
 /** Handles authentication operations such as signing in with Google and signing out. */
 interface AuthRepository {
