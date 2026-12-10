@@ -18,10 +18,15 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableReference
+import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -30,6 +35,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FirestoreFriendProfileRepositoryTest {
+  @Test
+  fun loadsAcceptedFriendCountForViewedUid() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    val functions = friendCountFunctions(count = 5)
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns emptyList<String>()
+    every { snapshot.get("showcaseMetadata") } returns emptyList<Map<String, Any>>()
+    every { snapshot.getBoolean("shareGuides") } returns false
+    val document = mockk<DocumentReference>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                    functions = functions,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(5, result.acceptedFriendCount)
+  }
+
   @Test
   fun showcaseEntryComparesPhotoBytesByContent() {
     val first = FriendShowcaseEntry("id", "Name", "", photoBytes = byteArrayOf(1, 2))
@@ -83,6 +113,153 @@ class FirestoreFriendProfileRepositoryTest {
     val sameWithoutPhoto = withoutPhoto.copy()
     assertEquals(withoutPhoto, sameWithoutPhoto)
     assertEquals(withoutPhoto.hashCode(), sameWithoutPhoto.hashCode())
+  }
+
+  @Test
+  fun friendCountCancellationIsPropagated() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val exception = CancellationException("Cancelled")
+
+    every { callable.call(any()) } throws exception
+
+    val result = runCatching {
+      repository(
+              profileRepository = profileRepository,
+              functions = functions,
+          )
+          .getFriendProfile("friend-1")
+    }
+
+    assertTrue(result.exceptionOrNull() is CancellationException)
+    assertEquals(exception.message, result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun friendCountFailureIsPropagated() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val exception = IllegalStateException("Cloud Function failed")
+
+    every { callable.call(any()) } returns Tasks.forException(exception)
+
+    val result = runCatching {
+      repository(
+              profileRepository = profileRepository,
+              functions = functions,
+          )
+          .getFriendProfile("friend-1")
+    }
+
+    assertTrue(result.exceptionOrNull() is IllegalStateException)
+    assertEquals(exception.message, result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun friendCountUnavailableFailureIsPropagated() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val unavailable =
+        mockk<FirebaseFunctionsException>(relaxed = true) {
+          every { code } returns FirebaseFunctionsException.Code.UNAVAILABLE
+          every { message } returns FirebaseFunctionsException.Code.UNAVAILABLE.name
+        }
+    every { callable.call(any()) } returns Tasks.forException(unavailable)
+
+    val result = runCatching {
+      repository(
+              profileRepository = profileRepository,
+              functions = functions,
+          )
+          .getFriendProfile("friend-1")
+    }
+
+    val propagated = result.exceptionOrNull() as? FirebaseFunctionsException
+    assertEquals(FirebaseFunctionsException.Code.UNAVAILABLE, propagated?.code)
+  }
+
+  @Test
+  fun friendCountPermissionDeniedReturnsZeroAndStillLoadsProfile() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    val document = mockk<DocumentReference>()
+    val snapshot = mockk<DocumentSnapshot>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    every { document.get() } returns Tasks.forResult(snapshot)
+    every { snapshot.get("showcase") } returns emptyList<String>()
+    every { snapshot.get("showcaseMetadata") } returns emptyList<Map<String, Any>>()
+    every { snapshot.getBoolean("shareGuides") } returns false
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+    val denied = mockk<FirebaseFunctionsException>()
+    every { denied.code } returns FirebaseFunctionsException.Code.PERMISSION_DENIED
+    every { callable.call(any()) } returns Tasks.forException(denied)
+
+    val result =
+        checkNotNull(
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                    functions = functions,
+                )
+                .getFriendProfile("friend-1")
+        )
+
+    assertEquals(PublicProfile("friend-1", "Alice"), result.profile)
+    assertEquals(0, result.acceptedFriendCount)
+  }
+
+  @Test
+  fun invalidFriendCountResponsesAreRejected() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+
+    val functions = friendCountFunctions()
+    val callable = functions.getHttpsCallable("getAcceptedFriendCount")
+
+    val resultConstructor =
+        HttpsCallableResult::class.java.getDeclaredConstructor(Any::class.java).apply {
+          isAccessible = true
+        }
+
+    val invalidResponses =
+        listOf(
+            null,
+            "not-a-map",
+            emptyMap<String, Any>(),
+            mapOf("count" to "invalid"),
+            mapOf("count" to -1L),
+            mapOf("count" to (Int.MAX_VALUE.toLong() + 1)),
+        )
+
+    invalidResponses.forEach { response ->
+      val callableResult = resultConstructor.newInstance(response)
+
+      every { callable.call(any()) } returns Tasks.forResult(callableResult)
+
+      val result = runCatching {
+        repository(
+                profileRepository = profileRepository,
+                functions = functions,
+            )
+            .getFriendProfile("friend-1")
+      }
+
+      assertTrue(result.exceptionOrNull() is IllegalStateException)
+      assertEquals(
+          "Unexpected getAcceptedFriendCount response.",
+          result.exceptionOrNull()?.message,
+      )
+    }
   }
 
   @Test
@@ -449,6 +626,7 @@ class FirestoreFriendProfileRepositoryTest {
   fun permissionDeniedShowcaseReadReturnsProfileWithoutShowcase() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
+    val functions = friendCountFunctions(count = 5)
     coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
     every { document.get() } returns
         Tasks.forException(
@@ -460,20 +638,26 @@ class FirestoreFriendProfileRepositoryTest {
 
     val result =
         checkNotNull(
-            repository(profileRepository = profileRepository, document = document)
+            repository(
+                    profileRepository = profileRepository,
+                    document = document,
+                    functions = functions,
+                )
                 .getFriendProfile("friend-1")
         )
 
     assertEquals(PublicProfile("friend-1", "Alice"), result.profile)
+    assertEquals(5, result.acceptedFriendCount)
     assertTrue(result.showcase.isEmpty())
   }
 
   private fun repository(
       profileRepository: PublicProfileRepository = mockk(),
-      document: DocumentReference = mockk(),
+      document: DocumentReference = emptySelectionDocument(),
       copies: List<Guide> = emptyList(),
       copyFailure: FirebaseFirestoreException.Code? = null,
       auth: FirebaseAuth = authenticatedAuth(),
+      functions: FirebaseFunctions = friendCountFunctions(),
   ): FirestoreFriendProfileRepository {
     val firestore = mockk<FirebaseFirestore>()
     val collection = mockk<CollectionReference>()
@@ -501,7 +685,29 @@ class FirestoreFriendProfileRepositoryTest {
         publicProfileRepository = profileRepository,
         firestore = firestore,
         auth = auth,
+        functions = functions,
     )
+  }
+
+  private fun emptySelectionDocument(): DocumentReference {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns emptyList<String>()
+    every { snapshot.get("showcaseMetadata") } returns emptyList<Map<String, Any>>()
+    every { snapshot.getBoolean("shareGuides") } returns false
+    return mockk { every { get() } returns Tasks.forResult(snapshot) }
+  }
+
+  private fun friendCountFunctions(count: Long = 0): FirebaseFunctions {
+    val functions = mockk<FirebaseFunctions>()
+    val callable = mockk<HttpsCallableReference>()
+    val resultConstructor =
+        HttpsCallableResult::class.java.getDeclaredConstructor(Any::class.java).apply {
+          isAccessible = true
+        }
+    val result = resultConstructor.newInstance(mapOf("count" to count))
+    every { functions.getHttpsCallable("getAcceptedFriendCount") } returns callable
+    every { callable.call(mapOf("friendUid" to "friend-1")) } returns Tasks.forResult(result)
+    return functions
   }
 
   /** A showcase selection whose entries have the given [metadata]. */

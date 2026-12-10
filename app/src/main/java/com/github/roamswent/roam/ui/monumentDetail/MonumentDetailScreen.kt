@@ -120,6 +120,8 @@ fun MonumentDetailScreen(
     onFavoriteClick: () -> Unit = {},
     showFavoriteError: Boolean = false,
     onFavoriteErrorShown: () -> Unit = {},
+    showRewardUnavailable: Boolean = false,
+    onRewardUnavailableShown: () -> Unit = {},
     exploreOptIn: ExploreOptInUiState? = null,
     onShowInExploreChange: (Boolean) -> Unit = {},
     exploreUnavailableReason: ExploreUnavailableReason? = null,
@@ -294,6 +296,7 @@ fun MonumentDetailScreen(
     val favoriteErrorMessage = stringResource(R.string.collection_favorite_error)
     val saveErrorMessage = stringResource(R.string.monument_detail_save_error)
     val sharingErrorMessage = stringResource(R.string.collection_share_error)
+    val rewardUnavailableMessage = stringResource(R.string.scan_reward_unavailable)
     val wishlistErrorMessage = stringResource(R.string.collection_wishlist_update_error)
     val wishlistAddedMessage = stringResource(R.string.collection_wishlist_added)
     val wishlistRemovedMessage = stringResource(R.string.collection_wishlist_removed)
@@ -341,6 +344,12 @@ fun MonumentDetailScreen(
       if (showFavoriteError) {
         snackbarHostState.showSnackbar(favoriteErrorMessage)
         onFavoriteErrorShown()
+      }
+    }
+    LaunchedEffect(showRewardUnavailable) {
+      if (showRewardUnavailable) {
+        snackbarHostState.showSnackbar(rewardUnavailableMessage)
+        onRewardUnavailableShown()
       }
     }
     LaunchedEffect(showSharingError) {

@@ -54,6 +54,7 @@ data class FriendShowcaseEntry(
 data class FriendProfileData(
     val profile: PublicProfile,
     val showcase: List<FriendShowcaseEntry> = emptyList(),
+    val acceptedFriendCount: Int = 0,
 )
 
 /** Loads the profile data that a signed-in user is allowed to see for a friend. */

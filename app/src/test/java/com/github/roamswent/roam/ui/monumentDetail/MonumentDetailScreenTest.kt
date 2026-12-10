@@ -655,6 +655,29 @@ class MonumentDetailScreenTest {
   }
 
   @Test
+  fun unavailableRewardShowsSnackbarAndReportsItShown() {
+    var shown = false
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            showRewardUnavailable = true,
+            onRewardUnavailableShown = { shown = true },
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithText("Your XP for this scan couldn’t be computed.")
+        .assertIsDisplayed()
+    composeTestRule.mainClock.advanceTimeBy(10_000)
+    composeTestRule.waitForIdle()
+    assertTrue(shown)
+  }
+
+  @Test
   fun sharingErrorShowsSnackbarAndReportsItShown() {
     var errorShown = false
     composeTestRule.setContent {

@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -259,6 +260,47 @@ class SharedMonumentsViewModelTest {
 
         assertNull(viewModel.uiState.value.error)
         assertEquals(listOf("grace/g1"), viewModel.uiState.value.cards.map { it.id })
+      }
+
+  @Test
+  fun firstLoadIsNotARefreshButAReloadIs() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        assertTrue(viewModel.uiState.value.isLoading)
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        advanceUntilIdle()
+
+        viewModel.refresh()
+        assertTrue(viewModel.uiState.value.isRefreshing)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        assertFalse(viewModel.uiState.value.isLoading)
+      }
+
+  @Test
+  fun refreshDuringTheFirstLoadIsIgnored() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.refresh()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        advanceUntilIdle()
+      }
+
+  @Test
+  fun refreshIsClearedWhenTheReloadFails() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        coEvery { friends.getFriends() } throws IllegalStateException("offline")
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        assertNotNull(viewModel.uiState.value.error)
       }
 
   @Test
