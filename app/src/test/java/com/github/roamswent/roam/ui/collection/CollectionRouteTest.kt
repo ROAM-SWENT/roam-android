@@ -25,6 +25,7 @@ import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationName
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FriendScannedMonumentsSource
@@ -151,6 +152,7 @@ class CollectionRouteTest {
             wishlistRepository = wishlist,
             friendScansSource = FriendScannedMonumentsSource(friends, sharing, profiles),
             onWishlistGuideClick = { owner, guideId -> opened.add(owner to guideId) },
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }
@@ -204,6 +206,7 @@ class CollectionRouteTest {
             friendScansSource = FriendScannedMonumentsSource(friends, sharing, profiles),
             friendWishlistsSource =
                 FriendWishlistedMonumentsSource(friends, friendWishlists, profiles),
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }
@@ -246,6 +249,7 @@ class CollectionRouteTest {
             wishlistRepository = wishlist,
             locationNameResolver = { LocationName("Rome", "Italy") },
             friendWishlistRepository = friendWishlists,
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }
@@ -277,6 +281,7 @@ class CollectionRouteTest {
             wishlistRepository = FakeWishlistRepository(),
             locationNameResolver = { LocationName("Rome", "Italy") },
             achievementEvaluator = evaluator,
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }
@@ -437,6 +442,33 @@ class CollectionRouteTest {
   }
 
   @Test
+  fun sharingOfflineShowsTheOfflineDialogAndChangesNothing() {
+    val repository = FakeSavedGuideRepository(listOf(colosseum))
+    val sharing = FakeMonumentSharingRepository()
+    val friends = mockk<FriendRepository>()
+    val profiles = mockk<PublicProfileRepository>()
+    coEvery { friends.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { profiles.getProfile("friend") } returns PublicProfile("friend", "Alice")
+    setSharingRoute(repository, sharing, friends, profiles, networkStatus = { false })
+
+    composeTestRule.onNodeWithTag(C.Tag.collection_card_share).performClick()
+    composeTestRule.onNodeWithText("Alice").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("Couldn’t update sharing. Please try again.")
+        .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(C.Tag.collection_share_status, true)
+        .assertTextEquals("Not shared")
+    assertEquals(null, sharing.shareSettings.value[colosseum.id])
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertDoesNotExist()
+  }
+
+  @Test
   fun reopeningSharingShowsNewlyAcceptedFriends() {
     val friends = mockk<FriendRepository>()
     val profiles = mockk<PublicProfileRepository>()
@@ -521,6 +553,7 @@ class CollectionRouteTest {
       sharing: FakeMonumentSharingRepository,
       friends: FriendRepository,
       profiles: PublicProfileRepository,
+      networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
   ) {
     composeTestRule.setContent {
       SampleAppTheme {
@@ -530,6 +563,7 @@ class CollectionRouteTest {
             publicProfileRepository = profiles,
             monumentSharingProvider = { sharing },
             wishlistRepository = FakeWishlistRepository(),
+            networkStatus = networkStatus,
         )
       }
     }
@@ -552,6 +586,7 @@ class CollectionRouteTest {
             onWishlistGuideClick = onWishlistGuideClick,
             profileName = profileName,
             profileAvatarBytes = profileAvatarBytes,
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }

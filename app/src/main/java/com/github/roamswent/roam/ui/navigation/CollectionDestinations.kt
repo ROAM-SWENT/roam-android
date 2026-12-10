@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.navigation
@@ -62,6 +63,7 @@ internal fun NavGraphBuilder.registerCollectionDestinations(
             onPickFromGallery = pickFromGallery,
             achievementEvaluator = overrides.achievementEvaluator,
             friendWishlistRepository = overrides.friendWishlistRepository,
+            networkStatus = networkStatus,
         )
       }
     }
@@ -82,6 +84,7 @@ internal fun NavGraphBuilder.registerCollectionDestinations(
             achievementEvaluator = overrides.achievementEvaluator,
             isOnline = isOnline,
             onOpenInExplore = openMonumentInExplore,
+            networkStatus = networkStatus,
         )
       }
     }

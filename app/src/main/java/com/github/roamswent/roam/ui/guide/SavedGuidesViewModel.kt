@@ -14,6 +14,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
+import com.github.roamswent.roam.model.network.NetworkStatus
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -54,6 +55,8 @@ data class SavedGuidesUiState(
     val sharingGuideIds: Set<String> = emptySet(),
     /** Failure from the most recent sharing change. */
     val sharingError: Exception? = null,
+    /** Whether a sharing change was refused because the device is offline. */
+    val showOfflineDialog: Boolean = false,
     /** Whether the collection screen shows only favourite guides. [guides] is never filtered. */
     val showFavoritesOnly: Boolean = false,
     val searchQuery: String = "",
@@ -68,6 +71,7 @@ class SavedGuidesViewModel(
     private val repository: SavedGuideRepository,
     private val sharingRepository: MonumentSharingRepository? = null,
     private val achievementEvaluator: AchievementEvaluator? = null,
+    private val networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(SavedGuidesUiState())
   val uiState: StateFlow<SavedGuidesUiState> = _uiState.asStateFlow()
@@ -379,7 +383,8 @@ class SavedGuidesViewModel(
 
   /**
    * Updates who can view [guideId], immediately in the UI. [friendUids] only applies to
-   * [ShareAudience.SELECTED_FRIENDS].
+   * [ShareAudience.SELECTED_FRIENDS]. Offline, nothing changes and
+   * [SavedGuidesUiState.showOfflineDialog] is set: sharing needs the server.
    */
   fun setShareAudience(
       guideId: String,
@@ -392,6 +397,10 @@ class SavedGuidesViewModel(
     val recipients = if (audience == ShareAudience.SELECTED_FRIENDS) friendUids else emptySet()
     val requested = current.shareSettings.copy(audience = audience, sharedWithUids = recipients)
     if (current.shareSettings == requested) return
+    if (!networkStatus.isOnline()) {
+      _uiState.update { it.copy(showOfflineDialog = true) }
+      return
+    }
     val request = ++lastSharingRequest
     val rollbackTo = pendingSharing[guideId]?.rollbackTo ?: current.shareSettings
     pendingSharing[guideId] = PendingSharing(requested, request, rollbackTo)
@@ -435,6 +444,11 @@ class SavedGuidesViewModel(
       }
     }
     _uiState.update { it.copy(sharingGuideIds = sharingGuideIds()) }
+  }
+
+  /** Closes the dialog shown when a sharing change was refused offline. */
+  fun dismissOfflineDialog() {
+    _uiState.update { it.copy(showOfflineDialog = false) }
   }
 
   /** Clears [SavedGuidesUiState.sharingError] once the UI has shown it. */

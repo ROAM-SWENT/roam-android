@@ -29,6 +29,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.resources.C
@@ -285,6 +286,7 @@ class SavedMonumentDetailRouteTest {
             friendRepository = friendRepository.value,
             publicProfileRepository = profileRepository.value,
             monumentSharingProvider = sharingProvider.value,
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }
@@ -309,6 +311,7 @@ class SavedMonumentDetailRouteTest {
             guideId = "eiffel",
             repository = FakeSavedGuideRepository(listOf(eiffelTower)),
             onBackClick = {},
+            networkStatus = NetworkStatus.AlwaysOnline,
         )
       }
     }
@@ -338,6 +341,37 @@ class SavedMonumentDetailRouteTest {
     composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).performClick()
 
     composeTestRule.onNodeWithText("Couldn’t update sharing. Please try again.").assertIsDisplayed()
+  }
+
+  @Test
+  fun sharingOfflineShowsTheOfflineDialogAndChangesNothing() {
+    val sharing = FakeMonumentSharingRepository()
+    val friends = mockk<FriendRepository>()
+    val profiles = mockk<PublicProfileRepository>()
+    coEvery { friends.getFriends() } returns listOf(Friendship("friendship", "alice"))
+    coEvery { profiles.getProfile("alice") } returns PublicProfile("alice", "Alice")
+
+    setRoute(
+        repository = FakeSavedGuideRepository(listOf(eiffelTower)),
+        guideId = "eiffel",
+        friendRepository = friends,
+        publicProfileRepository = profiles,
+        monumentSharingProvider = { sharing },
+        networkStatus = { false },
+    )
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_audience_all_friends).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.collection_share_confirm).performClick()
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("Couldn’t update sharing. Please try again.")
+        .assertDoesNotExist()
+    assertEquals(null, sharing.shareSettings.value["eiffel"])
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertDoesNotExist()
   }
 
   @Test
@@ -385,6 +419,7 @@ class SavedMonumentDetailRouteTest {
       monumentSharingProvider: MonumentSharingProvider? = null,
       achievementEvaluator: AchievementEvaluator? = null,
       onOpenInExplore: ((Coordinates) -> Unit)? = null,
+      networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
   ) {
     composeTestRule.setContent {
       SampleAppTheme {
@@ -397,6 +432,7 @@ class SavedMonumentDetailRouteTest {
             monumentSharingProvider = monumentSharingProvider,
             achievementEvaluator = achievementEvaluator,
             onOpenInExplore = onOpenInExplore,
+            networkStatus = networkStatus,
         )
       }
     }
