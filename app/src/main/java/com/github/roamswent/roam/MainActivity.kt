@@ -965,6 +965,7 @@ internal fun RoamApp(
                   FriendProfileStats(
                       monumentsScanned =
                           friendProfileState.profile?.profile?.verifiedMonumentCount ?: 0,
+                      friendsCount = friendProfileState.profile?.acceptedFriendCount ?: 0,
                   ),
               showcase =
                   friendProfileState.profile?.showcase.orEmpty().map { entry ->

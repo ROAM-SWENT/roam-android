@@ -48,12 +48,14 @@ class FriendProfileViewModelTest {
         FriendProfileData(
             PublicProfile("friend-1", "Alice", verifiedMonumentCount = 4),
             listOf(FriendShowcaseEntry("guide-1", "Tower", "Geneva, Switzerland")),
+            acceptedFriendCount = 3,
         )
     val viewModel = FriendProfileViewModel("friend-1", FakeRepository(data))
 
     advanceUntilIdle()
 
     assertEquals(data, viewModel.uiState.value.profile)
+    assertEquals(3, viewModel.uiState.value.profile?.acceptedFriendCount)
     assertTrue(!viewModel.uiState.value.isLoading)
     assertEquals(null, viewModel.uiState.value.error)
   }
