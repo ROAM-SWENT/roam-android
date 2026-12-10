@@ -18,6 +18,8 @@ object Routes {
   const val OnboardingReplay = "onboarding_replay"
   const val Home = "home"
   const val Explore = "explore"
+  /** Saved-state key holding the monument position, as a latitude/longitude pair, to open. */
+  internal const val ExploreMonumentLocation = "exploreMonumentLocation"
   const val Scan = "scan"
   const val ScanReview = "scan_review"
   const val Settings = "settings"

@@ -8,6 +8,8 @@ import kotlin.math.log2
 
 /** The source used for automatic Explore camera framing. */
 internal enum class ExploreCameraFocus {
+  /** The monument opened from a guide's map. */
+  LANDMARK,
   /** The user's current location. */
   USER,
   /** The saved monuments, used when the user's location is not known. */
@@ -45,14 +47,17 @@ internal val EXPLORE_WORLD_CENTER = Coordinates(20.0, 0.0)
 private const val FRAMING_DEGREES_AT_ZOOM_0 = 300.0
 
 /**
- * Picks what to frame: the user's location when known, otherwise the saved monuments, otherwise the
- * world. The map works without location permission or a location fix.
+ * Picks what to frame: the monument opened from a guide's map when there is one, then the user's
+ * location when known, otherwise the saved monuments, otherwise the world. The map works without
+ * location permission or a location fix.
  */
 internal fun exploreCameraFocus(
     userLocation: Coordinates?,
     monuments: List<ExploreMonument>,
+    monumentLocation: Coordinates? = null,
 ): ExploreCameraFocus =
     when {
+      monumentLocation != null -> ExploreCameraFocus.LANDMARK
       userLocation != null -> ExploreCameraFocus.USER
       monuments.isNotEmpty() -> ExploreCameraFocus.MONUMENTS
       else -> ExploreCameraFocus.WORLD
@@ -62,8 +67,11 @@ internal fun exploreCameraFocus(
 internal fun exploreCameraTarget(
     userLocation: Coordinates?,
     monuments: List<ExploreMonument>,
+    monumentLocation: Coordinates? = null,
 ): ExploreCameraTarget =
-    when (exploreCameraFocus(userLocation, monuments)) {
+    when (exploreCameraFocus(userLocation, monuments, monumentLocation)) {
+      ExploreCameraFocus.LANDMARK ->
+          ExploreCameraTarget(checkNotNull(monumentLocation), EXPLORE_POINT_ZOOM)
       ExploreCameraFocus.USER -> ExploreCameraTarget(checkNotNull(userLocation), EXPLORE_POINT_ZOOM)
       ExploreCameraFocus.MONUMENTS -> framing(monuments.map { it.coordinates })
       ExploreCameraFocus.WORLD -> ExploreCameraTarget(EXPLORE_WORLD_CENTER, EXPLORE_WORLD_ZOOM)

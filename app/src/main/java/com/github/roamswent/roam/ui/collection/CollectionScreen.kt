@@ -129,7 +129,6 @@ import com.github.roamswent.roam.ui.friends.FriendsSearchField
 import com.github.roamswent.roam.ui.friends.filterByUsernameQuery
 import com.github.roamswent.roam.ui.guide.SavedGuidesUiState
 import com.github.roamswent.roam.ui.home.HomeViewModel
-import com.github.roamswent.roam.ui.theme.CollectionPlaceholder
 import com.github.roamswent.roam.ui.theme.CollectionPlaceholderIcon
 import com.github.roamswent.roam.ui.theme.LoadingErrorText
 import com.github.roamswent.roam.ui.theme.LoadingTextPrimary
@@ -143,6 +142,7 @@ import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.onAccentContainer
 import com.github.roamswent.roam.ui.theme.photoButtonContainer
+import com.github.roamswent.roam.ui.theme.photoPlaceholder
 import com.github.roamswent.roam.ui.theme.secondaryText
 import java.security.MessageDigest
 import java.time.Instant
@@ -1577,12 +1577,9 @@ internal fun GuidePhoto(guide: Guide) {
         contentScale = ContentScale.Crop,
         onState = { photoState = it },
         modifier =
-            Modifier.matchParentSize()
-                .background(
-                    if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface
-                    else CollectionPlaceholder
-                )
-                .semantics { testTag = C.Tag.collection_card_photo },
+            Modifier.matchParentSize().background(MaterialTheme.photoPlaceholder).semantics {
+              testTag = C.Tag.collection_card_photo
+            },
     )
     when (photoState) {
       is AsyncImagePainter.State.Empty,
@@ -1653,13 +1650,7 @@ private fun ByteArray.sha256Hex(): String =
 private fun PhotoPlaceholder(modifier: Modifier, tag: String) {
   Box(
       contentAlignment = Alignment.Center,
-      modifier =
-          modifier
-              .background(
-                  if (MaterialTheme.isDark) MaterialTheme.colorScheme.surface
-                  else CollectionPlaceholder
-              )
-              .semantics { testTag = tag },
+      modifier = modifier.background(MaterialTheme.photoPlaceholder).semantics { testTag = tag },
   ) {
     Icon(
         imageVector = Icons.Filled.AccountBalance,

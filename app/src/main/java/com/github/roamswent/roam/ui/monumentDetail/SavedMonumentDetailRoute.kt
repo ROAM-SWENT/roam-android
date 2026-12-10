@@ -39,6 +39,7 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
 import com.github.roamswent.roam.model.guide.toMonumentGuide
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.resources.C
@@ -63,6 +64,8 @@ fun SavedMonumentDetailRoute(
     publicProfileRepository: PublicProfileRepository? = null,
     monumentSharingProvider: MonumentSharingProvider? = null,
     achievementEvaluator: AchievementEvaluator? = null,
+    isOnline: Boolean = true,
+    onOpenInExplore: ((Coordinates) -> Unit)? = null,
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -121,6 +124,8 @@ fun SavedMonumentDetailRoute(
             onBackClick()
           },
           modifier = modifier,
+          isOnline = isOnline,
+          onOpenInExplore = onOpenInExplore,
           sharingState =
               MonumentDetailSharingState(
                   settings = guide.shareSettings,

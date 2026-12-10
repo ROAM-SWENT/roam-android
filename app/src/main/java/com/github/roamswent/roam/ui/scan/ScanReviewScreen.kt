@@ -61,6 +61,7 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.interests.UserInterestCategories
+import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionFriend
 import com.github.roamswent.roam.ui.collection.GuideSharingDialog
@@ -103,6 +104,8 @@ fun ScanReviewScreen(
     exploreOptIn: ExploreOptInUiState? = null,
     onShowInExploreChange: (Boolean) -> Unit = {},
     exploreUnavailableReason: ExploreUnavailableReason? = null,
+    isOnline: Boolean = true,
+    onOpenInExplore: ((Coordinates) -> Unit)? = null,
     shareSettings: MonumentShareSettings = MonumentShareSettings(),
     sharingRecipients: List<CollectionFriend> = emptyList(),
     sharingFriends: List<CollectionFriend> = emptyList(),
@@ -138,6 +141,8 @@ fun ScanReviewScreen(
         onShowInExploreChange = onShowInExploreChange,
         exploreUnavailableReason = exploreUnavailableReason,
         isGalleryImage = isGalleryImage,
+        isOnline = isOnline,
+        onOpenInExplore = onOpenInExplore,
         sharingState =
             MonumentDetailSharingState(
                 settings = shareSettings,

@@ -67,13 +67,15 @@ internal object GuideDocumentSize {
           )
     }
 
-    guide.location?.let {
-      val locationSize =
-          fieldSize("latitude", NUMBER_SIZE_BYTES) +
-              fieldSize("longitude", NUMBER_SIZE_BYTES) +
-              DOCUMENT_OVERHEAD_BYTES
-
-      fieldsSize += fieldSize("location", locationSize)
+    val locationSize =
+        fieldSize("latitude", NUMBER_SIZE_BYTES) +
+            fieldSize("longitude", NUMBER_SIZE_BYTES) +
+            DOCUMENT_OVERHEAD_BYTES
+    if (guide.location != null) {
+      fieldsSize += fieldSize(GuideFirestoreMapper.LOCATION_FIELD, locationSize)
+    }
+    if (guide.monumentLocation != null) {
+      fieldsSize += fieldSize(GuideFirestoreMapper.MONUMENT_LOCATION_FIELD, locationSize)
     }
 
     if (guide.discoveryDate != null) {
