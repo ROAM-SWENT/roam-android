@@ -118,7 +118,8 @@ class SharedMonumentCardTest {
     composeTestRule.onNodeWithText("Panthéon").assertIsDisplayed()
     composeTestRule.onNodeWithText("Paris, France").assertIsDisplayed()
     composeTestRule.onNodeWithText("Read the guide").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Add to wishlist").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Add to wishlist").assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription("Add to wishlist").assertIsDisplayed()
   }
 
   @Test
@@ -135,10 +136,10 @@ class SharedMonumentCardTest {
   }
 
   @Test
-  fun wishlistedCardShowsSavedStateAndRemoveAction() {
+  fun wishlistedCardShowsOnlyTheRemoveBookmark() {
     show(card.copy(isWishlisted = true))
 
-    composeTestRule.onNodeWithText("On your wishlist").assertIsDisplayed()
+    composeTestRule.onNodeWithText("On your wishlist").assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription("Remove from wishlist").assertIsDisplayed()
   }
 
@@ -191,7 +192,7 @@ class SharedMonumentCardTest {
 
   @Test
   fun englishNarrowLargeFontLinkIsAccessibleAndNotSqueezed() {
-    assertResponsiveLayout(Locale.ENGLISH, "Read the guide", "Add to wishlist", false)
+    assertResponsiveLayout(Locale.ENGLISH, "Read the guide", false)
   }
 
   @Test
@@ -199,7 +200,6 @@ class SharedMonumentCardTest {
     assertResponsiveLayout(
         Locale.ENGLISH,
         "Read the guide",
-        "On your wishlist",
         false,
         360,
         1f,
@@ -209,13 +209,12 @@ class SharedMonumentCardTest {
 
   @Test
   fun frenchNarrowLargeFontLinkIsAccessibleAndNotSqueezedInDarkTheme() {
-    assertResponsiveLayout(Locale.FRENCH, "Lire le guide", "Ajouter aux envies", true)
+    assertResponsiveLayout(Locale.FRENCH, "Lire le guide", true)
   }
 
   private fun assertResponsiveLayout(
       locale: Locale,
       link: String,
-      status: String,
       dark: Boolean,
       width: Int = 320,
       fontScale: Float = 2f,
@@ -255,8 +254,6 @@ class SharedMonumentCardTest {
         bounds.right - bounds.left >=
             (layouts.single().size.width / composeTestRule.density.density).dp + 20.dp
     )
-    val statusBounds = composeTestRule.onNodeWithText(status).getUnclippedBoundsInRoot()
-    assertTrue(statusBounds.top >= bounds.bottom || statusBounds.left >= bounds.right)
   }
 
   @Test
