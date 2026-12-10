@@ -10,7 +10,6 @@ package com.github.roamswent.roam.endtoend
 
 import android.Manifest
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +39,7 @@ import com.github.roamswent.roam.endtoend.support.NoOpPendingAchievementEvaluati
 import com.github.roamswent.roam.endtoend.support.RoamEndToEndTest
 import com.github.roamswent.roam.endtoend.support.ScriptedGeminiClient
 import com.github.roamswent.roam.endtoend.support.ScriptedImageScreen
+import com.github.roamswent.roam.endtoend.support.solidColorJpeg
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.AchievementProgress
@@ -428,22 +428,6 @@ private val OFFLINE_SAVED_GUIDE =
         culture = "A resting place of French notables.",
         location = DEVICE_LOCATION,
     )
-
-/** Encodes a small single-colour JPEG, standing in for a monument photo. */
-private fun solidColorJpeg(): ByteArray {
-  val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-  return try {
-    bitmap.eraseColor(0xFF6B8E23.toInt())
-    java.io.ByteArrayOutputStream().use { output ->
-      check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
-        "Could not encode the saved guide photo"
-      }
-      output.toByteArray()
-    }
-  } finally {
-    bitmap.recycle()
-  }
-}
 
 /** The fakes the offline journey inspects, and the switch that changes the connection. */
 private class OfflineJourney(
