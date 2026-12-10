@@ -6,10 +6,13 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -26,11 +29,14 @@ enum class ProfileRegistrationStatus {
   ERROR,
 }
 
-/** @property profile The profile found or registered, so Home can show it without reading it. */
+/**
+ * @property errorMessageRes The translated message for the last failure, or null.
+ * @property profile The profile found or registered, so Home can show it without reading it.
+ */
 data class RegisterProfileUiState(
     val status: ProfileRegistrationStatus = ProfileRegistrationStatus.UNKNOWN,
     val isLoading: Boolean = false,
-    val errorMessage: String? = null,
+    @param:StringRes val errorMessageRes: Int? = null,
     val profile: PublicProfile? = null,
 )
 
@@ -53,7 +59,11 @@ class RegisterProfileViewModel(
 
     activeProfileJob = viewModelScope.launch {
       _uiState.update {
-        it.copy(status = ProfileRegistrationStatus.CHECKING, isLoading = true, errorMessage = null)
+        it.copy(
+            status = ProfileRegistrationStatus.CHECKING,
+            isLoading = true,
+            errorMessageRes = null,
+        )
       }
       try {
         privateProfileRepository
@@ -79,7 +89,7 @@ class RegisterProfileViewModel(
           it.copy(
               status = ProfileRegistrationStatus.ERROR,
               isLoading = false,
-              errorMessage = exception.localizedMessage,
+              errorMessageRes = R.string.register_profile_check_error,
           )
         }
       }
@@ -99,7 +109,7 @@ class RegisterProfileViewModel(
     }
 
     activeProfileJob = viewModelScope.launch {
-      _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+      _uiState.update { it.copy(isLoading = true, errorMessageRes = null) }
       try {
         val profile = repository.registerUsername(username.trim())
         _uiState.update {
@@ -112,10 +122,20 @@ class RegisterProfileViewModel(
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.update { it.copy(isLoading = false, errorMessage = exception.localizedMessage) }
+        _uiState.update {
+          it.copy(isLoading = false, errorMessageRes = registrationErrorMessage(exception))
+        }
       }
     }
   }
+
+  @StringRes
+  private fun registrationErrorMessage(exception: Exception): Int =
+      when (exception) {
+        is PublicProfileException.InvalidUsername -> R.string.settings_username_error_invalid
+        is PublicProfileException.UsernameTaken -> R.string.settings_username_error_taken
+        else -> R.string.register_profile_error
+      }
 
   fun reset() {
     activeProfileJob?.cancel()

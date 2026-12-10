@@ -78,6 +78,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(
@@ -85,6 +86,7 @@ class ExploreScreenTest {
         )
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     val locationPermissionController = permissionController(granted = true)
     composeTestRule.setContent {
@@ -108,6 +110,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
     var isOnline by mutableStateOf(true)
@@ -137,6 +140,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
     composeTestRule.setContent {
@@ -161,6 +165,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
 
@@ -199,6 +204,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(
@@ -394,6 +400,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(
@@ -423,6 +430,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(loaded)
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
     composeTestRule.setContent {
@@ -451,6 +459,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(
@@ -477,6 +486,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
     val locationPermissionController = permissionController(granted = true)
@@ -513,6 +523,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(
@@ -542,6 +553,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState).thenReturn(MutableStateFlow(ExploreUiState.Loading))
     val locationPermissionController = permissionController(granted = true)
@@ -566,6 +578,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(
@@ -600,6 +613,7 @@ class ExploreScreenTest {
         .thenReturn(MutableStateFlow(NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK)))
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(MutableStateFlow(ExploreUiState.LocationUnavailable))
@@ -627,6 +641,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(MutableStateFlow(ExploreUiState.LocationUnavailable))
@@ -653,6 +668,7 @@ class ExploreScreenTest {
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.monumentsLoaded).thenReturn(MutableStateFlow(true))
+    whenever(exploreViewModel.monumentsFailed).thenReturn(MutableStateFlow(false))
     whenever(exploreViewModel.offlineBaseMap).thenReturn(MutableStateFlow(emptyList()))
     whenever(exploreViewModel.uiState)
         .thenReturn(

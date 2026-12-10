@@ -92,6 +92,30 @@ class ExploreViewModelMonumentsTest {
         assertEquals(true, viewModel.monumentsLoaded.value)
       }
 
+  /** Verifies that a failing observation is reported, so the map does not look empty. */
+  @Test
+  fun observationFailureIsReported() =
+      runTest(dispatcher) {
+        val repository =
+            FakeSavedGuideRepository(listOf(eiffel)).apply {
+              loadError = IllegalStateException("offline")
+            }
+        val viewModel = viewModel(repository)
+        observe(viewModel)
+
+        assertEquals(true, viewModel.monumentsFailed.value)
+      }
+
+  /** Verifies that a readable collection, even an empty one, is not reported as failed. */
+  @Test
+  fun readableCollectionIsNotReportedAsFailed() =
+      runTest(dispatcher) {
+        val viewModel = viewModel(FakeSavedGuideRepository(emptyList()))
+        observe(viewModel)
+
+        assertEquals(false, viewModel.monumentsFailed.value)
+      }
+
   /** Verifies that a guide without a location stays off the map. */
   @Test
   fun unlocatedGuideIsNotExposed() =

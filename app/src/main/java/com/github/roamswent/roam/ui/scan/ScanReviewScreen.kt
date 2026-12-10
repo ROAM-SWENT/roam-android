@@ -94,6 +94,8 @@ fun ScanReviewScreen(
     isGalleryImage: Boolean = false,
     modifier: Modifier = Modifier,
     isFavorite: Boolean? = null,
+    showSaveError: Boolean = false,
+    onSaveErrorShown: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
     showFavoriteError: Boolean = false,
     onFavoriteErrorShown: () -> Unit = {},
@@ -128,6 +130,8 @@ fun ScanReviewScreen(
           onHomeClick()
         },
         isFavorite = isFavorite,
+        showSaveError = showSaveError,
+        onSaveErrorShown = onSaveErrorShown,
         onFavoriteClick = onFavoriteClick,
         showFavoriteError = showFavoriteError,
         onFavoriteErrorShown = onFavoriteErrorShown,

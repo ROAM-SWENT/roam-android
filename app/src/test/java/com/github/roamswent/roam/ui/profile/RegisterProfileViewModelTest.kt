@@ -6,8 +6,10 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
+import com.github.roamswent.roam.model.profile.PublicProfileException
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -25,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -99,7 +102,7 @@ class RegisterProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(ProfileRegistrationStatus.ERROR, viewModel.uiState.value.status)
-        assertEquals(failure.localizedMessage, viewModel.uiState.value.errorMessage)
+        assertEquals(R.string.register_profile_check_error, viewModel.uiState.value.errorMessageRes)
         verify(repository, never()).getCurrentProfile()
       }
 
@@ -114,7 +117,7 @@ class RegisterProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(ProfileRegistrationStatus.ERROR, viewModel.uiState.value.status)
-        assertEquals(failure.localizedMessage, viewModel.uiState.value.errorMessage)
+        assertEquals(R.string.register_profile_check_error, viewModel.uiState.value.errorMessageRes)
         assertFalse(viewModel.uiState.value.isLoading)
       }
 
@@ -152,7 +155,7 @@ class RegisterProfileViewModelTest {
 
         assertEquals(ProfileRegistrationStatus.CHECKING, viewModel.uiState.value.status)
         assertEquals(true, viewModel.uiState.value.isLoading)
-        assertNull(viewModel.uiState.value.errorMessage)
+        assertNull(viewModel.uiState.value.errorMessageRes)
       }
 
   @Test
@@ -186,7 +189,7 @@ class RegisterProfileViewModelTest {
             viewModel.uiState.value.status,
         )
         assertEquals(true, viewModel.uiState.value.isLoading)
-        assertNull(viewModel.uiState.value.errorMessage)
+        assertNull(viewModel.uiState.value.errorMessageRes)
       }
 
   @Test
@@ -251,7 +254,36 @@ class RegisterProfileViewModelTest {
             ProfileRegistrationStatus.REGISTRATION_REQUIRED,
             viewModel.uiState.value.status,
         )
-        assertEquals(failure.localizedMessage, viewModel.uiState.value.errorMessage)
+        assertEquals(R.string.register_profile_error, viewModel.uiState.value.errorMessageRes)
+      }
+
+  @Test
+  fun registerUsername_explainsTakenAndInvalidUsernames() =
+      runTest(dispatcher) {
+        whenever(repository.getCurrentProfile()).thenReturn(null)
+        whenever(repository.registerUsername("taken_name")).doAnswer {
+          throw PublicProfileException.UsernameTaken()
+        }
+        whenever(repository.registerUsername("x")).doAnswer {
+          throw PublicProfileException.InvalidUsername()
+        }
+        val viewModel = RegisterProfileViewModel(repository)
+        viewModel.checkCurrentProfile()
+        advanceUntilIdle()
+
+        viewModel.registerUsername("taken_name")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.settings_username_error_taken,
+            viewModel.uiState.value.errorMessageRes,
+        )
+
+        viewModel.registerUsername("x")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.settings_username_error_invalid,
+            viewModel.uiState.value.errorMessageRes,
+        )
       }
 
   @Test
