@@ -77,11 +77,7 @@ fun SignInScreen(
   var email by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   val signInSuccessMessage = stringResource(R.string.sign_in_success)
-  val errorMessage =
-      uiState.errorMsg?.let { error ->
-        error.formatArg?.let { stringResource(error.messageRes, it) }
-            ?: stringResource(error.messageRes)
-      }
+  val errorMessage = uiState.errorMsg?.let { stringResource(it.messageRes) }
   var isRestoredUser by remember { mutableStateOf(uiState.user != null) }
   var isRestoringInitialSession by remember { mutableStateOf(uiState.isRestoringSession) }
 

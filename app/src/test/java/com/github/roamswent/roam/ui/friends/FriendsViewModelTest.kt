@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -863,6 +864,105 @@ class FriendsViewModelTest {
         assertEquals(listOf(selfEntry), viewModel.uiState.value.leaderboard)
         assertNull(viewModel.uiState.value.leaderboardError)
         coVerify(exactly = 2) { leaderboardRepository.getFriendsLeaderboard() }
+      }
+
+  @Test
+  fun loadOnArrivalIsNotARefreshAndAPullDuringItIsIgnored() =
+      runTest(dispatcher) {
+        val friendsResult = CompletableDeferred<List<Friendship>>()
+        coEvery { friendsRepository.getFriends() } coAnswers { friendsResult.await() }
+        val viewModel = viewModel()
+
+        viewModel.loadFriends()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLoading)
+        assertFalse(viewModel.uiState.value.isRefreshing)
+
+        viewModel.refresh()
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        friendsResult.complete(emptyList())
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+      }
+
+  @Test
+  fun refreshIsExposedWhileTheUserReloadsTheFriends() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+        val friendsResult = CompletableDeferred<List<Friendship>>()
+        coEvery { friendsRepository.getFriends() } coAnswers { friendsResult.await() }
+
+        viewModel.refresh()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isRefreshing)
+
+        friendsResult.complete(emptyList())
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        assertFalse(viewModel.uiState.value.isLoading)
+      }
+
+  @Test
+  fun refreshIsClearedWhenTheFriendsReloadFails() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+        coEvery { friendsRepository.getFriends() } throws IllegalStateException("offline")
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        assertNotNull(viewModel.uiState.value.error)
+      }
+
+  @Test
+  fun leaderboardLoadOnShowingIsNotARefreshButAPullIs() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        val pending = CompletableDeferred<List<LeaderboardEntry>>()
+        coEvery { leaderboardRepository.getFriendsLeaderboard() } coAnswers { pending.await() }
+
+        viewModel.setLeaderboardVisible(true)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLeaderboardLoading)
+        assertFalse(viewModel.uiState.value.isLeaderboardRefreshing)
+
+        pending.complete(listOf(selfEntry))
+        advanceUntilIdle()
+        val pulled = CompletableDeferred<List<LeaderboardEntry>>()
+        coEvery { leaderboardRepository.getFriendsLeaderboard() } coAnswers { pulled.await() }
+
+        viewModel.refresh()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLeaderboardRefreshing)
+
+        pulled.complete(listOf(selfEntry))
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLeaderboardRefreshing)
+        assertFalse(viewModel.uiState.value.isRefreshing)
+      }
+
+  @Test
+  fun leaderboardRefreshIsClearedWhenTheReloadFails() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        viewModel.setLeaderboardVisible(true)
+        advanceUntilIdle()
+        coEvery { leaderboardRepository.getFriendsLeaderboard() } throws
+            IllegalStateException("offline")
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLeaderboardRefreshing)
+        assertNotNull(viewModel.uiState.value.leaderboardError)
       }
 
   @Test

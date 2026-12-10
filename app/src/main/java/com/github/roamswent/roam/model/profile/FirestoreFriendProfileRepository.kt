@@ -14,7 +14,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -28,12 +32,29 @@ class FirestoreFriendProfileRepository(
     private val publicProfileRepository: PublicProfileRepository,
     private val firestore: FirebaseFirestore = RoamFirestore.instance,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    functions: FirebaseFunctions? = null,
 ) : FriendProfileRepository {
+  private val functionsInstance by lazy {
+    functions ?: FirebaseFunctions.getInstance(auth.app, FUNCTIONS_REGION)
+  }
+
   override suspend fun getFriendProfile(friendUid: String): FriendProfileData? {
     requireCurrentUser()
     require(friendUid.isNotBlank()) { "A friend user ID is required." }
 
     val profile = publicProfileRepository.getProfile(friendUid) ?: return null
+    return coroutineScope {
+      val acceptedFriendCount = async { loadAcceptedFriendCount(friendUid) }
+      val showcase = async { loadShowcase(friendUid) }
+      FriendProfileData(
+          profile = profile,
+          showcase = showcase.await(),
+          acceptedFriendCount = acceptedFriendCount.await(),
+      )
+    }
+  }
+
+  private suspend fun loadShowcase(friendUid: String): List<FriendShowcaseEntry> {
     val selection =
         try {
           selectionDocument(friendUid).get().await()
@@ -41,7 +62,7 @@ class FirestoreFriendProfileRepository(
           throw exception
         } catch (exception: FirebaseFirestoreException) {
           if (exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-            return FriendProfileData(profile)
+            return emptyList()
           }
           throw exception
         }
@@ -50,7 +71,7 @@ class FirestoreFriendProfileRepository(
     val metadataById = selection.get(SHOWCASE_METADATA_FIELD).asMetadataById()
     val sharesGuides = selection.getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
 
-    val showcase = selectedIds.mapNotNull { guideId ->
+    return selectedIds.mapNotNull { guideId ->
       val thumbnail = metadataById[guideId]
       val guide =
           if (sharesGuides) readShowcasedGuide(friendUid, guideId, thumbnail?.photoBytes) else null
@@ -80,8 +101,6 @@ class FirestoreFriendProfileRepository(
         }
       }
     }
-
-    return FriendProfileData(profile = profile, showcase = showcase)
   }
 
   override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? {
@@ -101,15 +120,14 @@ class FirestoreFriendProfileRepository(
       guideId: String,
       thumbnail: ByteArray?,
   ): Guide? {
-    val copy =
-        refusedAsNull {
-          selectionDocument(friendUid)
-              .collection(ShowcasedGuides.COLLECTION)
-              .document(guideId)
-              .get()
-              .await()
-        } ?: return null
-    val fields = copy.data ?: return null
+    val copy = refusedAsNull {
+      selectionDocument(friendUid)
+          .collection(ShowcasedGuides.COLLECTION)
+          .document(guideId)
+          .get()
+          .await()
+    }
+    val fields = copy?.data ?: return null
     return ShowcasedGuides.fromFields(copy.id, fields, thumbnail)
   }
 
@@ -131,6 +149,25 @@ class FirestoreFriendProfileRepository(
           .document(friendUid)
           .collection(SHOWCASE_COLLECTION)
           .document(SHOWCASE_DOCUMENT)
+
+  private suspend fun loadAcceptedFriendCount(friendUid: String): Int {
+    val result =
+        try {
+          functionsInstance
+              .getHttpsCallable(FRIEND_COUNT_FUNCTION)
+              .call(mapOf(FRIEND_UID_FIELD to friendUid))
+              .await()
+        } catch (exception: FirebaseFunctionsException) {
+          if (exception.code == FirebaseFunctionsException.Code.PERMISSION_DENIED) return 0
+          throw exception
+        }
+
+    val count = (result.data as? Map<*, *>)?.get(FRIEND_COUNT_FIELD) as? Number
+    check(count != null && count.toLong() in 0..Int.MAX_VALUE.toLong()) {
+      "Unexpected getAcceptedFriendCount response."
+    }
+    return count.toInt()
+  }
 
   private fun requireCurrentUser() {
     checkNotNull(auth.currentUser) { "A signed-in user is required." }
@@ -169,6 +206,10 @@ class FirestoreFriendProfileRepository(
   )
 
   private companion object {
+    const val FUNCTIONS_REGION = "europe-west1"
+    const val FRIEND_COUNT_FUNCTION = "getAcceptedFriendCount"
+    const val FRIEND_UID_FIELD = "friendUid"
+    const val FRIEND_COUNT_FIELD = "count"
     const val PUBLIC_PROFILES_COLLECTION = "publicProfiles"
     const val SHOWCASE_COLLECTION = "showcase"
     const val SHOWCASE_DOCUMENT = "selection"

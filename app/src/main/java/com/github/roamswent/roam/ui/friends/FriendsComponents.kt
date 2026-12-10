@@ -106,6 +106,7 @@ internal fun FriendsContent(
     onRejectRequest: (FriendRequest) -> Unit,
     isMutating: Boolean,
     isLoading: Boolean,
+    isRefreshing: Boolean,
     hasLoaded: Boolean,
     onRefresh: () -> Unit,
     selectedTab: FriendsTab,
@@ -113,7 +114,7 @@ internal fun FriendsContent(
     leaderboard: List<LeaderboardEntry>,
     currentUserUid: String?,
     hasLeaderboardError: Boolean,
-    isLeaderboardLoading: Boolean,
+    isLeaderboardRefreshing: Boolean,
     hasLoadedLeaderboard: Boolean,
     sharedMonuments: SharedMonumentsUiState,
     sharedMonumentsActions: SharedMonumentsActions,
@@ -142,14 +143,15 @@ internal fun FriendsContent(
     // first load.
     val isRefreshing =
         when (selectedTab) {
-          FriendsTab.Leaderboard -> isLeaderboardLoading && !isLeaderboardInitialLoading
-          FriendsTab.Shared -> sharedMonuments.isLoading && sharedMonuments.cards.isNotEmpty()
-          FriendsTab.Friends -> isLoading && hasLoaded
+          FriendsTab.Leaderboard -> isLeaderboardRefreshing && !isLeaderboardInitialLoading
+          FriendsTab.Shared -> sharedMonuments.isRefreshing
+          FriendsTab.Friends -> isRefreshing
         }
+    val refreshAction =
+        if (selectedTab == FriendsTab.Shared) sharedMonumentsActions.onRefresh else onRefresh
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh =
-            if (selectedTab == FriendsTab.Shared) sharedMonumentsActions.onRefresh else onRefresh,
+        onRefresh = refreshAction,
         modifier = Modifier.fillMaxWidth().weight(1f),
         state = pullRefreshState,
         indicator = {
@@ -159,8 +161,10 @@ internal fun FriendsContent(
               isRefreshing = isRefreshing,
               modifier =
                   Modifier.align(Alignment.TopCenter).semantics {
-                    contentDescription = refreshDescription
-                    testTag = C.Tag.friends_refresh_indicator
+                    if (isRefreshing) {
+                      contentDescription = refreshDescription
+                      testTag = C.Tag.friends_refresh_indicator
+                    }
                   },
           )
         },

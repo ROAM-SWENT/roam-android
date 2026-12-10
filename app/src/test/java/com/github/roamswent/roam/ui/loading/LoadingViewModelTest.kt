@@ -796,6 +796,33 @@ class LoadingViewModelTest {
       }
 
   @Test
+  fun failedSaveAsksToTellTheUserOnce() =
+      runTest(dispatcher) {
+        savedGuides.addError = IllegalStateException("offline")
+        coEvery { repository.guideFor(request) } returns guide()
+        val viewModel = viewModel()
+
+        advanceUntilIdle()
+
+        assertTrue(viewModel.showSaveError.value)
+        viewModel.clearSaveErrorMessage()
+        assertFalse(viewModel.showSaveError.value)
+        // The guide is still unsaved, so the favourite heart stays hidden.
+        assertTrue(viewModel.saveError.value != null)
+      }
+
+  @Test
+  fun successfulSaveDoesNotAskToShowAnError() =
+      runTest(dispatcher) {
+        coEvery { repository.guideFor(request) } returns guide()
+        val viewModel = viewModel()
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.showSaveError.value)
+      }
+
+  @Test
   fun guideWithoutPhotoStillShowsGuideAndExposesSaveError() =
       runTest(dispatcher) {
         coEvery { repository.guideFor(request) } returns guide().copy(photo = null)

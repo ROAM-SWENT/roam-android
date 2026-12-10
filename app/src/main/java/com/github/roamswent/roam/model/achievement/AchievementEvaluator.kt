@@ -123,6 +123,12 @@ interface AchievementEvaluator {
    * @return The [AchievementEvaluationResult] containing newly unlocked definitions and progress.
    */
   suspend fun evaluateAndUnlock(): AchievementEvaluationResult
+
+  /**
+   * Prepares the next [evaluateAndUnlock] by starting what unlocks achievements, without evaluating
+   * or unlocking anything. Does nothing by default.
+   */
+  suspend fun warmUp() = Unit
 }
 
 /** Provides access to an [AchievementEvaluator] instance. */
@@ -154,6 +160,8 @@ class DefaultAchievementEvaluator(
     private val cityResolver: CityResolver = NoOpCityResolver,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : AchievementEvaluator {
+
+  override suspend fun warmUp() = achievementRepository.warmUp()
 
   override suspend fun getProgress(): List<AchievementProgress> {
     val (snapshot, unlockedById) = loadEvaluationInputs()

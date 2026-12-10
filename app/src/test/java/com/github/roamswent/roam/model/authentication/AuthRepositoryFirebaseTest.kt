@@ -2,6 +2,7 @@
  * Portions of this code were generated and/or refined with the help of ChatGPT.
  * Portions of this code were generated with the help of GitHub Copilot.
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.authentication
@@ -202,6 +203,24 @@ class AuthRepositoryFirebaseTest {
 
     assertFalse(result.isSuccess)
     assertEquals("Login failed: firebase unavailable", result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun signInWithGoogle_keepsTheFailureReasonForTheUi() = runTest {
+    val tokenCredential = mock<GoogleIdTokenCredential>()
+    val firebaseCredential = mock<com.google.firebase.auth.AuthCredential>()
+    whenever(tokenCredential.idToken).thenReturn("token")
+    whenever(helper.extractIdTokenCredential(any())).thenReturn(tokenCredential)
+    whenever(helper.toFirebaseCredential("token")).thenReturn(firebaseCredential)
+    whenever(auth.signInWithCredential(firebaseCredential))
+        .thenReturn(Tasks.forException(FirebaseNetworkException("offline")))
+
+    val result = repository.signInWithGoogle(credential)
+
+    assertEquals(
+        AuthFailureReason.NETWORK,
+        (result.exceptionOrNull() as AuthException).reason,
+    )
   }
 
   @Test
@@ -1028,6 +1047,46 @@ class AuthRepositoryFirebaseTest {
     val result = mapError("Sign-in", Exception())
 
     assertEquals("Sign-in failed: Unexpected error", result.message)
+  }
+
+  @Test
+  fun mapEmailAuthError_keepsTheFailureReasonForTheUi() {
+    val cases =
+        mapOf(
+            "ERROR_INVALID_EMAIL" to AuthFailureReason.INVALID_EMAIL,
+            "ERROR_EMAIL_ALREADY_IN_USE" to AuthFailureReason.EMAIL_ALREADY_IN_USE,
+            "ERROR_WEAK_PASSWORD" to AuthFailureReason.WEAK_PASSWORD,
+            "ERROR_INVALID_CREDENTIAL" to AuthFailureReason.INCORRECT_CREDENTIALS,
+            "ERROR_USER_NOT_FOUND" to AuthFailureReason.INCORRECT_CREDENTIALS,
+            "ERROR_WRONG_PASSWORD" to AuthFailureReason.INCORRECT_CREDENTIALS,
+            "ERROR_USER_DISABLED" to AuthFailureReason.USER_DISABLED,
+            "ERROR_TOO_MANY_REQUESTS" to AuthFailureReason.TOO_MANY_REQUESTS,
+            "ERROR_NETWORK_REQUEST_FAILED" to AuthFailureReason.NETWORK,
+            "ERROR_OPERATION_NOT_ALLOWED" to AuthFailureReason.FAILED,
+        )
+
+    cases.forEach { (code, reason) ->
+      val error = FirebaseAuthException(code, "Firebase error")
+
+      val result = mapError("Sign-in", error)
+
+      assertEquals(code, reason, (result as AuthException).reason)
+      assertEquals(error, result.cause)
+    }
+  }
+
+  @Test
+  fun mapEmailAuthError_reportsNetworkFailures() {
+    val result = mapError("Sign-in", FirebaseNetworkException("offline"))
+
+    assertEquals(AuthFailureReason.NETWORK, (result as AuthException).reason)
+  }
+
+  @Test
+  fun mapEmailAuthError_reportsOtherFailuresAsFailed() {
+    val result = mapError("Sign-up", IllegalArgumentException("Network error"))
+
+    assertEquals(AuthFailureReason.FAILED, (result as AuthException).reason)
   }
 
   @Test

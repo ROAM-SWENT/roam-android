@@ -124,6 +124,8 @@ fun FriendsRoute(
           onToggleWishlist = { sharedViewModel?.toggleWishlist(it) },
           onReadGuide = { onSharedGuideClicked(it.ownerUid, it.guideId) },
       )
+  // The raw exception text is technical and untranslated, so only a generic message is shown.
+  val errorMessage = state.error?.let { stringResource(R.string.friends_error_generic) }
   val successMessage = state.message?.let { stringResource(it) }
   val achievementErrorMessage =
       state.achievementError?.let { stringResource(R.string.achievements_update_error) }
@@ -158,15 +160,16 @@ fun FriendsRoute(
       isMutating = state.isMutating,
       isSearching = state.isSearching,
       isLoading = state.isLoading,
+      isRefreshing = state.isRefreshing,
       hasLoaded = state.hasLoaded,
       onRefresh = viewModel::refresh,
-      errorMessage = state.error?.localizedMessage,
+      errorMessage = errorMessage,
       // One message is shown at a time, in this order; dismissing it shows the next one.
       message =
           successMessage ?: achievementErrorMessage ?: sharedPartialMessage ?: wishlistErrorMessage,
       onMessageDismiss = {
         when {
-          state.error?.localizedMessage != null -> viewModel.clearError()
+          state.error != null -> viewModel.clearError()
           successMessage != null -> viewModel.clearMessage()
           achievementErrorMessage != null -> viewModel.clearAchievementError()
           sharedPartialMessage != null -> sharedViewModel?.clearPartialLoadError()
@@ -176,7 +179,7 @@ fun FriendsRoute(
       leaderboard = state.leaderboard,
       currentUserUid = state.currentUserUid,
       hasLeaderboardError = state.leaderboardError != null,
-      isLeaderboardLoading = state.isLeaderboardLoading,
+      isLeaderboardRefreshing = state.isLeaderboardRefreshing,
       hasLoadedLeaderboard = state.hasLoadedLeaderboard,
       onLeaderboardVisibilityChanged = viewModel::setLeaderboardVisible,
       sharedMonuments = sharedState,

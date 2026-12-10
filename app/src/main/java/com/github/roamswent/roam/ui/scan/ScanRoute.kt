@@ -1,9 +1,11 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.scan
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.camera.view.PreviewView
@@ -15,11 +17,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.data.FileCapturedImageManager
 import com.github.roamswent.roam.repository.CapturedImageManager
 import com.github.roamswent.roam.ui.camera.CameraController
@@ -65,6 +69,13 @@ fun ScanRoute(
   val pickGalleryImage =
       galleryImageUriOverride?.let { galleryUri -> { onGalleryImagePicked(galleryUri) } }
           ?: rememberGalleryImagePicker(onGalleryImagePicked)
+
+  val captureErrorMessage = stringResource(R.string.scan_capture_error)
+  LaunchedEffect(viewModel) {
+    viewModel.captureFailures.collect {
+      Toast.makeText(context, captureErrorMessage, Toast.LENGTH_SHORT).show()
+    }
+  }
 
   LaunchedEffect(viewModel, navController) {
     viewModel.navigationEvents.collect { event ->

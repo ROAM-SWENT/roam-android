@@ -149,6 +149,33 @@ class FirestoreAchievementRepositoryTest {
   }
 
   @Test
+  fun warmUp_sendsOnlyAWarmUpRequestToTheUnlockFunction() = runTest {
+    val payloadSlot = slot<Any>()
+    every { unlockCallable.call(capture(payloadSlot)) } returns
+        Tasks.forResult(callableResult(mapOf("status" to "WARM")))
+
+    repository.warmUp()
+
+    assertEquals(mapOf("warmUp" to true), payloadSlot.captured)
+  }
+
+  @Test
+  fun warmUp_rejectsSignedOutUserAndWrapsCallFailures() = runTest {
+    every { auth.currentUser } returns null
+    assertTrue(
+        captureFailure { repository.warmUp() } is AchievementRepositoryException.UnauthenticatedUser
+    )
+    verify(exactly = 0) { functions.getHttpsCallable(any()) }
+
+    every { auth.currentUser } returns user
+    every { unlockCallable.call(any()) } returns
+        Tasks.forException(functionsException(FirebaseFunctionsException.Code.UNAVAILABLE))
+    assertTrue(
+        captureFailure { repository.warmUp() } is AchievementRepositoryException.FirestoreFailure
+    )
+  }
+
+  @Test
   fun unlockAchievement_wrapsMissingUnexpectedOrNonMapResponsePayloadAsFirestoreFailure() =
       runTest {
         val malformedPayloads: List<Any?> =

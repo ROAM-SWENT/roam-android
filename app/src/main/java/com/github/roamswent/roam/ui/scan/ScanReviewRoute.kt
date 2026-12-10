@@ -196,6 +196,7 @@ fun ScanReviewRoute(
   val showInterestsPrompt by loadingViewModel.showInterestsPrompt.collectAsState()
   val discoveredGuide by loadingViewModel.discoveredGuide.collectAsState()
   val saveError by loadingViewModel.saveError.collectAsState()
+  val showSaveError by loadingViewModel.showSaveError.collectAsState()
   val isFavorite by loadingViewModel.isFavorite.collectAsState()
   val favoriteError by loadingViewModel.favoriteError.collectAsState()
   val achievementError by loadingViewModel.achievementError.collectAsState()
@@ -205,6 +206,7 @@ fun ScanReviewRoute(
   val shareSettings by loadingViewModel.shareSettings.collectAsState()
   val savedGuideId by loadingViewModel.savedGuideId.collectAsState()
   val scanReward by loadingViewModel.scanReward.collectAsState()
+  val rewardUnavailable by loadingViewModel.rewardUnavailable.collectAsState()
   val sharingError by loadingViewModel.sharingError.collectAsState()
   val isSharing by loadingViewModel.isSharing.collectAsState()
   val sharingFriends by sharingViewModel.uiState.collectAsState()
@@ -302,9 +304,13 @@ fun ScanReviewRoute(
           onSkipInterests = loadingViewModel::onSkipInterests,
           // A guide that could not be saved is not in the collection, so it cannot be a favourite.
           isFavorite = isFavorite.takeIf { saveError == null },
+          showSaveError = showSaveError,
+          onSaveErrorShown = loadingViewModel::clearSaveErrorMessage,
           onFavoriteClick = loadingViewModel::toggleFavorite,
           showFavoriteError = favoriteError != null,
           onFavoriteErrorShown = loadingViewModel::clearFavoriteError,
+          showRewardUnavailable = rewardUnavailable,
+          onRewardUnavailableShown = loadingViewModel::clearRewardUnavailable,
           showAchievementError = achievementError != null,
           onAchievementErrorShown = loadingViewModel::clearAchievementError,
           showLeaderboardError = verifiedMonumentError != null,

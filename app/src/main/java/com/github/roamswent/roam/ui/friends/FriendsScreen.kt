@@ -51,8 +51,10 @@ import kotlinx.coroutines.delay
  * @param currentUserUid UID of the signed-in user, whose leaderboard entry is highlighted.
  * @param hasLeaderboardError Whether the last leaderboard load failed; shown in the leaderboard
  *   only, so the friends list stays usable.
- * @param isLeaderboardLoading Whether a leaderboard load is in progress, independently of
- *   [isLoading].
+ * @param isRefreshing Whether the friends load in progress was started by the user's pull; only
+ *   such a load shows the refresh indicator.
+ * @param isLeaderboardRefreshing Whether the leaderboard load in progress was started by the user's
+ *   pull, independently of [isRefreshing].
  * @param hasLoadedLeaderboard Whether a leaderboard load has finished, successfully or not. Until
  *   then, and unless it failed, the leaderboard shows its loading spinner.
  * @param onLeaderboardVisibilityChanged Called with whether the Leaderboard segment is shown: on
@@ -84,6 +86,7 @@ fun FriendsScreen(
     isMutating: Boolean = false,
     isSearching: Boolean = false,
     isLoading: Boolean = false,
+    isRefreshing: Boolean = false,
     hasLoaded: Boolean = false,
     onRefresh: () -> Unit = {},
     errorMessage: String? = null,
@@ -93,7 +96,7 @@ fun FriendsScreen(
     leaderboard: List<LeaderboardEntry> = emptyList(),
     currentUserUid: String? = null,
     hasLeaderboardError: Boolean = false,
-    isLeaderboardLoading: Boolean = false,
+    isLeaderboardRefreshing: Boolean = false,
     hasLoadedLeaderboard: Boolean = false,
     onLeaderboardVisibilityChanged: (Boolean) -> Unit = {},
     sharedMonuments: SharedMonumentsUiState = SharedMonumentsUiState(isLoading = false),
@@ -150,6 +153,7 @@ fun FriendsScreen(
         onRejectRequest = onRejectRequest,
         isMutating = isMutating,
         isLoading = isLoading,
+        isRefreshing = isRefreshing,
         hasLoaded = hasLoaded,
         onRefresh = onRefresh,
         selectedTab = selectedTab,
@@ -157,7 +161,7 @@ fun FriendsScreen(
         leaderboard = leaderboard,
         currentUserUid = currentUserUid,
         hasLeaderboardError = hasLeaderboardError,
-        isLeaderboardLoading = isLeaderboardLoading,
+        isLeaderboardRefreshing = isLeaderboardRefreshing,
         hasLoadedLeaderboard = hasLoadedLeaderboard,
         sharedMonuments = sharedMonuments,
         sharedMonumentsActions = sharedMonumentsActions,

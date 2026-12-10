@@ -2,6 +2,7 @@
  * Portions of this code were generated and/or refined with the help of ChatGPT.
  * Portions of this code were generated with the help of GitHub Copilot.
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.authentication
@@ -14,6 +15,8 @@ import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.authentication.AuthException
+import com.github.roamswent.roam.model.authentication.AuthFailureReason
 import com.github.roamswent.roam.model.authentication.AuthRepository
 import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import kotlinx.coroutines.CompletableDeferred
@@ -233,14 +236,18 @@ class SignInViewModelTest {
             .whenever(credentialManager)
             .getCredential(any<Context>(), any<GetCredentialRequest>())
         whenever(repository.signInWithGoogle(credential))
-            .thenReturn(Result.failure(IllegalStateException("invalid account")))
+            .thenReturn(
+                Result.failure(
+                    AuthException(AuthFailureReason.USER_DISABLED, "Login failed: disabled")
+                )
+            )
         val viewModel = SignInViewModel(repository)
 
         viewModel.signIn(context, credentialManager)
         advanceUntilIdle()
 
         assertEquals(
-            AuthError(R.string.sign_in_error_unexpected, "invalid account"),
+            AuthError(R.string.auth_error_user_disabled),
             viewModel.uiState.value.errorMsg,
         )
         assertFalse(viewModel.uiState.value.signOutCompleted)
@@ -291,7 +298,7 @@ class SignInViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            AuthError(R.string.sign_in_error_credentials, "credential failure"),
+            AuthError(R.string.sign_in_error_credentials),
             viewModel.uiState.value.errorMsg,
         )
         assertFalse(viewModel.uiState.value.signOutCompleted)
@@ -314,7 +321,7 @@ class SignInViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            AuthError(R.string.sign_in_error_unexpected, "boom"),
+            AuthError(R.string.auth_error_generic),
             viewModel.uiState.value.errorMsg,
         )
         assertFalse(viewModel.uiState.value.signOutCompleted)
@@ -758,7 +765,14 @@ class SignInViewModelTest {
   fun signInWithEmail_repositoryFailureSetsError() =
       runTest(dispatcher) {
         whenever(repository.signInWithEmail("roam@example.com", "password"))
-            .thenReturn(Result.failure(IllegalStateException("Authentication failed")))
+            .thenReturn(
+                Result.failure(
+                    AuthException(
+                        AuthFailureReason.INCORRECT_CREDENTIALS,
+                        "Sign-in failed: The email or password is incorrect",
+                    )
+                )
+            )
 
         val viewModel = SignInViewModel(repository)
 
@@ -769,15 +783,36 @@ class SignInViewModelTest {
 
         assertFalse(state.isLoading)
         assertNull(state.user)
-        assertEquals(
-            R.string.sign_in_error_unexpected,
-            state.errorMsg?.messageRes,
-        )
-        assertEquals(
-            "Authentication failed",
-            state.errorMsg?.formatArg,
-        )
+        assertEquals(AuthError(R.string.auth_error_incorrect_credentials), state.errorMsg)
       }
+
+  @Test
+  fun toAuthError_mapsEveryReasonToATranslatedMessage() {
+    val expected =
+        mapOf(
+            AuthFailureReason.INVALID_EMAIL to R.string.auth_validation_email,
+            AuthFailureReason.EMAIL_ALREADY_IN_USE to R.string.auth_error_email_in_use,
+            AuthFailureReason.WEAK_PASSWORD to R.string.auth_error_weak_password,
+            AuthFailureReason.INCORRECT_CREDENTIALS to R.string.auth_error_incorrect_credentials,
+            AuthFailureReason.USER_DISABLED to R.string.auth_error_user_disabled,
+            AuthFailureReason.TOO_MANY_REQUESTS to R.string.auth_error_too_many_requests,
+            AuthFailureReason.NETWORK to R.string.auth_error_network,
+            AuthFailureReason.FAILED to R.string.auth_error_generic,
+        )
+
+    assertEquals(AuthFailureReason.entries.toSet(), expected.keys)
+    expected.forEach { (reason, messageRes) ->
+      assertEquals(AuthError(messageRes), AuthException(reason, "technical").toAuthError())
+    }
+  }
+
+  @Test
+  fun toAuthError_usesGenericMessageForOtherFailures() {
+    assertEquals(
+        AuthError(R.string.auth_error_generic),
+        IllegalStateException("Sign-in failed: Could not retrieve user information").toAuthError(),
+    )
+  }
 
   @Test
   fun isUnverifiedEmailPasswordUser_evaluatesAllCases() {

@@ -652,6 +652,28 @@ class ScanReviewScreenTest {
   }
 
   @Test
+  fun reviewRouteWithUnknownXpSaysSoOnTheGuide() {
+    val sender =
+        object : CaptureSender {
+          override suspend fun send(uri: Uri): Result<MonumentGuide> =
+              Result.success(guide.copy(photo = ImagePayload(byteArrayOf(1), "image/jpeg")))
+        }
+    val xp = mockk<XpRepository>()
+    coEvery { xp.getXp() } throws IllegalStateException("offline")
+    showReviewRoute(sender, xpRepository = xp)
+
+    composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
+
+    waitAndAssertDisplayed(C.Tag.monument_detail_screen_container)
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText("Your XP for this scan couldn’t be computed.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+  }
+
+  @Test
   fun reviewRouteWithoutXpGainGoesStraightToTheGuide() {
     val sender =
         object : CaptureSender {
@@ -732,6 +754,8 @@ class ScanReviewScreenTest {
         friendRepository = friends,
         publicProfileRepository = profiles,
         monumentSharingProvider = { sharing },
+        // A known XP keeps the reward message from covering the share button.
+        xpRepository = knownXp(),
     )
 
     composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
@@ -764,6 +788,8 @@ class ScanReviewScreenTest {
         friendRepository = friends,
         publicProfileRepository = profiles,
         monumentSharingProvider = { sharing },
+        // A known XP keeps the reward message from covering the share button.
+        xpRepository = knownXp(),
     )
 
     composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
@@ -1205,6 +1231,9 @@ class ScanReviewScreenTest {
           culture = "Symbol of Paris.",
           language = "en",
       )
+
+  private fun knownXp(): XpRepository =
+      mockk<XpRepository>().also { coEvery { it.getXp() } returns UserXp(330) }
 
   private fun showReviewRoute(
       captureSender: CaptureSender,

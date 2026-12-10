@@ -87,12 +87,12 @@ class FriendsScreenTest {
   @Test
   fun pullingDownAtTopRefreshesAndKeepsFriendsScreenVisible() {
     var refreshCount = 0
-    var isLoading by mutableStateOf(false)
+    var isRefreshing by mutableStateOf(false)
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsScreen(
             friends = listOf(FriendUser("friend", "Ada")),
-            isLoading = isLoading,
+            isRefreshing = isRefreshing,
             hasLoaded = true,
             onRefresh = { refreshCount++ },
         )
@@ -104,14 +104,14 @@ class FriendsScreenTest {
     assertEquals(1, refreshCount)
     composeTestRule.onNodeWithTag(C.Tag.friends_title).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).assertIsDisplayed()
-    composeTestRule.runOnIdle { isLoading = true }
+    composeTestRule.runOnIdle { isRefreshing = true }
     composeTestRule.onNodeWithTag(C.Tag.friends_refresh_indicator).assertIsDisplayed()
   }
 
   @Test
   fun showsRefreshIndicatorForAnEmptyFriendsListAfterInitialLoad() {
     composeTestRule.setContent {
-      SampleAppTheme { FriendsScreen(isLoading = true, hasLoaded = true) }
+      SampleAppTheme { FriendsScreen(isLoading = true, isRefreshing = true, hasLoaded = true) }
     }
 
     composeTestRule.onNodeWithTag(C.Tag.friends_refresh_indicator).assertIsDisplayed()
@@ -622,13 +622,13 @@ class FriendsScreenTest {
   @Test
   fun pullingDownRefreshesInLeaderboardMode() {
     var refreshCount = 0
-    var isLeaderboardLoading by mutableStateOf(false)
+    var isLeaderboardRefreshing by mutableStateOf(false)
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsScreen(
             leaderboard = listOf(friend, self),
             currentUserUid = "self",
-            isLeaderboardLoading = isLeaderboardLoading,
+            isLeaderboardRefreshing = isLeaderboardRefreshing,
             hasLoaded = true,
             hasLoadedLeaderboard = true,
             onRefresh = { refreshCount++ },
@@ -640,7 +640,7 @@ class FriendsScreenTest {
     composeTestRule.onNodeWithTag(C.Tag.friends_leaderboard_list).performTouchInput { swipeDown() }
 
     assertEquals(1, refreshCount)
-    composeTestRule.runOnIdle { isLeaderboardLoading = true }
+    composeTestRule.runOnIdle { isLeaderboardRefreshing = true }
     composeTestRule.onNodeWithTag(C.Tag.friends_refresh_indicator).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.friends_leaderboard_list).assertIsDisplayed()
   }
@@ -693,7 +693,7 @@ class FriendsScreenTest {
         FriendsScreen(
             isLoading = true,
             hasLoaded = false,
-            isLeaderboardLoading = true,
+            isLeaderboardRefreshing = true,
             hasLoadedLeaderboard = false,
         )
       }
@@ -715,7 +715,7 @@ class FriendsScreenTest {
         FriendsScreen(
             isLoading = false,
             hasLoaded = true,
-            isLeaderboardLoading = true,
+            isLeaderboardRefreshing = true,
             hasLoadedLeaderboard = false,
         )
       }
@@ -733,7 +733,7 @@ class FriendsScreenTest {
       SampleAppTheme {
         FriendsScreen(
             hasLoaded = true,
-            isLeaderboardLoading = false,
+            isLeaderboardRefreshing = false,
             hasLoadedLeaderboard = false,
             hasLeaderboardError = false,
         )
@@ -780,12 +780,12 @@ class FriendsScreenTest {
   @Test
   fun retryAfterAFailedFirstLeaderboardLoadShowsTheRefreshIndicator() {
     // The first load failed, so the spinner is hidden; the retry must still show progress.
-    var isLeaderboardLoading by mutableStateOf(false)
+    var isLeaderboardRefreshing by mutableStateOf(false)
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsScreen(
             hasLoaded = true,
-            isLeaderboardLoading = isLeaderboardLoading,
+            isLeaderboardRefreshing = isLeaderboardRefreshing,
             hasLoadedLeaderboard = false,
             hasLeaderboardError = true,
         )
@@ -794,7 +794,8 @@ class FriendsScreenTest {
     openLeaderboard()
     composeTestRule.onNodeWithTag(C.Tag.friends_leaderboard_error).assertIsDisplayed()
 
-    composeTestRule.runOnIdle { isLeaderboardLoading = true }
+    composeTestRule.onNodeWithTag(C.Tag.friends_leaderboard_list).performTouchInput { swipeDown() }
+    composeTestRule.runOnIdle { isLeaderboardRefreshing = true }
 
     composeTestRule.onNodeWithTag(C.Tag.friends_refresh_indicator).assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.friends_initial_loading).assertCountEquals(0)
@@ -983,6 +984,79 @@ class FriendsScreenTest {
 
     composeTestRule.onNodeWithText("Panthéon").assertIsDisplayed()
     composeTestRule.onAllNodesWithTag(C.Tag.friends_initial_loading).assertCountEquals(0)
+  }
+
+  @Test
+  fun friendsLoadOnArrivalDoesNotShowTheRefreshIndicator() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            friends = listOf(FriendUser("friend", "Ada")),
+            isLoading = true,
+            isRefreshing = false,
+            hasLoaded = true,
+        )
+      }
+    }
+
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_refresh_indicator).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(C.Tag.friends_friend_row).assertIsDisplayed()
+  }
+
+  @Test
+  fun leaderboardLoadOnArrivalDoesNotShowTheRefreshIndicator() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            leaderboard = listOf(friend, self),
+            currentUserUid = "self",
+            isLeaderboardRefreshing = false,
+            hasLoaded = true,
+            hasLoadedLeaderboard = true,
+        )
+      }
+    }
+    openLeaderboard()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_refresh_indicator).assertCountEquals(0)
+  }
+
+  @Test
+  fun sharedLoadOnArrivalDoesNotShowTheRefreshIndicator() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments =
+                SharedMonumentsUiState(
+                    cards = listOf(sharedCard("g1")),
+                    isLoading = true,
+                    isRefreshing = false,
+                )
+        )
+      }
+    }
+    openShared()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.friends_refresh_indicator).assertCountEquals(0)
+  }
+
+  @Test
+  fun sharedPullShowsTheRefreshIndicatorWhileReloading() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsScreen(
+            sharedMonuments =
+                SharedMonumentsUiState(
+                    cards = listOf(sharedCard("g1")),
+                    isLoading = true,
+                    isRefreshing = true,
+                )
+        )
+      }
+    }
+    openShared()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_refresh_indicator).assertIsDisplayed()
   }
 
   @Test

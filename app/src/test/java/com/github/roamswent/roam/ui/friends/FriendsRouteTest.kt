@@ -285,14 +285,12 @@ class FriendsRouteTest {
       composeTestRule.setContent { SampleAppTheme { FriendsRoute() } }
       composeTestRule.waitUntil(timeoutMillis = 5_000) {
         composeTestRule
-            .onAllNodesWithText("A signed-in user is required for this operation.")
+            .onAllNodesWithText("Something went wrong. Please try again.")
             .fetchSemanticsNodes()
             .isNotEmpty()
       }
 
-      composeTestRule
-          .onNodeWithText("A signed-in user is required for this operation.")
-          .assertIsDisplayed()
+      composeTestRule.onNodeWithText("Something went wrong. Please try again.").assertIsDisplayed()
       composeTestRule.onNodeWithContentDescription("Open profile").performClick()
       composeTestRule.onNodeWithTag(C.Tag.friends_tab_leaderboard).performClick()
       composeTestRule.onNodeWithTag(C.Tag.friends_leaderboard_error).assertIsDisplayed()
@@ -321,7 +319,7 @@ class FriendsRouteTest {
       }
       composeTestRule.waitUntil(timeoutMillis = 5_000) {
         composeTestRule
-            .onAllNodesWithText("A signed-in user is required for this operation.")
+            .onAllNodesWithText("Something went wrong. Please try again.")
             .fetchSemanticsNodes()
             .isNotEmpty()
       }
@@ -349,7 +347,7 @@ class FriendsRouteTest {
       }
       composeTestRule.waitUntil(timeoutMillis = 5_000) {
         composeTestRule
-            .onAllNodesWithText("A signed-in user is required for this operation.")
+            .onAllNodesWithText("Something went wrong. Please try again.")
             .fetchSemanticsNodes()
             .isNotEmpty()
       }
@@ -721,7 +719,10 @@ class FriendsRouteTest {
     composeTestRule.onNodeWithText("Friend request sent.").assertIsDisplayed()
     composeTestRule.runOnIdle { friendsViewModel.searchUsers("bad") }
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodesWithText("profile search failed").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule
+          .onAllNodesWithText("Something went wrong. Please try again.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
 
     composeTestRule.onNodeWithText("Dismiss").performClick()
@@ -785,6 +786,44 @@ class FriendsRouteTest {
     composeTestRule.onNodeWithTag(C.Tag.friends_shared_list).performTouchInput { swipeDown() }
     composeTestRule.waitForIdle()
     coVerify(atLeast = 2) { sharing.getSharedGuidesFrom("friend") }
+  }
+
+  @Test
+  fun failureWithoutMessageStillShowsTranslatedError() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile("friend") } returns PublicProfile("friend", "Ada")
+    coEvery { friendsRepository.getFriends() } returns listOf(Friendship("friendship", "friend"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
+    coEvery { friendsRepository.removeFriend("friend") } throws IllegalStateException()
+
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithContentDescription("More options for Ada").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.friends_remove_friend).performClick()
+    composeTestRule.onNodeWithText("Delete friend").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule
+          .onAllNodesWithText("Something went wrong. Please try again.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule
+        .onAllNodesWithText("Something went wrong. Please try again.")
+        .assertCountEquals(0)
   }
 
   @Test
