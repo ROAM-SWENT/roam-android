@@ -18,12 +18,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -48,6 +50,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
 import coil.EventListener
@@ -60,20 +64,28 @@ import coil.size.Size
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.RoamApp
 import com.github.roamswent.roam.RoamAppTestOverrides
+import com.github.roamswent.roam.model.authentication.AuthenticatedUser
+import com.github.roamswent.roam.model.firestore.RoamFirestore
+import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.resolveMonumentLocality
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
+import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
+import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
+import com.github.roamswent.roam.model.theme.ThemeMode
+import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.github.roamswent.roam.resources.C
@@ -82,8 +94,15 @@ import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.components.bottomdock.AppBottomDock
 import com.github.roamswent.roam.ui.components.bottomdock.DockDestination
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
+import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.navigation.AppNavigationDependencies
+import com.github.roamswent.roam.ui.navigation.Routes
+import com.github.roamswent.roam.ui.navigation.registerExploreDestinations
+import com.github.roamswent.roam.ui.permission.CameraPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionState
+import com.github.roamswent.roam.ui.permission.NotificationPermissionController
+import com.github.roamswent.roam.ui.profile.RegisterProfileViewModel
 import com.github.roamswent.roam.ui.theme.LoadingProgressAccent
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.ScanTeal
@@ -100,6 +119,18 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import io.mockk.verify as verifyMockk
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.LocalDate
@@ -768,6 +799,123 @@ class ExploreMapIntegrationTest {
     val title = composeTestRule.onNodeWithTag(C.Tag.monument_detail_title)
     waitForTag(C.Tag.monument_detail_title)
     title.assertTextEquals(guide.monumentName)
+  }
+
+  @Test
+  fun exploreDestinationLoadsAndSavesAccountFiltersWithDefaultWishlistRepository() {
+    val uid = "explore-filter-defaults"
+    val preferences =
+        ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("explore_filters", Context.MODE_PRIVATE)
+    val locationPermissionDecisionRepository =
+        SharedPreferencesLocationPermissionDecisionRepository(
+            ApplicationProvider.getApplicationContext()
+        )
+    val previousLocationPermissionDecision = locationPermissionDecisionRepository.getDecision()
+    preferences.edit().putStringSet("categories_$uid", setOf(ExploreFilter.MINE.name)).apply()
+    grantAndroidLocation()
+    locationPermissionDecisionRepository.saveDecision(LocationPermissionDecision.GRANTED)
+
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val firebaseAuth = mockk<FirebaseAuth>(relaxed = true)
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    mockkConstructor(FirestoreFriendRepository::class)
+    mockkConstructor(FirestoreWishlistRepository::class)
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns firebaseAuth
+      coEvery { anyConstructed<FirestoreFriendRepository>().getFriends() } returns emptyList()
+      every { anyConstructed<FirestoreWishlistRepository>().observeWishlist() } returns emptyFlow()
+
+      composeTestRule.setContent {
+        val navController = rememberNavController()
+        val context = LocalContext.current
+        val homeViewModel = remember {
+          mock<HomeViewModel>().also {
+            whenever(it.userName).thenReturn(MutableStateFlow("Traveler"))
+            whenever(it.avatarBytes).thenReturn(MutableStateFlow(null))
+          }
+        }
+        SampleAppTheme {
+          val screenBackground = androidx.compose.material3.MaterialTheme.colorScheme.background
+          val dependencies =
+              remember(navController, screenBackground) {
+                val sharingRepository = FakeMonumentSharingRepository(emptyMap())
+                AppNavigationDependencies(
+                    navController = navController,
+                    context = context,
+                    authViewModel = mock(),
+                    registerProfileViewModel = mock<RegisterProfileViewModel>(),
+                    homeViewModel = homeViewModel,
+                    authUiState =
+                        AuthUIState(
+                            user =
+                                AuthenticatedUser(
+                                    uid = uid,
+                                    displayName = "Traveler",
+                                    email = null,
+                                    isEmailVerified = true,
+                                    hasEmailPasswordProvider = false,
+                                )
+                        ),
+                    testOverrides = null,
+                    overrides = RoamAppTestOverrides(),
+                    savedGuideRepository = lazy { FakeSavedGuideRepository() },
+                    friendProfileRepository = lazy { mock<FriendProfileRepository>() },
+                    publicProfileRepository = mock(),
+                    monumentSharingRepository = sharingRepository,
+                    monumentSharingProvider = MonumentSharingProvider { sharingRepository },
+                    nearbyLandmarkRepository = null,
+                    notificationInstallationRepository = mock<NotificationInstallationRepository>(),
+                    locationPermissionController = mock<LocationPermissionController>(),
+                    notificationPermissionController = mock<NotificationPermissionController>(),
+                    permissionController = mock<CameraPermissionController>(),
+                    cameraAvailable = false,
+                    isOnline = true,
+                    themeMode = ThemeMode.AUTO,
+                    onThemeModeSelected = {},
+                    currentDestination = DockDestination.EXPLORE,
+                    dockedScreenBackground = screenBackground,
+                    onScanClick = {},
+                    onDockDestinationSelected = {},
+                    onProfileClicked = {},
+                    openMonumentInExplore = {},
+                    requestPostSignInPermissions = {},
+                    cancelProfileRegistration = {},
+                    runOfflineAction = { _, action -> action() },
+                )
+              }
+          NavHost(navController = navController, startDestination = Routes.Explore) {
+            registerExploreDestinations(dependencies)
+          }
+        }
+      }
+
+      composeTestRule.waitUntil(5_000) {
+        composeTestRule.onAllNodesWithTag("explore_filter_mine").fetchSemanticsNodes().isNotEmpty()
+      }
+      composeTestRule.onNodeWithTag("explore_filter_mine").assertIsSelected()
+      composeTestRule.onNodeWithTag("explore_filter_nearby").performClick().assertIsSelected()
+      composeTestRule.runOnIdle {
+        assertEquals(
+            setOf(ExploreFilter.MINE.name, ExploreFilter.NEARBY.name),
+            preferences.getStringSet("categories_$uid", emptySet()),
+        )
+        assertEquals(
+            emptySet<String>(),
+            preferences.getStringSet("friends_$uid", emptySet()),
+        )
+      }
+      verifyMockk { anyConstructed<FirestoreWishlistRepository>().observeWishlist() }
+    } finally {
+      preferences.edit().remove("categories_$uid").remove("friends_$uid").apply()
+      locationPermissionDecisionRepository.saveDecision(previousLocationPermissionDecision)
+      unmockkConstructor(FirestoreWishlistRepository::class)
+      unmockkConstructor(FirestoreFriendRepository::class)
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
   }
 
   private fun waitForTag(tag: String) {

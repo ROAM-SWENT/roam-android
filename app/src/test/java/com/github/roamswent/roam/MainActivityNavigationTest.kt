@@ -118,6 +118,7 @@ import com.github.roamswent.roam.ui.notifications.FriendRequestNotifications
 import com.github.roamswent.roam.ui.notifications.NotificationNavigation
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationParser
 import com.github.roamswent.roam.ui.notifications.NotificationNavigationRequest
+import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.profile.ActivityCalendar
 import com.github.roamswent.roam.ui.profile.ProfileOverviewUiState
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
@@ -168,6 +169,7 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify as verifyMockito
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -404,6 +406,56 @@ class MainActivityNavigationTest {
     }
     composeTestRule.onNodeWithTag(C.Tag.email_verification_screen_container).assertIsDisplayed()
     waitForGone(C.Tag.home_screen_container)
+  }
+
+  @Test
+  fun emailVerificationInvokesSignedInTestOverrideWhenVerified() {
+    val authState = MutableStateFlow(AuthUIState(user = mockEmailUser()))
+    val authViewModel = mock<SignInViewModel>()
+    whenever(authViewModel.uiState).thenReturn(authState)
+    doAnswer {
+          it.getArgument<() -> Unit>(0).invoke()
+          Unit
+        }
+        .whenever(authViewModel)
+        .checkEmailVerification(any())
+    var signedInController: LocationPermissionController? = null
+    renderApp(
+        authState,
+        authViewModelOverride = authViewModel,
+        onSignedInOverride = { signedInController = it },
+    )
+
+    waitAndAssertDisplayed(C.Tag.email_verification_screen_container)
+    composeTestRule.onNodeWithTag(C.Tag.email_verification_check).performClick()
+
+    composeTestRule.runOnIdle { assertNotNull(signedInController) }
+    verifyMockito(authViewModel).checkEmailVerification(any())
+  }
+
+  @Test
+  fun emailVerificationBackSignsOutAndClearsTheBackStack() {
+    val authState = MutableStateFlow(AuthUIState(user = mockEmailUser()))
+    val authViewModel = mock<SignInViewModel>()
+    whenever(authViewModel.uiState).thenReturn(authState)
+    lateinit var navController: NavHostController
+    renderApp(
+        authState,
+        authViewModelOverride = authViewModel,
+        onNavControllerReady = { navController = it },
+    )
+
+    waitAndAssertDisplayed(C.Tag.email_verification_screen_container)
+    composeTestRule
+        .onNodeWithText(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.email_verification_back)
+        )
+        .performClick()
+
+    waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+    verifyMockito(authViewModel).signOut()
+    assertEquals(listOf(Routes.SignIn), backStackRoutes(navController))
   }
 
   /** Notification deep links wait for authentication, then open the Friends tab. */
@@ -3413,6 +3465,8 @@ class MainActivityNavigationTest {
   private fun renderApp(
       authState: MutableStateFlow<AuthUIState>,
       onSignInClickOverride: ((() -> Unit) -> Unit)? = null,
+      onSignedInOverride: ((LocationPermissionController) -> Unit)? = null,
+      authViewModelOverride: SignInViewModel? = null,
       onNavControllerReady: (NavHostController) -> Unit = {},
       settingsViewModel: SettingsViewModel? = null,
       profileOverviewViewModel: ProfileOverviewViewModel? = null,
@@ -3431,7 +3485,7 @@ class MainActivityNavigationTest {
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       showcaseRepository: ShowcaseRepository? = null,
   ) {
-    val authViewModel = mock<SignInViewModel>()
+    val authViewModel = authViewModelOverride ?: mock()
     whenever(authViewModel.uiState).thenReturn(authState)
     val friends =
         friendRepository
@@ -3476,6 +3530,7 @@ class MainActivityNavigationTest {
                   RoamAppTestOverrides(
                       captureSender = captureSender,
                       onSignInClick = onSignInClickOverride,
+                      onSignedIn = onSignedInOverride,
                       settingsViewModel = settingsViewModel,
                       profileOverviewViewModel = profileOverviewViewModel,
                       savedGuideRepository = savedGuideRepository,
