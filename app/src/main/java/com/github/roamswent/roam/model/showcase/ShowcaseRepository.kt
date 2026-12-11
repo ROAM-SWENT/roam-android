@@ -19,6 +19,8 @@ interface ShowcaseRepository {
    *
    * @param shareGuides Whether the people who see the showcase can read these guides, without the
    *   guides being shared with them.
+   * @throws com.github.roamswent.roam.model.network.WriteNotConfirmedException when the server does
+   *   not confirm the change in time; it is sent once back online.
    */
   suspend fun saveSelectedMonumentIds(monumentIds: List<String>, shareGuides: Boolean)
 }

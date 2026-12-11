@@ -5,6 +5,9 @@ package com.github.roamswent.roam.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.ServerWriteResult
+import com.github.roamswent.roam.model.network.runServerWrite
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.ui.collection.matchesText
@@ -25,6 +28,13 @@ data class EditShowcaseUiState(
     val shareGuides: Boolean = false,
     val isSaving: Boolean = false,
     val saveCompleted: Boolean = false,
+    /**
+     * Whether the completed save is stored on the device but the server has not confirmed it yet;
+     * it is sent once back online.
+     */
+    val savePending: Boolean = false,
+    /** Whether the save was refused because the device is offline. */
+    val showOfflineDialog: Boolean = false,
     val loadingError: Exception? = null,
     val saveError: Exception? = null,
 ) {
@@ -42,8 +52,13 @@ data class EditShowcaseUiState(
 /**
  * Coordinates showcase loading, selection, and persistence without exposing repository details to
  * the UI.
+ *
+ * @param networkStatus checked before saving: offline, nothing is written.
  */
-class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewModel() {
+class EditShowcaseViewModel(
+    private val repository: ShowcaseRepository,
+    private val networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
+) : ViewModel() {
   private val _uiState = MutableStateFlow(EditShowcaseUiState())
   val uiState: StateFlow<EditShowcaseUiState> = _uiState.asStateFlow()
 
@@ -145,28 +160,43 @@ class EditShowcaseViewModel(private val repository: ShowcaseRepository) : ViewMo
     }
   }
 
-  /** Persists the current selection when loading has completed and no save is active. */
+  /**
+   * Persists the current selection when loading has completed and no save is active. Offline,
+   * nothing is written and [EditShowcaseUiState.showOfflineDialog] is set. A save the server does
+   * not confirm in time completes with [EditShowcaseUiState.savePending], as it is sent later.
+   */
   fun save() {
     val state = _uiState.value
     if (state.isLoading || state.isSaving || state.loadingError != null) return
     val selectedIds = state.selectedMonumentIds
     val shareGuides = state.shareGuides
-    _uiState.update { it.copy(isSaving = true, saveError = null, saveCompleted = false) }
+    _uiState.update {
+      it.copy(isSaving = true, saveError = null, saveCompleted = false, savePending = false)
+    }
     viewModelScope.launch {
-      try {
+      val result = networkStatus.runServerWrite {
         repository.saveSelectedMonumentIds(selectedIds, shareGuides)
-        _uiState.update { it.copy(isSaving = false, saveCompleted = true) }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        _uiState.update { it.copy(isSaving = false, saveError = exception) }
+      }
+      _uiState.update {
+        when (result) {
+          is ServerWriteResult.Done -> it.copy(isSaving = false, saveCompleted = true)
+          ServerWriteResult.NotConfirmed ->
+              it.copy(isSaving = false, saveCompleted = true, savePending = true)
+          ServerWriteResult.Offline -> it.copy(isSaving = false, showOfflineDialog = true)
+          is ServerWriteResult.Failed -> it.copy(isSaving = false, saveError = result.error)
+        }
       }
     }
   }
 
   /** Clears the one-shot save completion signal after navigation or feedback. */
   fun clearSaveCompleted() {
-    _uiState.update { it.copy(saveCompleted = false) }
+    _uiState.update { it.copy(saveCompleted = false, savePending = false) }
+  }
+
+  /** Closes the dialog shown when a save was refused offline. */
+  fun dismissOfflineDialog() {
+    _uiState.update { it.copy(showOfflineDialog = false) }
   }
 
   companion object {

@@ -40,19 +40,23 @@ import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
 import com.github.roamswent.roam.model.guide.toMonumentGuide
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.CollectionSharingViewModel
 import com.github.roamswent.roam.ui.collection.GuideSharingDialog
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
 import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.guide.SavedGuidesViewModel
+import com.github.roamswent.roam.ui.home.rememberNetworkStatus
 
 /**
  * Shows the guide saved under [guideId] in [MonumentDetailScreen], with a spinner while it loads,
  * and a message when it cannot be loaded or no longer exists. The guide is loaded once, when the
  * ViewModel is created, so it is not reloaded on recomposition or configuration changes. Without an
  * [achievementEvaluator], achievements are evaluated against Firestore, created on first use.
+ * Changing who the guide is shared with checks [networkStatus] first and explains when offline.
  */
 @Composable
 fun SavedMonumentDetailRoute(
@@ -66,6 +70,7 @@ fun SavedMonumentDetailRoute(
     achievementEvaluator: AchievementEvaluator? = null,
     isOnline: Boolean = true,
     onOpenInExplore: ((Coordinates) -> Unit)? = null,
+    networkStatus: NetworkStatus = rememberNetworkStatus(),
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -87,9 +92,13 @@ fun SavedMonumentDetailRoute(
       }
   val resolvedAchievementEvaluator = achievementEvaluator ?: defaultAchievementEvaluator
   val viewModel: SavedGuidesViewModel = viewModel {
-    SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator).also {
-      it.loadGuide(guideId)
-    }
+    SavedGuidesViewModel(
+            repository,
+            sharingRepository,
+            resolvedAchievementEvaluator,
+            networkStatus,
+        )
+        .also { it.loadGuide(guideId) }
   }
   val sharingViewModel: CollectionSharingViewModel = viewModel {
     CollectionSharingViewModel(resolvedFriendRepository, resolvedProfileRepository)
@@ -157,6 +166,9 @@ fun SavedMonumentDetailRoute(
               isShareDialogOpen = false
             },
         )
+      }
+      if (state.showOfflineDialog) {
+        OfflineActionDialog(onDismiss = viewModel::dismissOfflineDialog)
       }
     }
     state.isLoadingGuide ->

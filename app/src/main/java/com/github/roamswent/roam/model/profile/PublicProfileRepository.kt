@@ -1,6 +1,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.profile
 
@@ -21,10 +22,20 @@ interface PublicProfileRepository {
   /** Changes the signed-in user's username and releases the previous username. */
   suspend fun renameUsername(username: String): PublicProfile
 
-  /** Uploads a profile picture and updates the signed-in user's public profile. */
+  /**
+   * Uploads a profile picture and updates the signed-in user's public profile.
+   *
+   * @throws com.github.roamswent.roam.model.network.WriteNotConfirmedException, possibly as the
+   *   cause, when the server does not confirm the change in time; it is sent once back online.
+   */
   suspend fun uploadAvatar(imageBytes: ByteArray): PublicProfile
 
-  /** Removes the signed-in user's profile picture. */
+  /**
+   * Removes the signed-in user's profile picture.
+   *
+   * @throws com.github.roamswent.roam.model.network.WriteNotConfirmedException, possibly as the
+   *   cause, when the server does not confirm the change in time; it is sent once back online.
+   */
   suspend fun removeAvatar(): PublicProfile
 
   /** Searches usernames by case-insensitive prefix, returning at most 20 profiles. */

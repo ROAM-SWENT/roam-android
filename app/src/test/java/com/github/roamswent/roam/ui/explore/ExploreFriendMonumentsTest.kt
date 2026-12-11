@@ -1,4 +1,5 @@
 // Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.explore
 
 import androidx.lifecycle.viewModelScope
@@ -38,7 +39,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -347,15 +347,15 @@ class ExploreFriendMonumentsTest {
         viewModel.addToWishlist(pin)
         runCurrent()
         assertEquals(
-            ExploreWishlistWrite(key, ExploreWishlistWrite.Status.PENDING),
-            viewModel.wishlistWrite.value,
+            ExploreWishlistWriteStatus.PENDING,
+            viewModel.wishlistWrites.value[key],
         )
         viewModel.addToWishlist(pin)
         release.complete(Unit)
         runCurrent()
         assertEquals(
-            ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED),
-            viewModel.wishlistWrite.value,
+            ExploreWishlistWriteStatus.SAVED,
+            viewModel.wishlistWrites.value[key],
         )
         viewModel.addToWishlist(pin)
         runCurrent()
@@ -366,6 +366,52 @@ class ExploreFriendMonumentsTest {
         assertEquals(pin.monument.guideId, item.sourceGuideId)
         assertEquals(pin.monument.name, item.monumentName)
         assertEquals(pin.monument.coordinates, item.location)
+      }
+
+  @Test
+  fun wishlistWritesOfDifferentMonumentsDoNotWaitForEachOther() =
+      runTest(dispatcher) {
+        // Offline, Firestore keeps the writes on the device: they do not complete.
+        val server = CompletableDeferred<Unit>()
+        val items = mutableListOf<WishlistItem>()
+        val backend = mock<WishlistRepository>()
+        whenever(backend.isWishlisted(any())).thenReturn(false)
+        val repository =
+            object : WishlistRepository by backend {
+              override suspend fun addToWishlist(item: WishlistItem): WishlistItem {
+                items += item
+                server.await()
+                return item
+              }
+            }
+        viewModel = createViewModel(wishlist = repository)
+        val (firstPin, secondPin) =
+            listOf(first, second).toExploreMonuments().map { ExploreSharedPin("alice", it) }
+
+        viewModel.addToWishlist(firstPin)
+        runCurrent()
+        viewModel.addToWishlist(secondPin)
+        runCurrent()
+
+        assertEquals(
+            mapOf(
+                firstPin.wishlistKey() to ExploreWishlistWriteStatus.PENDING,
+                secondPin.wishlistKey() to ExploreWishlistWriteStatus.PENDING,
+            ),
+            viewModel.wishlistWrites.value,
+        )
+        assertEquals(
+            listOf(firstPin.wishlistKey(), secondPin.wishlistKey()),
+            items.map { it.monumentKey },
+        )
+
+        server.complete(Unit)
+        runCurrent()
+
+        assertEquals(
+            setOf(ExploreWishlistWriteStatus.SAVED),
+            viewModel.wishlistWrites.value.values.toSet(),
+        )
       }
 
   @Test
@@ -382,14 +428,14 @@ class ExploreFriendMonumentsTest {
         viewModel.addToWishlist(pin)
         runCurrent()
         assertEquals(
-            ExploreWishlistWrite(key, ExploreWishlistWrite.Status.FAILED),
-            viewModel.wishlistWrite.value,
+            ExploreWishlistWriteStatus.FAILED,
+            viewModel.wishlistWrites.value[key],
         )
         viewModel.addToWishlist(pin)
         runCurrent()
         assertEquals(
-            ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED),
-            viewModel.wishlistWrite.value,
+            ExploreWishlistWriteStatus.SAVED,
+            viewModel.wishlistWrites.value[key],
         )
         verify(repository, times(2)).addToWishlist(any())
       }
@@ -485,8 +531,8 @@ class ExploreFriendMonumentsTest {
         runCurrent()
 
         assertEquals(
-            ExploreWishlistWrite("Q243", ExploreWishlistWrite.Status.SAVED),
-            viewModel.wishlistWrite.value,
+            ExploreWishlistWriteStatus.SAVED,
+            viewModel.wishlistWrites.value["Q243"],
         )
         verify(repository, never()).addToWishlist(any())
       }
@@ -547,8 +593,8 @@ class ExploreFriendMonumentsTest {
         runCurrent()
 
         assertEquals(
-            ExploreWishlistWrite(pin.wishlistKey(), ExploreWishlistWrite.Status.SAVED),
-            viewModel.wishlistWrite.value,
+            ExploreWishlistWriteStatus.SAVED,
+            viewModel.wishlistWrites.value[pin.wishlistKey()],
         )
         verify(repository, never()).addToWishlist(any())
       }
@@ -634,7 +680,10 @@ class ExploreFriendMonumentsTest {
         runCurrent()
 
         assertTrue(cancelled.isCompleted)
-        assertEquals(ExploreWishlistWrite.Status.PENDING, viewModel.wishlistWrite.value?.status)
+        assertEquals(
+            ExploreWishlistWriteStatus.PENDING,
+            viewModel.wishlistWrites.value[pin.wishlistKey()],
+        )
       }
 
   @Test
@@ -648,7 +697,7 @@ class ExploreFriendMonumentsTest {
         assertTrue(viewModel.friendsWhoWishlisted(key).isEmpty())
         viewModel.addToWishlist(pin)
         runCurrent()
-        assertNull(viewModel.wishlistWrite.value)
+        assertTrue(viewModel.wishlistWrites.value.isEmpty())
       }
 
   @Test

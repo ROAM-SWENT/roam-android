@@ -1,14 +1,14 @@
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.model.tts
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.LocaleManagerCompat
+import com.github.roamswent.roam.model.network.AndroidNetworkStatus
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +27,8 @@ import kotlinx.coroutines.flow.update
  * @param context any context; only its application context is kept, so no Activity leaks.
  * @param ttsFactory creates the underlying [TextToSpeech] engine.
  * @param defaultLocaleProvider supplies the fallback locale for speech.
- * @param isOnlineProvider reports whether the device currently has internet connectivity.
+ * @param isOnlineProvider reports whether the device currently has internet connectivity. By
+ *   default the device counts as online when Android cannot tell.
  */
 class AndroidTextToSpeechEngine(
     context: Context,
@@ -39,9 +40,8 @@ class AndroidTextToSpeechEngine(
       runCatching { LocaleManagerCompat.getSystemLocales(context.applicationContext ?: context)[0] }
           .getOrNull() ?: Locale.getDefault()
     },
-    private val isOnlineProvider: () -> Boolean = {
-      isDeviceOnline(context.applicationContext ?: context)
-    },
+    private val isOnlineProvider: () -> Boolean =
+        AndroidNetworkStatus(context, assumeOnlineWhenUnknown = true)::isOnline,
 ) : GuideSpeechEngine {
 
   private val appContext: Context = context.applicationContext ?: context
@@ -321,15 +321,3 @@ class AndroidTextToSpeechEngine(
     mutableState.update { current -> TtsEngineState(playbackState, error ?: current.error) }
   }
 }
-
-private fun isDeviceOnline(context: Context): Boolean = runCatching {
-  val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-  if (manager == null) {
-    true
-  } else {
-    manager
-        .getNetworkCapabilities(manager.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-  }
-}
-    .getOrDefault(true)

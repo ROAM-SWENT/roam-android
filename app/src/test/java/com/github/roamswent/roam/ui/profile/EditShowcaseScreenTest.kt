@@ -3,6 +3,7 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -29,7 +30,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.resources.C
@@ -37,11 +41,14 @@ import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 class EditShowcaseScreenTest {
@@ -357,6 +364,61 @@ class EditShowcaseScreenTest {
     composeTestRule.waitForIdle()
 
     assertTrue(backClicked)
+    // A confirmed save needs no notice.
+    assertNull(ShadowToast.getTextOfLatestToast())
+  }
+
+  @Test
+  fun saveOffline_showsTheOfflineDialogAndKeepsTheEditorOpen() {
+    val repository = TestRepository(monuments = listOf(ShowcaseMonument("m1", "Monument 1")))
+    var backClicked = false
+    val viewModel = EditShowcaseViewModel(repository, networkStatus = NetworkStatus { false })
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(viewModel = viewModel, onBackClick = { backClicked = true })
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_monument_prefix + "m1").performClick()
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_save_error).assertCountEquals(0)
+    assertFalse(repository.saveStarted)
+    assertFalse(backClicked)
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.offline_action_dialog).assertCountEquals(0)
+    composeTestRule.onNodeWithText("1/3").assertIsDisplayed()
+  }
+
+  @Test
+  fun saveNotConfirmedByTheServer_saysItIsSentLaterAndCloses() {
+    val repository = TestRepository(monuments = emptyList())
+    repository.notConfirmed = true
+    var backClicked = false
+    val viewModel = EditShowcaseViewModel(repository)
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        EditShowcaseScreen(viewModel = viewModel, onBackClick = { backClicked = true })
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.edit_showcase_save_button).performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(backClicked)
+    assertEquals(
+        ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.offline_change_pending),
+        ShadowToast.getTextOfLatestToast(),
+    )
+    composeTestRule.onAllNodesWithTag(C.Tag.edit_showcase_save_error).assertCountEquals(0)
   }
 
   @Test
@@ -613,6 +675,7 @@ class EditShowcaseScreenTest {
   ) : ShowcaseRepository {
     var failLoading = false
     var failSaving = false
+    var notConfirmed = false
     var saveStarted = false
     var savedIds: List<String> = emptyList()
     var savedShareGuides: Boolean? = null
@@ -630,6 +693,7 @@ class EditShowcaseScreenTest {
     override suspend fun saveSelectedMonumentIds(monumentIds: List<String>, shareGuides: Boolean) {
       saveStarted = true
       if (failSaving) error("save failed")
+      if (notConfirmed) throw WriteNotConfirmedException()
       saveGate?.await()
       savedIds = monumentIds
       savedShareGuides = shareGuides

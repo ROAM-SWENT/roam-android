@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.home
@@ -15,6 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.github.roamswent.roam.model.network.NetworkStatus
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -104,6 +108,33 @@ class InternetConnectivityTest {
 
     composeTestRule.onNodeWithText("Offline").assertTextEquals("Offline")
     registeredCallback()
+  }
+
+  @Test
+  fun networkStatusFollowsTheTestOverrideOrReadsTheDeviceOnEveryCall() {
+    var forcedOnline: NetworkStatus? = null
+    var forcedOffline: NetworkStatus? = null
+    var device: NetworkStatus? = null
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalContext provides context) {
+        forcedOnline = rememberNetworkStatus(isOnlineOverride = true)
+        forcedOffline = rememberNetworkStatus(isOnlineOverride = false)
+        device = rememberNetworkStatus()
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    assertTrue(forcedOnline!!.isOnline())
+    assertFalse(forcedOffline!!.isOnline())
+    // No active network yet.
+    assertFalse(device!!.isOnline())
+
+    // The same instance reads the connection again, so a ViewModel holding it is never stale.
+    val activeNetwork: Network = mock()
+    val validated = capabilities(hasInternet = true, isValidated = true)
+    whenever(connectivityManager.activeNetwork).thenReturn(activeNetwork)
+    whenever(connectivityManager.getNetworkCapabilities(activeNetwork)).thenReturn(validated)
+    assertTrue(device!!.isOnline())
   }
 
   private fun setContent() {

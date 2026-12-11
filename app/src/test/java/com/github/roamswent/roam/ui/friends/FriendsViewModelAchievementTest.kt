@@ -1,7 +1,9 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.friends
 
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.AchievementCatalog
 import com.github.roamswent.roam.model.achievement.AchievementEvaluationResult
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
@@ -152,7 +154,7 @@ class FriendsViewModelAchievementTest {
         viewModel.acceptRequest(sampleRequest)
         advanceUntilIdle()
 
-        assertEquals("Friend request accepted.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_accepted, viewModel.uiState.value.message)
         assertNull(viewModel.uiState.value.error)
         assertEquals(
             listOf(FriendUser("friend-1", "name-friend-1")),
@@ -160,8 +162,9 @@ class FriendsViewModelAchievementTest {
         )
         assertSame(evalError, viewModel.uiState.value.achievementError)
 
-        viewModel.clearAchievementFeedback()
+        viewModel.clearAchievementError()
         assertNull(viewModel.uiState.value.achievementError)
+        assertEquals(R.string.friends_request_accepted, viewModel.uiState.value.message)
       }
 
   @Test
@@ -178,7 +181,7 @@ class FriendsViewModelAchievementTest {
         viewModel.acceptRequest(sampleRequest)
         advanceUntilIdle()
 
-        assertEquals("Friend request accepted.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_accepted, viewModel.uiState.value.message)
         assertTrue(viewModel.uiState.value.newlyUnlockedAchievements.isEmpty())
         assertNull(viewModel.uiState.value.achievementError)
       }
@@ -219,7 +222,7 @@ class FriendsViewModelAchievementTest {
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isMutating)
-        assertEquals("Friend request accepted.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_accepted, viewModel.uiState.value.message)
         assertEquals(
             listOf(FriendUser("friend-1", "name-friend-1")),
             viewModel.uiState.value.friends,

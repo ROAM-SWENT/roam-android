@@ -57,6 +57,7 @@ import com.github.roamswent.roam.ui.authentication.isUnverifiedEmailPasswordUser
 import com.github.roamswent.roam.ui.home.HomeViewModel
 import com.github.roamswent.roam.ui.home.RefreshProfileOnResume
 import com.github.roamswent.roam.ui.home.rememberInternetConnectivity
+import com.github.roamswent.roam.ui.home.rememberNetworkStatus
 import com.github.roamswent.roam.ui.navigation.AppNavigationDependencies
 import com.github.roamswent.roam.ui.navigation.NavigationTransitions
 import com.github.roamswent.roam.ui.navigation.OfflineAction
@@ -152,6 +153,7 @@ internal fun RoamApp(
     if (authUiState.user == null) registerProfileViewModel.reset()
   }
   val isOnline = testOverrides?.isOnline ?: rememberInternetConnectivity()
+  val networkStatus = rememberNetworkStatus(testOverrides?.isOnline)
   val runOfflineAction = rememberOfflineActionGate(isOnline)
   // One instance shared by the collection, scan flow and Explore, so they see the same data.
   // It is created lazily, when the first of those screens needs it.
@@ -244,9 +246,16 @@ internal fun RoamApp(
       Toast.makeText(context, signOutErrorMessage, Toast.LENGTH_LONG).show()
     }
   }
+  // Shown in its own effect, once per failed check: the navigation effect below runs again on
+  // every route change while the status stays ERROR.
+  LaunchedEffect(profileUiState.showCheckError) {
+    if (profileUiState.showCheckError) {
+      Toast.makeText(context, profileCheckErrorMessage, Toast.LENGTH_LONG).show()
+      registerProfileViewModel.onCheckErrorShown()
+    }
+  }
   LaunchedEffect(
       profileUiState.status,
-      profileUiState.errorMessageRes,
       currentRoute,
       authUiState.user,
   ) {
@@ -283,9 +292,6 @@ internal fun RoamApp(
             requestPostSignInPermissions()
           }
         }
-      }
-      ProfileRegistrationStatus.ERROR -> {
-        Toast.makeText(context, profileCheckErrorMessage, Toast.LENGTH_LONG).show()
       }
       else -> Unit
     }
@@ -378,6 +384,7 @@ internal fun RoamApp(
           permissionController = permissionController,
           cameraAvailable = cameraAvailable,
           isOnline = isOnline,
+          networkStatus = networkStatus,
           themeMode = themeMode,
           onThemeModeSelected = onThemeModeSelected,
           currentDestination = currentDestination,

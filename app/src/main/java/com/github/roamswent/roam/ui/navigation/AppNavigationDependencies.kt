@@ -1,6 +1,7 @@
 // Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.navigation
@@ -14,6 +15,8 @@ import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -47,6 +50,8 @@ internal data class AppNavigationDependencies(
     val permissionController: CameraPermissionController,
     val cameraAvailable: Boolean,
     val isOnline: Boolean,
+    /** Checked by ViewModels before a write that needs the server. */
+    val networkStatus: NetworkStatus,
     val themeMode: ThemeMode,
     val onThemeModeSelected: (ThemeMode) -> Unit,
     val currentDestination: DockDestination?,

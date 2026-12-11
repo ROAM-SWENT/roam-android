@@ -1,4 +1,5 @@
 // Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.explore
 
 import android.icu.text.RelativeDateTimeFormatter
@@ -108,15 +109,14 @@ internal fun ExploreMonumentGroupPreview(
           if (monumentKey != null) value = viewModel.checkWishlist(monumentKey, alternateKeys)
         }
       }
-  val write by viewModel.wishlistWrite.collectAsStateWithLifecycle()
-  val selectedWriteStatus = write?.takeIf { it.key == monumentKey }?.status
+  val writes by viewModel.wishlistWrites.collectAsStateWithLifecycle()
+  val writeStatus = monumentKey?.let { writes[it] }
+  // A write waiting for the server is shown as saved: Firestore sends it once online.
   val saved =
       wishlistStatus == ExploreWishlistStatus.SAVED ||
-          selectedWriteStatus == ExploreWishlistWrite.Status.SAVED
-  val canAdd =
-      wishlistStatus == ExploreWishlistStatus.NOT_SAVED &&
-          !saved &&
-          write?.status != ExploreWishlistWrite.Status.PENDING
+          writeStatus == ExploreWishlistWriteStatus.PENDING ||
+          writeStatus == ExploreWishlistWriteStatus.SAVED
+  val canAdd = wishlistStatus == ExploreWishlistStatus.NOT_SAVED && !saved
   val wishlistLabel =
       stringResource(
           if (saved) R.string.explore_friend_wishlist_saved
@@ -128,7 +128,7 @@ internal fun ExploreMonumentGroupPreview(
           value = viewModel.friendsWhoWishlisted(monumentKey, alternateKeys)
         }
       }
-  val wishlistFailed = selectedWriteStatus == ExploreWishlistWrite.Status.FAILED && !saved
+  val wishlistFailed = writeStatus == ExploreWishlistWriteStatus.FAILED && !saved
   val friendCount = ownerPositions.size
   val countLabel =
       pluralStringResource(

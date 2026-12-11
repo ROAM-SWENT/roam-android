@@ -1,10 +1,12 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.friend
 
 import android.util.Log
 import com.github.roamswent.roam.model.firestore.RoamFirestore
+import com.github.roamswent.roam.model.firestore.awaitWriteConfirmation
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -248,7 +250,7 @@ class FirestoreFriendRepository(
     validateUid(blockedUid)
     if (uid == blockedUid) throw FriendRepositoryException.SelfFriendRequest()
 
-    withFirestoreErrors { blockedUserReference(uid, blockedUid).delete().await() }
+    withFirestoreErrors { blockedUserReference(uid, blockedUid).delete().awaitWriteConfirmation() }
   }
 
   override suspend fun getBlockedUids(): Set<String> {

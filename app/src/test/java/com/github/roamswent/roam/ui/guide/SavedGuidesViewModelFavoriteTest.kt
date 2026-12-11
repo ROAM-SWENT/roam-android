@@ -7,6 +7,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.guide.SharingEligibility
+import com.github.roamswent.roam.model.network.NetworkStatus
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -149,6 +150,40 @@ class SavedGuidesViewModelFavoriteTest {
 
         assertTrue(viewModel.uiState.value.guides.single().shareSettings.sharedWithUids.isEmpty())
         assertEquals(error, viewModel.uiState.value.sharingError)
+      }
+
+  @Test
+  fun sharingOfflineChangesNothingAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        var isOnline = false
+        coEvery { sharing.setShareAudience(any(), any(), any()) } just Runs
+        val viewModel = loadedViewModel(networkStatus = { isOnline })
+
+        viewModel.setShareAudience(guide.id, ShareAudience.ALL_FRIENDS)
+        advanceUntilIdle()
+
+        assertEquals(
+            ShareAudience.NONE,
+            viewModel.uiState.value.guides.single().shareSettings.audience,
+        )
+        assertTrue(viewModel.uiState.value.sharingGuideIds.isEmpty())
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertNull(viewModel.uiState.value.sharingError)
+        coVerify(exactly = 0) { sharing.setShareAudience(any(), any(), any()) }
+
+        viewModel.dismissOfflineDialog()
+        isOnline = true
+        viewModel.setShareAudience(guide.id, ShareAudience.ALL_FRIENDS)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
+        assertEquals(
+            ShareAudience.ALL_FRIENDS,
+            viewModel.uiState.value.guides.single().shareSettings.audience,
+        )
+        coVerify(exactly = 1) {
+          sharing.setShareAudience(guide.id, ShareAudience.ALL_FRIENDS, any())
+        }
       }
 
   @Test
@@ -871,8 +906,10 @@ class SavedGuidesViewModelFavoriteTest {
         assertTrue(viewModel.uiState.value.showFavoritesOnly)
       }
 
-  private fun TestScope.loadedViewModel(): SavedGuidesViewModel {
-    val viewModel = SavedGuidesViewModel(repository, sharing)
+  private fun TestScope.loadedViewModel(
+      networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline
+  ): SavedGuidesViewModel {
+    val viewModel = SavedGuidesViewModel(repository, sharing, networkStatus = networkStatus)
     viewModel.loadSavedGuides()
     runCurrent()
     return viewModel

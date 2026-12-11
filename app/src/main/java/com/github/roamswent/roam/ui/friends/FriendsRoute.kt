@@ -30,10 +30,13 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.leaderboard.FirestoreLeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.location.geocoderLocalityResolver
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
+import com.github.roamswent.roam.ui.home.rememberNetworkStatus
 
 private val NO_PROFILE_CLICK: () -> Unit = {}
 private val NO_FRIEND_CLICK: (FriendUser) -> Unit = {}
@@ -47,6 +50,8 @@ private val NO_SHARED_GUIDE_CLICK: (ownerUid: String, guideId: String) -> Unit =
  * The Shared with you segment is only set up, and its monuments only loaded, once it is first
  * shown. [onSharedGuideClicked] receives the owner and the id of the guide to open. Without an
  * [achievementEvaluator], achievements are evaluated against Firestore, created on first use.
+ * [networkStatus] is checked before every friend change: offline, the change is refused with the
+ * offline dialog.
  */
 @Composable
 fun FriendsRoute(
@@ -63,6 +68,7 @@ fun FriendsRoute(
     wishlistRepository: WishlistRepository? = null,
     onSharedGuideClicked: (ownerUid: String, guideId: String) -> Unit = NO_SHARED_GUIDE_CLICK,
     achievementEvaluator: AchievementEvaluator? = null,
+    networkStatus: NetworkStatus = rememberNetworkStatus(),
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -96,6 +102,7 @@ fun FriendsRoute(
         resolvedLeaderboardRepository,
         achievementEvaluator = resolvedAchievementEvaluator,
         pendingAchievementEvaluationStore = pendingAchievementStore,
+        networkStatus = networkStatus,
     )
   }
   val state by viewModel.uiState.collectAsState()
@@ -126,6 +133,12 @@ fun FriendsRoute(
       )
   // The raw exception text is technical and untranslated, so only a generic message is shown.
   val errorMessage = state.error?.let { stringResource(R.string.friends_error_generic) }
+  val successMessage = state.message?.let { stringResource(it) }
+  val achievementErrorMessage =
+      state.achievementError?.let { stringResource(R.string.achievements_update_error) }
+  val sharedPartialMessage =
+      if (sharedState.partialLoadError) stringResource(R.string.friends_shared_partial_error)
+      else null
   val wishlistErrorMessage =
       if (sharedState.wishlistError) stringResource(R.string.friends_shared_wishlist_error)
       else null
@@ -158,11 +171,15 @@ fun FriendsRoute(
       hasLoaded = state.hasLoaded,
       onRefresh = viewModel::refresh,
       errorMessage = errorMessage,
-      message = state.message ?: wishlistErrorMessage,
+      // One message is shown at a time, in this order; dismissing it shows the next one.
+      message =
+          successMessage ?: achievementErrorMessage ?: sharedPartialMessage ?: wishlistErrorMessage,
       onMessageDismiss = {
         when {
           state.error != null -> viewModel.clearError()
-          state.message != null -> viewModel.clearMessage()
+          successMessage != null -> viewModel.clearMessage()
+          achievementErrorMessage != null -> viewModel.clearAchievementError()
+          sharedPartialMessage != null -> sharedViewModel?.clearPartialLoadError()
           wishlistErrorMessage != null -> sharedViewModel?.clearWishlistError()
         }
       },
@@ -175,4 +192,8 @@ fun FriendsRoute(
       sharedMonuments = sharedState,
       sharedMonumentsActions = sharedActions,
   )
+
+  if (state.showOfflineDialog) {
+    OfflineActionDialog(onDismiss = viewModel::dismissOfflineDialog)
+  }
 }

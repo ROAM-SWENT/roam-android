@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -1132,6 +1133,63 @@ class SettingsScreenTest {
         context.getString(R.string.settings_avatar_error_update),
         ShadowToast.getTextOfLatestToast(),
     )
+    verify(viewModel).clearAvatarError()
+  }
+
+  @Test
+  fun noticeState_displaysToastAndClearsIt() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(noticeMsg = R.string.offline_change_pending))
+    whenever(viewModel.uiState).thenReturn(state)
+
+    renderSettingsScreen(viewModel)
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+        context.getString(R.string.offline_change_pending),
+        ShadowToast.getTextOfLatestToast(),
+    )
+    verify(viewModel).clearNoticeMsg()
+  }
+
+  @Test
+  fun signingOutShowsProgressOnTheDisabledButton() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(isSigningOut = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_progress, true).assertExists()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_sign_out_button)
+        .performScrollTo()
+        .assertIsNotEnabled()
+        .performClick()
+    verify(viewModel, never()).signOut(any())
+
+    state.value = state.value.copy(isSigningOut = false)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_progress, true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_button).assertIsEnabled()
+  }
+
+  @Test
+  fun offlineDialogState_showsTheOfflineDialogUntilDismissed() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(showOfflineDialog = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    whenever(viewModel.dismissOfflineDialog()).then {
+      state.value = state.value.copy(showOfflineDialog = false)
+    }
+
+    renderSettingsScreen(viewModel)
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    composeTestRule.waitForIdle()
+
+    verify(viewModel).dismissOfflineDialog()
+    composeTestRule.onAllNodesWithTag(C.Tag.offline_action_dialog).assertCountEquals(0)
   }
 
   @Test
@@ -1299,6 +1357,31 @@ class SettingsScreenTest {
     )
 
     verify(viewModel, times(2)).clearPasswordChangeFeedback()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp")
+  fun deleteAccountDialog_offlineShowsTheOfflineDialogAndKeepsTheDeleteDialog() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(hasEmailPasswordProvider = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_button)
+        .performScrollTo()
+        .performClick()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_delete_account_password_field)
+        .performTextInput("current-password")
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_confirm).performClick()
+
+    state.value = state.value.copy(showOfflineDialog = true)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    verify(viewModel).dismissOfflineDialog()
+    composeTestRule.onNodeWithTag(C.Tag.settings_delete_account_dialog).assertIsDisplayed()
   }
 
   @Test

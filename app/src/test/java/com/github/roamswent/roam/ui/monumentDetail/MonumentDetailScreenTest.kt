@@ -678,6 +678,52 @@ class MonumentDetailScreenTest {
   }
 
   @Test
+  fun achievementErrorShowsSnackbarAndReportsItShown() {
+    var errorShown = false
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            showAchievementError = true,
+            onAchievementErrorShown = { errorShown = true },
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithText("Couldn’t update your achievements. They’ll be checked again later.")
+        .assertIsDisplayed()
+    composeTestRule.mainClock.advanceTimeBy(10_000)
+    composeTestRule.waitForIdle()
+    assertTrue(errorShown)
+  }
+
+  @Test
+  fun leaderboardErrorShowsSnackbarAndReportsItShown() {
+    var errorShown = false
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = {},
+            showLeaderboardError = true,
+            onLeaderboardErrorShown = { errorShown = true },
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithText("This visit couldn’t be added to the leaderboard.")
+        .assertIsDisplayed()
+    composeTestRule.mainClock.advanceTimeBy(10_000)
+    composeTestRule.waitForIdle()
+    assertTrue(errorShown)
+  }
+
+  @Test
   fun sharingErrorShowsSnackbarAndReportsItShown() {
     var errorShown = false
     composeTestRule.setContent {

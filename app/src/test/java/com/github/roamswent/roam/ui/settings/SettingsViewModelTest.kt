@@ -2,6 +2,7 @@
  * Portions of this code were generated with the help of GitHub Copilot.
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Gemini 4 Neon <noreply@google.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
@@ -30,6 +31,8 @@ import com.github.roamswent.roam.model.authentication.PasswordSetupException
 import com.github.roamswent.roam.model.authentication.PasswordSetupFailureReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestsState
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -61,6 +64,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -136,6 +140,34 @@ class SettingsViewModelTest {
         )
         assertFalse(viewModel.uiState.value.isAccountDeleting)
         verify(repository, org.mockito.kotlin.never()).deleteAccount(any<String>())
+      }
+
+  @Test
+  fun deleteAccount_offlineStartsNothingAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        val offline = NetworkStatus { false }
+        whenever(repository.hasPasswordProvider()).thenReturn(true)
+        val passwordUser = newViewModel(networkStatus = offline)
+
+        passwordUser.deleteAccount(mock(), credentialManager, "current-password")
+        advanceUntilIdle()
+
+        assertTrue(passwordUser.uiState.value.showOfflineDialog)
+        assertFalse(passwordUser.uiState.value.isAccountDeleting)
+        assertNull(passwordUser.uiState.value.accountDeletionErrorMsg)
+        assertFalse(passwordUser.uiState.value.signedOut)
+        verify(repository, never()).deleteAccount(any<String>())
+
+        // A Google user is not even asked to confirm with Google.
+        whenever(repository.hasPasswordProvider()).thenReturn(false)
+        val googleUser = newViewModel(networkStatus = offline)
+
+        googleUser.deleteAccount(mock(), credentialManager, "")
+        advanceUntilIdle()
+
+        assertTrue(googleUser.uiState.value.showOfflineDialog)
+        assertFalse(googleUser.uiState.value.signedOut)
+        verifyNoInteractions(credentialManager)
       }
 
   @Test
@@ -758,6 +790,83 @@ class SettingsViewModelTest {
         verifyNoInteractions(credentialManager)
       }
 
+  @Test
+  fun signOut_offline_staysSignedInAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        var isOnline = false
+        whenever(repository.signOut()).thenReturn(Result.success(Unit))
+        val viewModel = newViewModel(networkStatus = NetworkStatus { isOnline })
+
+        viewModel.signOut(credentialManager)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.signedOut)
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertNull(viewModel.uiState.value.errorMsg)
+        verify(notificationInstallationRepository, never()).removeCurrentInstallation()
+        verify(repository, never()).signOut()
+        verifyNoInteractions(credentialManager)
+
+        // Once back online, the next tap signs out.
+        viewModel.dismissOfflineDialog()
+        isOnline = true
+        viewModel.signOut(credentialManager)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.signedOut)
+        verify(repository).signOut()
+      }
+
+  @Test
+  fun signOut_notificationRemovalNotConfirmed_staysSignedInWithTheSignOutError() =
+      runTest(dispatcher) {
+        runBlocking {
+          whenever(notificationInstallationRepository.removeCurrentInstallation()).thenAnswer {
+            throw WriteNotConfirmedException()
+          }
+        }
+        val viewModel = newViewModel()
+
+        viewModel.signOut(credentialManager)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.signedOut)
+        assertEquals(R.string.settings_error_sign_out, viewModel.uiState.value.errorMsg)
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
+        verify(repository, never()).signOut()
+        verifyNoInteractions(credentialManager)
+      }
+
+  @Test
+  fun signOut_secondTapWhileSigningOutIsIgnored() =
+      runTest(dispatcher) {
+        val removal = CompletableDeferred<Unit>()
+        var removals = 0
+        val slowRepository =
+            object : NotificationInstallationRepository by notificationInstallationRepository {
+              override suspend fun removeCurrentInstallation() {
+                removals++
+                removal.await()
+              }
+            }
+        whenever(repository.signOut()).thenReturn(Result.success(Unit))
+        val viewModel = newViewModel(notificationInstallationRepository = slowRepository)
+
+        viewModel.signOut(credentialManager)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isSigningOut)
+        viewModel.signOut(credentialManager)
+        runCurrent()
+        assertEquals(1, removals)
+
+        removal.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.signedOut)
+        assertFalse(viewModel.uiState.value.isSigningOut)
+        verify(repository).signOut()
+      }
+
   /** Verifies that failed sign-out exposes the error without clearing the credential state. */
   @Test
   fun signOut_failure_setsErrorWithoutClearingCredentials() =
@@ -980,6 +1089,90 @@ class SettingsViewModelTest {
 
         assertFalse(viewModel.uiState.value.isAvatarSaving)
         assertEquals(R.string.settings_avatar_error_remove, viewModel.uiState.value.avatarErrorMsg)
+      }
+
+  @Test
+  fun clearAvatarError_removesTheShownError() =
+      runTest(dispatcher) {
+        whenever(publicProfileRepository.removeAvatar()).thenAnswer {
+          throw IllegalStateException("Remove failed")
+        }
+        val viewModel = newViewModel()
+        viewModel.removeAvatar()
+        advanceUntilIdle()
+
+        viewModel.clearAvatarError()
+
+        assertNull(viewModel.uiState.value.avatarErrorMsg)
+      }
+
+  @Test
+  fun changeAvatar_offlineWritesNothingAndShowsTheOfflineDialog() =
+      runTest(dispatcher) {
+        val viewModel = newViewModel(networkStatus = NetworkStatus { false })
+
+        viewModel.uploadAvatar(byteArrayOf(1))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertFalse(viewModel.uiState.value.isAvatarSaving)
+        assertNull(viewModel.uiState.value.avatarErrorMsg)
+        verify(publicProfileRepository, never()).uploadAvatar(any())
+
+        viewModel.dismissOfflineDialog()
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
+
+        viewModel.removeAvatar()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        assertFalse(viewModel.uiState.value.isAvatarSaving)
+        verify(publicProfileRepository, never()).removeAvatar()
+      }
+
+  @Test
+  fun uploadAvatar_notConfirmedShowsTheNewPictureWithANotice() =
+      runTest(dispatcher) {
+        val newPhoto = byteArrayOf(4, 5, 6)
+        loadProfileOf(PublicProfile("uid", "traveler"))
+        whenever(publicProfileRepository.uploadAvatar(newPhoto)).thenAnswer {
+          throw PublicProfileException.AvatarFailure(WriteNotConfirmedException())
+        }
+        val viewModel = newViewModel()
+        viewModel.loadProfile()
+        advanceUntilIdle()
+
+        viewModel.uploadAvatar(newPhoto)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.publicProfile?.avatarBytes?.contentEquals(newPhoto) == true)
+        assertEquals(R.string.offline_change_pending, state.noticeMsg)
+        assertNull(state.avatarErrorMsg)
+        assertFalse(state.isAvatarSaving)
+        assertFalse(state.showOfflineDialog)
+
+        viewModel.clearNoticeMsg()
+        assertNull(viewModel.uiState.value.noticeMsg)
+      }
+
+  @Test
+  fun removeAvatar_notConfirmedHidesThePictureWithANotice() =
+      runTest(dispatcher) {
+        loadProfileOf(PublicProfile("uid", "traveler", avatarBytes = byteArrayOf(1)))
+        whenever(publicProfileRepository.removeAvatar()).thenAnswer {
+          throw PublicProfileException.AvatarFailure(WriteNotConfirmedException())
+        }
+        val viewModel = newViewModel()
+        viewModel.loadProfile()
+        advanceUntilIdle()
+
+        viewModel.removeAvatar()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.publicProfile?.avatarBytes)
+        assertEquals(R.string.offline_change_pending, viewModel.uiState.value.noticeMsg)
+        assertNull(viewModel.uiState.value.avatarErrorMsg)
       }
 
   @Test
@@ -1437,6 +1630,7 @@ class SettingsViewModelTest {
           this.notificationInstallationRepository,
       pendingAchievementEvaluationStore: PendingAchievementEvaluationStore =
           this.pendingAchievementEvaluationStore,
+      networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
   ) =
       SettingsViewModel(
           authRepository = authRepository,
@@ -1445,6 +1639,7 @@ class SettingsViewModelTest {
           publicProfileRepository = publicProfileRepository,
           notificationInstallationRepository = notificationInstallationRepository,
           pendingAchievementEvaluationStore = pendingAchievementEvaluationStore,
+          networkStatus = networkStatus,
       )
 
   private class FakePendingAchievementEvaluationStore : PendingAchievementEvaluationStore {

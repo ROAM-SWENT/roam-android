@@ -21,6 +21,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.AndroidLocationNameResolver
 import com.github.roamswent.roam.model.location.LocationNameResolver
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.FirestorePublicProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreFriendWishlistRepository
@@ -29,13 +30,16 @@ import com.github.roamswent.roam.model.wishlist.FriendScannedMonumentsSource
 import com.github.roamswent.roam.model.wishlist.FriendWishlistRepository
 import com.github.roamswent.roam.model.wishlist.FriendWishlistedMonumentsSource
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
 import com.github.roamswent.roam.ui.guide.SavedGuidesViewModel
 import com.github.roamswent.roam.ui.home.HomeViewModel
+import com.github.roamswent.roam.ui.home.rememberNetworkStatus
 
 /**
  * Loads the guides saved in [repository] and shows them in [CollectionScreen]. The ViewModel is
  * created once with the first [repository] and keeps it for its lifetime. Without an
- * [achievementEvaluator] or a [friendWishlistRepository], Firestore-backed ones are used.
+ * [achievementEvaluator] or a [friendWishlistRepository], Firestore-backed ones are used. Changing
+ * who a guide is shared with checks [networkStatus] first and explains when offline.
  */
 @Composable
 fun CollectionRoute(
@@ -56,6 +60,7 @@ fun CollectionRoute(
     friendWishlistsSource: FriendWishlistedMonumentsSource? = null,
     achievementEvaluator: AchievementEvaluator? = null,
     friendWishlistRepository: FriendWishlistRepository? = null,
+    networkStatus: NetworkStatus = rememberNetworkStatus(),
 ) {
   val resolvedFriendRepository =
       remember(friendRepository) { friendRepository ?: FirestoreFriendRepository() }
@@ -77,7 +82,12 @@ fun CollectionRoute(
       }
   val resolvedAchievementEvaluator = achievementEvaluator ?: defaultAchievementEvaluator
   val viewModel: SavedGuidesViewModel = viewModel {
-    SavedGuidesViewModel(repository, sharingRepository, resolvedAchievementEvaluator)
+    SavedGuidesViewModel(
+        repository,
+        sharingRepository,
+        resolvedAchievementEvaluator,
+        networkStatus,
+    )
   }
   val sharingViewModel: CollectionSharingViewModel = viewModel {
     CollectionSharingViewModel(resolvedFriendRepository, resolvedProfileRepository)
@@ -135,6 +145,7 @@ fun CollectionRoute(
       onToggleFavorite = viewModel::toggleFavorite,
       onRestoreFavorite = { viewModel.setFavorite(it, isFavorite = true) },
       onFavoriteErrorShown = viewModel::clearFavoriteError,
+      onAchievementErrorShown = viewModel::clearAchievementError,
       onShowFavoritesOnlyChange = viewModel::setShowFavoritesOnly,
       onSearchQueryChange = viewModel::onSearchQueryChange,
       onOpenSharing = sharingViewModel::loadFriends,
@@ -160,4 +171,7 @@ fun CollectionRoute(
       onWishlistShown = wishlistViewModel::onWishlistShown,
       onWishlistHidden = wishlistViewModel::stopFriendObservation,
   )
+  if (state.showOfflineDialog) {
+    OfflineActionDialog(onDismiss = viewModel::dismissOfflineDialog)
+  }
 }

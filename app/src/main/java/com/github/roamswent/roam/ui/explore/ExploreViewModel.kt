@@ -70,12 +70,13 @@ internal enum class ExploreWishlistStatus {
   UNAVAILABLE,
 }
 
-internal data class ExploreWishlistWrite(val key: String, val status: Status) {
-  enum class Status {
-    PENDING,
-    SAVED,
-    FAILED,
-  }
+/** Where an add to the wishlist from Explore stands, for one monument. */
+internal enum class ExploreWishlistWriteStatus {
+  /** Sent and shown as saved; offline, Firestore keeps it on the device until it is online. */
+  PENDING,
+  SAVED,
+  /** Rejected: shown as not saved, with an error, and can be tried again. */
+  FAILED,
 }
 
 sealed interface ExploreUiState {
@@ -246,24 +247,29 @@ class ExploreViewModel(
     }
   }
 
-  private val _wishlistWrite = MutableStateFlow<ExploreWishlistWrite?>(null)
-  internal val wishlistWrite = _wishlistWrite.asStateFlow()
+  private val _wishlistWrites =
+      MutableStateFlow<Map<String, ExploreWishlistWriteStatus>>(emptyMap())
 
+  /** The status of each add to the wishlist made from Explore, by monument wishlist key. */
+  internal val wishlistWrites = _wishlistWrites.asStateFlow()
+
+  /**
+   * Adds the monument of [pin] to the wishlist, shown as saved at once. Each monument has its own
+   * write, so a write that waits for the connection does not block the others; a second tap on the
+   * same monument is ignored unless its write failed.
+   */
   internal fun addToWishlist(pin: ExploreSharedPin) {
     val repository = wishlistRepository ?: return
     val key = pin.wishlistKey()
     val savedKeys = setOf(key, pin.guideWishlistKey(), pin.legacyWishlistKey())
-    val previous = _wishlistWrite.value
-    if (
-        previous?.status == ExploreWishlistWrite.Status.PENDING ||
-            previous == ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
-    )
-        return
-    _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.PENDING)
+    if (_wishlistWrites.value[key].let { it != null && it != ExploreWishlistWriteStatus.FAILED }) {
+      return
+    }
+    setWishlistWrite(key, ExploreWishlistWriteStatus.PENDING)
     viewModelScope.launch {
       try {
         if (savedKeys.any { repository.isWishlisted(it) }) {
-          _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
+          setWishlistWrite(key, ExploreWishlistWriteStatus.SAVED)
           return@launch
         }
         repository.addToWishlist(
@@ -276,14 +282,18 @@ class ExploreViewModel(
                 location = pin.monument.coordinates,
             )
         )
-        _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
+        setWishlistWrite(key, ExploreWishlistWriteStatus.SAVED)
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
         Log.w(TAG, "Failed to add Explore monument to wishlist", exception)
-        _wishlistWrite.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.FAILED)
+        setWishlistWrite(key, ExploreWishlistWriteStatus.FAILED)
       }
     }
+  }
+
+  private fun setWishlistWrite(key: String, status: ExploreWishlistWriteStatus) {
+    _wishlistWrites.update { it + (key to status) }
   }
 
   /** Looks up the friends who saved this monument to their wishlists. */

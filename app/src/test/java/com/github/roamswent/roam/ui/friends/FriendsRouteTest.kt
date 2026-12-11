@@ -35,6 +35,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardException
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
@@ -86,6 +87,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             profileName = "Traveler",
             onProfileClicked = { profileClicked = true },
             friendRepository = friendsRepository,
@@ -112,6 +114,44 @@ class FriendsRouteTest {
   }
 
   @Test
+  fun acceptingARequestOfflineShowsTheOfflineDialogAndSendsNothing() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile("requester") } returns
+        PublicProfile("requester", "Grace")
+    coEvery { friendsRepository.getFriends() } returns emptyList()
+    coEvery { friendsRepository.getIncomingRequests() } returns
+        listOf(RepositoryFriendRequest("request-id", "requester", "self"))
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            networkStatus = NetworkStatus { false },
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_accept_request).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog).assertIsDisplayed()
+    coVerify(exactly = 0) { friendsRepository.acceptFriendRequest(any()) }
+
+    composeTestRule.onNodeWithTag(C.Tag.offline_action_dialog_dismiss).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onAllNodesWithTag(C.Tag.offline_action_dialog).assertCountEquals(0)
+    // The request is still there, so it can be accepted once back online.
+    composeTestRule.onNodeWithTag(C.Tag.friends_accept_request).assertIsDisplayed()
+  }
+
+  @Test
   fun acceptingARequestEvaluatesAchievementsWithTheInjectedEvaluator() {
     val friendsRepository = mockk<FriendRepository>()
     val profilesRepository = mockk<PublicProfileRepository>()
@@ -128,6 +168,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -141,6 +182,103 @@ class FriendsRouteTest {
 
     composeTestRule.waitUntil { evaluator.evaluations == 1 }
     coVerify { friendsRepository.acceptFriendRequest("request-id") }
+  }
+
+  @Test
+  fun achievementFailureAfterAcceptingIsShownAfterTheConfirmation() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile("requester") } returns
+        PublicProfile("requester", "Grace")
+    coEvery { friendsRepository.getFriends() } returns emptyList()
+    coEvery { friendsRepository.getIncomingRequests() } returns
+        listOf(RepositoryFriendRequest("request-id", "requester", "self"))
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
+    coEvery { friendsRepository.acceptFriendRequest("request-id") } returns Unit
+    val evaluator = mockk<AchievementEvaluator>()
+    coEvery { evaluator.evaluateAndUnlock() } throws IllegalStateException("offline")
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            achievementEvaluator = evaluator,
+        )
+      }
+    }
+    val achievementMessage = "Couldn’t update your achievements. They’ll be checked again later."
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(C.Tag.friends_accept_request).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule
+          .onAllNodesWithText("Friend request accepted.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+
+    composeTestRule.onNodeWithText(achievementMessage).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onAllNodesWithText(achievementMessage).assertCountEquals(0)
+  }
+
+  @Test
+  fun sharedTabReportsFriendsWhoseMonumentsCouldNotBeLoaded() {
+    val friendsRepository = mockk<FriendRepository>()
+    val profilesRepository = mockk<PublicProfileRepository>()
+    coEvery { profilesRepository.getCurrentProfile() } returns PublicProfile("self", "Traveler")
+    coEvery { profilesRepository.getProfile(any()) } answers
+        {
+          PublicProfile(firstArg(), firstArg())
+        }
+    coEvery { friendsRepository.getFriends() } returns
+        listOf(Friendship("f1", "ada"), Friendship("f2", "grace"))
+    coEvery { friendsRepository.getIncomingRequests() } returns emptyList()
+    coEvery { friendsRepository.getOutgoingRequests() } returns emptyList()
+    coEvery { friendsRepository.getBlockedUids() } returns emptySet()
+    val sharing = mockk<MonumentSharingRepository>()
+    coEvery { sharing.getSharedGuidesFrom("ada") } throws IllegalStateException("denied")
+    coEvery { sharing.getSharedGuidesFrom("grace") } returns
+        listOf(
+            Guide(
+                id = "guide-1",
+                photoBytes = byteArrayOf(1),
+                monumentName = "Panthéon",
+                confidence = 1.0,
+                history = "",
+                facts = emptyList(),
+                culture = "",
+            )
+        )
+    val wishlist = mockk<WishlistRepository>()
+    every { wishlist.observeWishlist() } returns flowOf(emptyList())
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
+            friendRepository = friendsRepository,
+            publicProfileRepository = profilesRepository,
+            leaderboardRepository = leaderboardRepository,
+            monumentSharingRepository = sharing,
+            wishlistRepository = wishlist,
+        )
+      }
+    }
+    val partialMessage = "Some shared monuments couldn’t be loaded. Pull down to try again."
+
+    composeTestRule.onNodeWithTag(C.Tag.friends_tab_shared).performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodesWithText(partialMessage).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("Panthéon").assertIsDisplayed()
+
+    composeTestRule.onNodeWithText("Dismiss").performClick()
+    composeTestRule.onAllNodesWithText(partialMessage).assertCountEquals(0)
   }
 
   @Test
@@ -158,6 +296,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             profileName = profileName,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
@@ -187,7 +326,9 @@ class FriendsRouteTest {
       every { FirebaseAuth.getInstance() } returns auth
       every { auth.currentUser } returns null
 
-      composeTestRule.setContent { SampleAppTheme { FriendsRoute() } }
+      composeTestRule.setContent {
+        SampleAppTheme { FriendsRoute(networkStatus = NetworkStatus.AlwaysOnline) }
+      }
       composeTestRule.waitUntil(timeoutMillis = 5_000) {
         composeTestRule
             .onAllNodesWithText("Something went wrong. Please try again.")
@@ -220,7 +361,12 @@ class FriendsRouteTest {
       coEvery { profilesRepository.getCurrentProfile() } returns null
 
       composeTestRule.setContent {
-        SampleAppTheme { FriendsRoute(publicProfileRepository = profilesRepository) }
+        SampleAppTheme {
+          FriendsRoute(
+              publicProfileRepository = profilesRepository,
+              networkStatus = NetworkStatus.AlwaysOnline,
+          )
+        }
       }
       composeTestRule.waitUntil(timeoutMillis = 5_000) {
         composeTestRule
@@ -248,7 +394,12 @@ class FriendsRouteTest {
       every { auth.currentUser } returns null
 
       composeTestRule.setContent {
-        SampleAppTheme { FriendsRoute(friendRepository = friendsRepository) }
+        SampleAppTheme {
+          FriendsRoute(
+              friendRepository = friendsRepository,
+              networkStatus = NetworkStatus.AlwaysOnline,
+          )
+        }
       }
       composeTestRule.waitUntil(timeoutMillis = 5_000) {
         composeTestRule
@@ -287,6 +438,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             profileName = profileName,
             onProfileClicked = profileClickAction,
             friendRepository = friendRepository,
@@ -323,6 +475,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             modifier = Modifier,
             profileName = null,
             onProfileClicked = {},
@@ -365,6 +518,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -398,6 +552,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -432,6 +587,7 @@ class FriendsRouteTest {
       composeTestRule.setContent {
         SampleAppTheme {
           FriendsRoute(
+              networkStatus = NetworkStatus.AlwaysOnline,
               friendRepository = friendsRepository,
               publicProfileRepository = profilesRepository,
           )
@@ -490,6 +646,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -547,6 +704,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -600,6 +758,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -668,6 +827,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -708,6 +868,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -746,6 +907,7 @@ class FriendsRouteTest {
     composeTestRule.setContent {
       SampleAppTheme {
         FriendsRoute(
+            networkStatus = NetworkStatus.AlwaysOnline,
             friendRepository = friendsRepository,
             publicProfileRepository = profilesRepository,
             leaderboardRepository = leaderboardRepository,
@@ -788,6 +950,7 @@ class FriendsRouteTest {
       composeTestRule.setContent {
         SampleAppTheme {
           FriendsRoute(
+              networkStatus = NetworkStatus.AlwaysOnline,
               friendRepository = friendsRepository,
               publicProfileRepository = profilesRepository,
               leaderboardRepository = leaderboardRepository,

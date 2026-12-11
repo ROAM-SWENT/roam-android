@@ -5,12 +5,16 @@
 
 package com.github.roamswent.roam.ui.friends
 
+import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.friend.FriendRepository
+import com.github.roamswent.roam.model.friend.FriendRepositoryException
 import com.github.roamswent.roam.model.friend.FriendRequest as RepositoryFriendRequest
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardException
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import io.mockk.coEvery
@@ -45,8 +49,13 @@ class FriendsViewModelTest {
   private val friendEntry =
       LeaderboardEntry("friend", "Friend", verifiedMonumentCount = 5, rank = 1)
 
-  private fun viewModel() =
-      FriendsViewModel(friendsRepository, profilesRepository, leaderboardRepository)
+  private fun viewModel(networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline) =
+      FriendsViewModel(
+          friendsRepository,
+          profilesRepository,
+          leaderboardRepository,
+          networkStatus = networkStatus,
+      )
 
   @Before
   fun setMainDispatcher() {
@@ -154,7 +163,7 @@ class FriendsViewModelTest {
 
         viewModel.sendRequest(user)
         advanceUntilIdle()
-        assertEquals("Friend request sent.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_sent, viewModel.uiState.value.message)
         viewModel.acceptRequest(request)
         advanceUntilIdle()
         viewModel.rejectRequest(request)
@@ -562,7 +571,7 @@ class FriendsViewModelTest {
         viewModel.removeFriend(FriendUser("friend", "Friend"))
         advanceUntilIdle()
 
-        assertEquals("Friend removed.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_friend_removed, viewModel.uiState.value.message)
         assertFalse(viewModel.uiState.value.isMutating)
         assertTrue(viewModel.uiState.value.isLeaderboardLoading)
       }
@@ -630,7 +639,7 @@ class FriendsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(friendEntry, selfEntry), viewModel.uiState.value.leaderboard)
-        assertEquals("Friend request accepted.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_request_accepted, viewModel.uiState.value.message)
 
         coEvery { leaderboardRepository.getFriendsLeaderboard() } returns
             listOf(selfEntry.copy(rank = 1))
@@ -638,7 +647,7 @@ class FriendsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(selfEntry.copy(rank = 1)), viewModel.uiState.value.leaderboard)
-        assertEquals("Friend removed.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_friend_removed, viewModel.uiState.value.message)
         coVerify(exactly = 3) { leaderboardRepository.getFriendsLeaderboard() }
       }
 
@@ -706,7 +715,7 @@ class FriendsViewModelTest {
         viewModel.removeFriend(FriendUser("friend", "Friend"))
         advanceUntilIdle()
 
-        assertEquals("Friend removed.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_friend_removed, viewModel.uiState.value.message)
         assertNull(viewModel.uiState.value.error)
         assertEquals(failure, viewModel.uiState.value.leaderboardError)
         assertFalse(viewModel.uiState.value.isMutating)
@@ -1098,7 +1107,7 @@ class FriendsViewModelTest {
         coVerify { friendsRepository.blockUser("friend") }
         assertTrue(viewModel.uiState.value.friends.isEmpty())
         assertEquals(listOf("friend"), viewModel.uiState.value.blockedUsers.map { it.id })
-        assertEquals("User blocked.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_user_blocked, viewModel.uiState.value.message)
       }
 
   @Test
@@ -1117,7 +1126,78 @@ class FriendsViewModelTest {
 
         coVerify { friendsRepository.unblockUser("target") }
         assertTrue(viewModel.uiState.value.blockedUsers.isEmpty())
-        assertEquals("User unblocked.", viewModel.uiState.value.message)
+        assertEquals(R.string.friends_user_unblocked, viewModel.uiState.value.message)
+      }
+
+  @Test
+  fun friendChangesOfflineAreNotSentAndShowTheOfflineDialog() =
+      runTest(dispatcher) {
+        coEvery { friendsRepository.getBlockedUids() } returns setOf("target")
+        val viewModel = viewModel(networkStatus = NetworkStatus { false })
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        viewModel.unblockUser(FriendUser("target", "name-target"))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.showOfflineDialog)
+        assertFalse(state.isMutating)
+        assertNull(state.error)
+        assertNull(state.message)
+        assertEquals(listOf("target"), state.blockedUsers.map { it.id })
+        coVerify(exactly = 0) { friendsRepository.unblockUser(any()) }
+
+        viewModel.dismissOfflineDialog()
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
+
+        // Every friend change goes through the same check, not only unblocking.
+        viewModel.sendRequest(FriendUser("other", "name-other"))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showOfflineDialog)
+        coVerify(exactly = 0) { friendsRepository.sendFriendRequest(any()) }
+      }
+
+  @Test
+  fun unblockNotConfirmedByTheServerSaysItIsSentLater() =
+      runTest(dispatcher) {
+        var blocked = setOf("target")
+        coEvery { friendsRepository.getBlockedUids() } answers { blocked }
+        coEvery { friendsRepository.unblockUser("target") } answers
+            {
+              // Firestore already applied the change on the device before the timeout.
+              blocked = emptySet()
+              throw FriendRepositoryException.FirestoreFailure(WriteNotConfirmedException())
+            }
+        val viewModel = viewModel()
+        viewModel.loadFriends()
+        advanceUntilIdle()
+
+        viewModel.unblockUser(FriendUser("target", "name-target"))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(R.string.offline_change_pending, state.message)
+        assertNull(state.error)
+        assertFalse(state.isMutating)
+        assertFalse(state.showOfflineDialog)
+        assertTrue(state.blockedUsers.isEmpty())
+      }
+
+  @Test
+  fun unblockFailureIsStillReportedAsAnError() =
+      runTest(dispatcher) {
+        val failure = IllegalStateException("permission denied")
+        coEvery { friendsRepository.unblockUser("target") } throws failure
+        val viewModel = viewModel()
+
+        viewModel.unblockUser(FriendUser("target", "name-target"))
+        advanceUntilIdle()
+
+        assertEquals(failure.message, viewModel.uiState.value.error?.message)
+        assertNull(viewModel.uiState.value.message)
+        assertFalse(viewModel.uiState.value.isMutating)
+        assertFalse(viewModel.uiState.value.showOfflineDialog)
       }
 
   @Test
