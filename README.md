@@ -1,3 +1,4 @@
+<!-- Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com> -->
 <!-- Co-authored-by: Codex <codex@openai.com> -->
 # Roam
 
@@ -152,6 +153,8 @@ AI access is performed through Firebase rather than by embedding a Gemini API ke
 ### Nearby Landmarks
 
 Explore can display any combination of Mine, Friends, Nearby, and Wishlist markers. **All** restores every source and resets the friend selection to Everyone. The Friends row can show several friends at once. **Everyone** clears the friend choices and keeps the active categories. Filter selections are saved per account on the device. The Friends summary and Nearby recommendations can be hidden and restored independently of their markers. The Nearby card can also expand to the same height as a monument preview. Explore groups visible scans by Wikidata ID when a group includes a shared scan. A guide without an ID joins a known monument only when its normalized name and location within 50 m match a single Wikidata ID. Other guides without an ID group by normalized name and distance from the group's first scan. A mixed stack is anchored at the user's scan and opens their saved guide from **View guide**. The Friends summary counts distinct groups shared by the selected friends. If shared monuments fail to load while Friends is included, Explore shows an error alongside any available results.
+
+Explore keeps the latest marker snapshots while the signed-in Home entry remains in the navigation stack. After Home loads, a bounded prefetch warms the personal pins through the same saved-guide observation used by Explore. Explore refreshes the friend list on return to pick up friendship changes. The Wishlist listener stays attached briefly during navigation. The map initializes alongside data loading. Nearby location updates and landmark searches begin only when Explore is being observed with location permission.
 
 Nearby recommendations appear as pins at Google Maps zoom level 12 and above. Zooming changes map visibility while the Nearby sheet uses the existing search results. Tapping a recommendation centers and selects its map marker, zooming in if needed. Unselected markers are drawn from top to bottom as personal scans and mixed stacks, shared scans and friend-only stacks, Wishlist pins, then Nearby pins. Matching Nearby recommendations select the existing visible scan or Wishlist pin. Every selected monument uses the default map pin above the other markers. Wishlist markers use the regular Explore monument artwork and coordinates stored with the entry or available in existing Explore data. The Wishlist filter reuses matching personal and shared scan markers, including their stacks and guide actions. Entries with no matching scan use the regular Explore monument artwork.
 

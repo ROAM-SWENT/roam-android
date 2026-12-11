@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
@@ -82,6 +83,7 @@ import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.explore.ExploreFilteredMap
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
+import com.github.roamswent.roam.ui.explore.exploreViewModelKey
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.onboarding.OnboardingPage
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
@@ -584,8 +586,11 @@ class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
   private fun pinnedMonumentNames(): Set<String> {
     lateinit var map: ExploreFilteredMap
     composeTestRule.runOnIdle {
-      val explore = checkNotNull(appNavController.currentBackStackEntry)
-      map = ViewModelProvider(explore)[ExploreViewModel::class.java].filteredMap.value
+      val home = appNavController.getBackStackEntry(Routes.Home)
+      map =
+          ViewModelProvider(home)[exploreViewModelKey(null), ExploreViewModel::class.java]
+              .filteredMap
+              .value
     }
     return buildSet {
       map.personal.forEach { add(it.name) }

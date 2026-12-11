@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -422,9 +423,9 @@ class ExploreScreenTest {
     verify(exploreViewModel, atLeastOnce()).monuments
   }
 
-  /** Verifies that the map waits for the saved monuments, so it never flashes the world view. */
+  /** Verifies that the map initializes while location and saved monuments are pending. */
   @Test
-  fun mapWaitsForMonumentsBeforeBeingDrawnWithoutLocation() {
+  fun mapInitializesWhileMonumentsAndLocationArePending() {
     val loaded = MutableStateFlow(false)
     val exploreViewModel = mockExploreViewModel()
     whenever(exploreViewModel.monuments).thenReturn(MutableStateFlow(emptyList()))
@@ -443,7 +444,7 @@ class ExploreScreenTest {
       }
     }
 
-    composeTestRule.onAllNodesWithTag(C.Tag.explore_map).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(C.Tag.explore_map).assertCountEquals(1)
     composeTestRule.onNodeWithText("Loading your location…").assertIsDisplayed()
 
     loaded.value = true

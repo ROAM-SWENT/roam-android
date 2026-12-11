@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
@@ -64,7 +65,6 @@ import coil.size.Size
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.RoamApp
 import com.github.roamswent.roam.RoamAppTestOverrides
-import com.github.roamswent.roam.model.authentication.AuthenticatedUser
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
@@ -152,6 +152,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -697,6 +698,26 @@ class ExploreMapIntegrationTest {
   }
 
   @Test
+  fun personalAndWishlistPinsReuseOnePlaceholderAndUpdateTogether() {
+    val saved =
+        WishlistItem("Q19675", "alice", "museum", "Saved museum", 0L, nearbyMuseum.coordinates)
+    showExplore(monument, wishlistItems = listOf(saved))
+
+    val original = composeTestRule.runOnIdle {
+      val icon = checkNotNull(monumentMarker().icon)
+      assertSame(icon, marker(saved.monumentName).icon)
+      icon
+    }
+
+    composeTestRule.runOnIdle { darkTheme.value = true }
+    composeTestRule.runOnIdle {
+      val icon = checkNotNull(monumentMarker().icon)
+      assertNotSame(original, icon)
+      assertSame(icon, marker(saved.monumentName).icon)
+    }
+  }
+
+  @Test
   fun decodedPhotoIsRenderedAgainAtTheNewDisplayDensity() {
     val photo = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
     val photoColor = 0xff19886a.toInt()
@@ -849,17 +870,7 @@ class ExploreMapIntegrationTest {
                     authViewModel = mock(),
                     registerProfileViewModel = mock<RegisterProfileViewModel>(),
                     homeViewModel = homeViewModel,
-                    authUiState =
-                        AuthUIState(
-                            user =
-                                AuthenticatedUser(
-                                    uid = uid,
-                                    displayName = "Traveler",
-                                    email = null,
-                                    isEmailVerified = true,
-                                    hasEmailPasswordProvider = false,
-                                )
-                        ),
+                    exploreAccountUid = mutableStateOf(uid),
                     testOverrides = null,
                     overrides = RoamAppTestOverrides(),
                     savedGuideRepository = lazy { FakeSavedGuideRepository() },
@@ -867,7 +878,6 @@ class ExploreMapIntegrationTest {
                     publicProfileRepository = mock(),
                     monumentSharingRepository = sharingRepository,
                     monumentSharingProvider = MonumentSharingProvider { sharingRepository },
-                    nearbyLandmarkRepository = null,
                     notificationInstallationRepository = mock<NotificationInstallationRepository>(),
                     locationPermissionController = mock<LocationPermissionController>(),
                     notificationPermissionController = mock<NotificationPermissionController>(),

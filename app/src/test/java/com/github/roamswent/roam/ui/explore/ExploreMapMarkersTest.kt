@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
@@ -23,12 +24,12 @@ class ExploreMapMarkersTest {
     )
   }
 
-  /** Verifies that the map is drawn with a location, or once the monuments are loaded. */
+  /** Verifies when the camera has enough information to frame the map. */
   @Test
-  fun mapIsShownOnceTheCameraHasSomethingToFrame() {
-    assertEquals(true, shouldShowExploreMap(userLocation, monumentsLoaded = false))
-    assertEquals(true, shouldShowExploreMap(null, monumentsLoaded = true))
-    assertEquals(false, shouldShowExploreMap(null, monumentsLoaded = false))
+  fun cameraCanFrameOnceLocationOrMonumentsAreReady() {
+    assertEquals(true, canFrameExploreCamera(userLocation, monumentsLoaded = false))
+    assertEquals(true, canFrameExploreCamera(null, monumentsLoaded = true))
+    assertEquals(false, canFrameExploreCamera(null, monumentsLoaded = false))
   }
 
   /** Verifies that a selected guide ID resolves to its corresponding monument. */

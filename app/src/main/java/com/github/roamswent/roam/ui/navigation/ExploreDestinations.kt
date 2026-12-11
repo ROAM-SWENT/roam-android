@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  */
@@ -8,17 +9,22 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import com.github.roamswent.roam.appVersionName
 import com.github.roamswent.roam.model.basemap.AssetOfflineBaseMapRepository
 import com.github.roamswent.roam.model.friend.FirestoreFriendRepository
 import com.github.roamswent.roam.model.location.AndroidLocationProvider
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.nearby.CachingNearbyLandmarkRepository
+import com.github.roamswent.roam.model.nearby.WikidataNearbyLandmarkRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
@@ -26,8 +32,10 @@ import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
 import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreScreen
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
+import com.github.roamswent.roam.ui.explore.exploreViewModelKey
 import com.github.roamswent.roam.ui.permission.rememberLocationPermissionController
 import com.github.roamswent.roam.ui.theme.screenBackground
+import kotlinx.coroutines.Dispatchers
 
 internal fun NavGraphBuilder.registerExploreDestinations(dependencies: AppNavigationDependencies) {
   with(dependencies) {
@@ -39,35 +47,11 @@ internal fun NavGraphBuilder.registerExploreDestinations(dependencies: AppNaviga
       val monumentLocation = position?.let { Coordinates(it[0], it[1]) }
       val userName by homeViewModel.userName.collectAsState()
       val avatarBytes by homeViewModel.avatarBytes.collectAsState()
-      val exploreViewModel: ExploreViewModel = viewModel {
-        val filterPreferences =
-            authUiState.user
-                ?.uid
-                ?.takeIf { testOverrides == null }
-                ?.let {
-                  ExploreFilterPreferences(
-                      context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE),
-                      it,
-                  )
-                }
-        ExploreViewModel(
-            testOverrides?.exploreLocationProvider ?: AndroidLocationProvider(context),
-            savedGuideRepository.value,
-            AssetOfflineBaseMapRepository(context),
-            testOverrides?.friendRepository ?: FirestoreFriendRepository(),
-            publicProfileRepository,
-            monumentSharingRepository,
-            wishlistRepository =
-                if (testOverrides == null)
-                    FirestoreWishlistRepository(
-                        publicProfileRepository = publicProfileRepository,
-                    )
-                else testOverrides.wishlistRepository,
-            nearbyLandmarkRepository = nearbyLandmarkRepository,
-            initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
-            saveFilterSelection = { filterPreferences?.save(it) },
-        )
-      }
+      val homeEntry =
+          remember(entry) {
+            runCatching { navController.getBackStackEntry(Routes.Home) }.getOrNull()
+          }
+      val exploreViewModel = exploreViewModel(homeEntry ?: entry)
       val explorePermissionController =
           testOverrides?.exploreLocationPermissionController
               ?: rememberLocationPermissionController(
@@ -110,5 +94,50 @@ internal fun NavGraphBuilder.registerExploreDestinations(dependencies: AppNaviga
         }
       }
     }
+  }
+}
+
+/** Shares account-specific Explore state between the Home and Explore routes. */
+@Composable
+internal fun AppNavigationDependencies.exploreViewModel(
+    owner: ViewModelStoreOwner
+): ExploreViewModel {
+  val accountUid = exploreAccountUid.value
+  return viewModel(viewModelStoreOwner = owner, key = exploreViewModelKey(accountUid)) {
+    val filterPreferences =
+        accountUid
+            ?.takeIf { testOverrides == null }
+            ?.let {
+              ExploreFilterPreferences(
+                  context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE),
+                  it,
+              )
+            }
+    ExploreViewModel(
+        testOverrides?.exploreLocationProvider
+            ?: AndroidLocationProvider(context.applicationContext),
+        savedGuideRepository.value,
+        AssetOfflineBaseMapRepository(context.applicationContext),
+        testOverrides?.friendRepository ?: FirestoreFriendRepository(),
+        publicProfileRepository,
+        monumentSharingRepository,
+        wishlistRepository =
+            if (testOverrides == null)
+                FirestoreWishlistRepository(
+                    publicProfileRepository = publicProfileRepository,
+                )
+            else testOverrides.wishlistRepository,
+        nearbyLandmarkRepository =
+            if (testOverrides == null) {
+              CachingNearbyLandmarkRepository(
+                  WikidataNearbyLandmarkRepository(
+                      WikidataNearbyLandmarkRepository.userAgent(appVersionName(context))
+                  )
+              )
+            } else testOverrides.nearbyLandmarkRepository,
+        mapComputationDispatcher = Dispatchers.Default,
+        initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
+        saveFilterSelection = { filterPreferences?.save(it) },
+    )
   }
 }
