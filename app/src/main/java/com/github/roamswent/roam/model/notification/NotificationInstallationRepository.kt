@@ -7,6 +7,7 @@ package com.github.roamswent.roam.model.notification
 
 import com.github.roamswent.roam.model.firestore.RoamFirestore
 import com.github.roamswent.roam.model.firestore.awaitWriteConfirmation
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -27,7 +28,8 @@ interface NotificationInstallationRepository {
    * installation from FCM.
    *
    * @throws com.github.roamswent.roam.model.network.WriteNotConfirmedException when the server does
-   *   not confirm the removal in time; it is sent once back online.
+   *   not confirm the removal in time. The device then stays registered: the removal is undone by a
+   *   registration queued after it, so the signed-in user keeps receiving notifications.
    */
   suspend fun removeCurrentInstallation()
 }
@@ -56,20 +58,29 @@ class FirestoreNotificationInstallationRepository(
   override suspend fun saveInstallationId(installationId: String) {
     require(installationId.isNotBlank()) { "A Firebase Installation ID is required." }
     val uid = auth.currentUser?.uid ?: return
-    installationDocument(uid, installationId)
-        .set(
-            mapOf(
-                INSTALLATION_ID_FIELD to installationId,
-                UPDATED_AT_FIELD to FieldValue.serverTimestamp(),
-            )
-        )
-        .await()
+    installationDocument(uid, installationId).set(installationFields(installationId)).await()
   }
 
   override suspend fun removeCurrentInstallation() {
     val uid = auth.currentUser?.uid ?: return
-    installationDocument(uid, getInstallationId()).delete().awaitWriteConfirmation()
+    val installationId = getInstallationId()
+    val document = installationDocument(uid, installationId)
+    try {
+      document.delete().awaitWriteConfirmation()
+    } catch (exception: WriteNotConfirmedException) {
+      // The delete stays queued on the device and would unregister it once online, although the
+      // user stays signed in. Firestore sends queued writes in order, so registering again right
+      // after it leaves the device registered. Not awaited: it is sent with the delete.
+      document.set(installationFields(installationId))
+      throw exception
+    }
   }
+
+  private fun installationFields(installationId: String): Map<String, Any> =
+      mapOf(
+          INSTALLATION_ID_FIELD to installationId,
+          UPDATED_AT_FIELD to FieldValue.serverTimestamp(),
+      )
 
   private fun installationDocument(uid: String, installationId: String) =
       firestore

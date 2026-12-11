@@ -21,6 +21,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -154,13 +155,17 @@ class NotificationInstallationRepositoryTest {
     repository.removeCurrentInstallation()
 
     verify { installationDocument.delete() }
+    verify(exactly = 0) { installationDocument.set(any()) }
   }
 
   @Test
-  fun removeCurrentInstallation_theServerNeverConfirmsIsReportedAsNotConfirmed() = runTest {
+  fun removeCurrentInstallation_notConfirmedIsReportedAndKeepsTheDeviceRegistered() = runTest {
     every { auth.currentUser } returns user
-    // Offline, Firestore keeps the delete on the device and never completes its task.
+    // Offline, Firestore keeps the writes on the device and never completes their tasks.
     every { installationDocument.delete() } returns TaskCompletionSource<Void>().task
+    val registration = slot<Map<String, Any>>()
+    every { installationDocument.set(capture(registration)) } returns
+        TaskCompletionSource<Void>().task
     val repository =
         FirestoreNotificationInstallationRepository(
             firestore,
@@ -172,6 +177,12 @@ class NotificationInstallationRepositoryTest {
     val error = runCatching { repository.removeCurrentInstallation() }.exceptionOrNull()
 
     assertTrue(error is WriteNotConfirmedException)
+    // Queued after the delete, the registration is what the server keeps once online.
+    verifyOrder {
+      installationDocument.delete()
+      installationDocument.set(any())
+    }
+    assertEquals("fid-a", registration.captured["fid"])
   }
 
   @Test
