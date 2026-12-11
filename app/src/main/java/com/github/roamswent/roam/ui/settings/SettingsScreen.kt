@@ -182,6 +182,7 @@ private data class ProfileDisplayData(
     val isUsernameSaving: Boolean,
     val avatarBytes: ByteArray?,
     val isAvatarSaving: Boolean,
+    val isSigningOut: Boolean = false,
 )
 
 /**
@@ -398,6 +399,7 @@ fun SettingsScreen(
                 isUsernameSaving = uiState.isUsernameSaving,
                 avatarBytes = uiState.publicProfile?.avatarBytes,
                 isAvatarSaving = uiState.isAvatarSaving,
+                isSigningOut = uiState.isSigningOut,
             ),
         onManagePermissionsClick = onManagePermissionsClick,
         onSignOutClick = { resolvedSettingsViewModel.signOut(credentialManager) },
@@ -991,7 +993,11 @@ private fun ProfileCard(
             )
         )
       }
-      AccountActions(onSignOutClick = onSignOutClick, onDeleteAccountClick = onDeleteAccountClick)
+      AccountActions(
+          onSignOutClick = onSignOutClick,
+          onDeleteAccountClick = onDeleteAccountClick,
+          isSigningOut = profile.isSigningOut,
+      )
     }
   }
 }
@@ -1002,7 +1008,11 @@ private fun ProfileCard(
  * scale) the buttons stack at full width so no label is ever cut off.
  */
 @Composable
-private fun AccountActions(onSignOutClick: () -> Unit, onDeleteAccountClick: () -> Unit) {
+private fun AccountActions(
+    onSignOutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit,
+    isSigningOut: Boolean = false,
+) {
   val signOut = stringResource(R.string.settings_sign_out)
   val deleteAccount = stringResource(R.string.settings_delete_account)
   val measurer = rememberTextMeasurer()
@@ -1022,6 +1032,8 @@ private fun AccountActions(onSignOutClick: () -> Unit, onDeleteAccountClick: () 
           onClick = onSignOutClick,
           testTag = C.Tag.settings_sign_out_button,
           modifier = modifier,
+          isLoading = isSigningOut,
+          progressTestTag = C.Tag.settings_sign_out_progress,
       )
     }
     val deleteButton: @Composable (Modifier) -> Unit = { modifier ->
@@ -1296,7 +1308,11 @@ private fun SettingsPasswordField(
   )
 }
 
-/** A bordered red action (sign out, delete account); see [AccountActions] for its layout. */
+/**
+ * A bordered red action (sign out, delete account); see [AccountActions] for its layout. While
+ * [isLoading], it is disabled and a spinner tagged [progressTestTag] replaces its icon, so the
+ * label and width stay the same.
+ */
 @Composable
 private fun DestructiveAccountButton(
     label: String,
@@ -1304,20 +1320,37 @@ private fun DestructiveAccountButton(
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    progressTestTag: String? = null,
 ) {
   OutlinedButton(
       onClick = onClick,
+      enabled = !isLoading,
       modifier = modifier.heightIn(min = 48.dp).testTag(testTag),
       shape = RoundedCornerShape(14.dp),
       border = BorderStroke(AccountButtonBorder, MaterialTheme.destructiveContent),
+      // Disabled only while loading, so it keeps its colors next to the spinner.
       colors =
           ButtonDefaults.outlinedButtonColors(
               containerColor = MaterialTheme.destructiveContainer,
               contentColor = MaterialTheme.destructiveContent,
+              disabledContainerColor = MaterialTheme.destructiveContainer,
+              disabledContentColor = MaterialTheme.destructiveContent,
           ),
       contentPadding = PaddingValues(horizontal = AccountButtonHorizontalPadding, vertical = 8.dp),
   ) {
-    Icon(icon, contentDescription = null, modifier = Modifier.size(AccountButtonIconSize))
+    if (isLoading) {
+      CircularProgressIndicator(
+          modifier =
+              Modifier.size(AccountButtonIconSize).let { progress ->
+                progressTestTag?.let { progress.testTag(it) } ?: progress
+              },
+          color = MaterialTheme.destructiveContent,
+          strokeWidth = 2.dp,
+      )
+    } else {
+      Icon(icon, contentDescription = null, modifier = Modifier.size(AccountButtonIconSize))
+    }
     Spacer(Modifier.size(AccountButtonIconGap))
     Text(label, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
   }

@@ -854,6 +854,7 @@ class SettingsViewModelTest {
 
         viewModel.signOut(credentialManager)
         runCurrent()
+        assertTrue(viewModel.uiState.value.isSigningOut)
         viewModel.signOut(credentialManager)
         runCurrent()
         assertEquals(1, removals)
@@ -862,6 +863,7 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.signedOut)
+        assertFalse(viewModel.uiState.value.isSigningOut)
         verify(repository).signOut()
       }
 

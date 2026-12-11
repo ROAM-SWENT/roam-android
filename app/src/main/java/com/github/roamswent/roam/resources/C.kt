@@ -393,5 +393,6 @@ object C {
     const val xp_level_card_loading = "xp_level_card_loading"
     const val xp_level_card_error = "xp_level_card_error"
     const val xp_level_card_retry = "xp_level_card_retry"
+    const val settings_sign_out_progress = "settings_sign_out_progress"
   }
 }

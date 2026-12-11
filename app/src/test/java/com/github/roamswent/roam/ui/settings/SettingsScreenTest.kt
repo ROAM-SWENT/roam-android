@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -1149,6 +1150,28 @@ class SettingsScreenTest {
         ShadowToast.getTextOfLatestToast(),
     )
     verify(viewModel).clearNoticeMsg()
+  }
+
+  @Test
+  fun signingOutShowsProgressOnTheDisabledButton() {
+    val viewModel = mock<SettingsViewModel>()
+    val state = MutableStateFlow(SettingsUIState(isSigningOut = true))
+    whenever(viewModel.uiState).thenReturn(state)
+    renderSettingsScreen(viewModel)
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_progress, true).assertExists()
+    composeTestRule
+        .onNodeWithTag(C.Tag.settings_sign_out_button)
+        .performScrollTo()
+        .assertIsNotEnabled()
+        .performClick()
+    verify(viewModel, never()).signOut(any())
+
+    state.value = state.value.copy(isSigningOut = false)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_progress, true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.settings_sign_out_button).assertIsEnabled()
   }
 
   @Test

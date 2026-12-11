@@ -73,6 +73,8 @@ data class SettingsUIState(
     @param:StringRes val noticeMsg: Int? = null,
     /** Whether an action was refused because the device is offline. */
     val showOfflineDialog: Boolean = false,
+    /** Whether a sign-out is running, which can wait up to 10 s for the server. */
+    val isSigningOut: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -93,8 +95,6 @@ class SettingsViewModel(
           )
       )
   val uiState: StateFlow<SettingsUIState> = _uiState.asStateFlow()
-
-  private var isSigningOut = false
 
   /** Clears the error message in the UI state. */
   fun clearErrorMsg() {
@@ -565,16 +565,17 @@ class SettingsViewModel(
    * Signs out after removing this device's notification registration, so the account stops sending
    * notifications here. The user stays signed in when that cannot reach the server: offline,
    * [SettingsUIState.showOfflineDialog] is set, and when the server does not confirm in time the
-   * sign-out error is shown. A sign-out already running ignores a second tap.
+   * sign-out error is shown. While it runs, [SettingsUIState.isSigningOut] is set and a second tap
+   * is ignored.
    */
   fun signOut(credentialManager: CredentialManager) {
-    if (isSigningOut) return
-    isSigningOut = true
+    if (_uiState.value.isSigningOut) return
+    _uiState.update { it.copy(isSigningOut = true) }
     viewModelScope.launch {
       try {
         if (removeNotificationInstallation()) signOutOfAccount(credentialManager)
       } finally {
-        isSigningOut = false
+        _uiState.update { it.copy(isSigningOut = false) }
       }
     }
   }
