@@ -1,9 +1,12 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.model.notification
 
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -18,6 +21,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -151,6 +155,34 @@ class NotificationInstallationRepositoryTest {
     repository.removeCurrentInstallation()
 
     verify { installationDocument.delete() }
+    verify(exactly = 0) { installationDocument.set(any()) }
+  }
+
+  @Test
+  fun removeCurrentInstallation_notConfirmedIsReportedAndKeepsTheDeviceRegistered() = runTest {
+    every { auth.currentUser } returns user
+    // Offline, Firestore keeps the writes on the device and never completes their tasks.
+    every { installationDocument.delete() } returns TaskCompletionSource<Void>().task
+    val registration = slot<Map<String, Any>>()
+    every { installationDocument.set(capture(registration)) } returns
+        TaskCompletionSource<Void>().task
+    val repository =
+        FirestoreNotificationInstallationRepository(
+            firestore,
+            auth,
+            registerWithFcm = {},
+            getInstallationId = { "fid-a" },
+        )
+
+    val error = runCatching { repository.removeCurrentInstallation() }.exceptionOrNull()
+
+    assertTrue(error is WriteNotConfirmedException)
+    // Queued after the delete, the registration is what the server keeps once online.
+    verifyOrder {
+      installationDocument.delete()
+      installationDocument.set(any())
+    }
+    assertEquals("fid-a", registration.captured["fid"])
   }
 
   @Test

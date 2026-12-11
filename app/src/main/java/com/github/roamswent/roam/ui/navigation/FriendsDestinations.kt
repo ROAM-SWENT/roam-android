@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.navigation
@@ -70,6 +71,7 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
             wishlistRepository = testOverrides?.wishlistRepository,
             leaderboardRepository = overrides.leaderboardRepository,
             achievementEvaluator = overrides.achievementEvaluator,
+            networkStatus = networkStatus,
         )
       }
     }
@@ -147,7 +149,6 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
                 friendProfileState.wishlistError?.let {
                   stringResource(R.string.friend_profile_wishlist_error)
                 },
-            pendingWishlistEntryIds = friendProfileState.pendingWishlistEntryIds,
             onRetry = friendProfileViewModel::load,
             modifier =
                 Modifier.padding(

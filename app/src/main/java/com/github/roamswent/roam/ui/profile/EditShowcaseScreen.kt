@@ -3,6 +3,7 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,6 +77,7 @@ import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import com.github.roamswent.roam.ui.theme.accentContainer
 import com.github.roamswent.roam.ui.theme.accentIcon
@@ -107,12 +110,20 @@ internal fun EditShowcaseScreen(
     @DrawableRes previewImageRes: Int?,
 ) {
   val state by viewModel.uiState.collectAsState()
+  val context = LocalContext.current
+  val pendingMessage = stringResource(R.string.offline_change_pending)
 
   LaunchedEffect(state.saveCompleted) {
     if (state.saveCompleted) {
+      // The save is kept on the device and sent once back online: say so, as the screen closes.
+      if (state.savePending) Toast.makeText(context, pendingMessage, Toast.LENGTH_LONG).show()
       viewModel.clearSaveCompleted()
       onBackClick()
     }
+  }
+
+  if (state.showOfflineDialog) {
+    OfflineActionDialog(onDismiss = viewModel::dismissOfflineDialog)
   }
 
   Scaffold(

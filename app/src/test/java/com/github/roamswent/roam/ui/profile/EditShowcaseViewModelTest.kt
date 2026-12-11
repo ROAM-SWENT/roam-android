@@ -3,6 +3,8 @@
 
 package com.github.roamswent.roam.ui.profile
 
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.WriteNotConfirmedException
 import com.github.roamswent.roam.model.showcase.ShowcaseMonument
 import com.github.roamswent.roam.model.showcase.ShowcaseRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -17,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -276,6 +279,78 @@ class EditShowcaseViewModelTest {
     errorViewModel.save()
 
     assertEquals(0, errorRepository.saveCalls)
+  }
+
+  @Test
+  fun save_offlineWritesNothingAndShowsTheOfflineDialog() = runTest {
+    var isOnline = false
+    val repository = FakeShowcaseRepository(monuments = monuments(1))
+    val viewModel = EditShowcaseViewModel(repository, networkStatus = NetworkStatus { isOnline })
+    advanceUntilIdle()
+
+    viewModel.toggleSelection("m1")
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(0, repository.saveCalls)
+    assertTrue(state.showOfflineDialog)
+    assertFalse(state.isSaving)
+    assertFalse(state.saveCompleted)
+    assertNull(state.saveError)
+    // The selection is kept, so the user can save it once back online.
+    assertEquals(listOf("m1"), state.selectedMonumentIds)
+
+    viewModel.dismissOfflineDialog()
+    assertFalse(viewModel.uiState.value.showOfflineDialog)
+
+    isOnline = true
+    viewModel.save()
+    advanceUntilIdle()
+    assertEquals(listOf("m1"), repository.savedIds)
+    assertTrue(viewModel.uiState.value.saveCompleted)
+    assertFalse(viewModel.uiState.value.showOfflineDialog)
+  }
+
+  @Test
+  fun save_notConfirmedByTheServerCompletesAsPending() = runTest {
+    val repository =
+        FakeShowcaseRepository(
+            monuments = monuments(1),
+            saveException = WriteNotConfirmedException(),
+        )
+    val viewModel = EditShowcaseViewModel(repository)
+    advanceUntilIdle()
+
+    viewModel.toggleSelection("m1")
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.saveCompleted)
+    assertTrue(state.savePending)
+    assertFalse(state.isSaving)
+    assertNull(state.saveError)
+
+    viewModel.clearSaveCompleted()
+    assertFalse(viewModel.uiState.value.saveCompleted)
+    assertFalse(viewModel.uiState.value.savePending)
+  }
+
+  @Test
+  fun save_confirmedByTheServerIsNotPending() = runTest {
+    val viewModel =
+        EditShowcaseViewModel(
+            FakeShowcaseRepository(monuments = monuments(1)),
+            networkStatus = NetworkStatus { true },
+        )
+    advanceUntilIdle()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.saveCompleted)
+    assertFalse(viewModel.uiState.value.savePending)
   }
 
   private fun monuments(count: Int): List<ShowcaseMonument> =

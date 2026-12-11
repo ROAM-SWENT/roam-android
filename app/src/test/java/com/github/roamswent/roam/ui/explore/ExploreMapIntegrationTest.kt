@@ -76,6 +76,7 @@ import com.github.roamswent.roam.model.guide.MonumentSharingProvider
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.resolveMonumentLocality
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
+import com.github.roamswent.roam.model.network.NetworkStatus
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
@@ -873,6 +874,7 @@ class ExploreMapIntegrationTest {
                     permissionController = mock<CameraPermissionController>(),
                     cameraAvailable = false,
                     isOnline = true,
+                    networkStatus = NetworkStatus.AlwaysOnline,
                     themeMode = ThemeMode.AUTO,
                     onThemeModeSelected = {},
                     currentDestination = DockDestination.EXPLORE,
@@ -1323,21 +1325,26 @@ class ExploreMapIntegrationTest {
   }
 
   @Test
-  fun wishlistFailureCanBeRetriedFromEitherLayoutAndSavedStateSurvivesMinimizing() {
+  fun wishlistAddShowsSavedAtOnceAndAFailureCanBeRetriedFromEitherLayout() {
     val shared = monument.copy(guideId = "alice-guide", name = "Shared tower")
     val alice = PublicProfile("alice", "Alice")
     val shares = MutableStateFlow(listOf(ExploreFriendMonuments(alice.uid, alice, listOf(shared))))
     val key = ExploreSharedPin("alice", shared).wishlistKey()
-    val previousKey = WishlistMonumentKey.fromCoordinates(Coordinates(46.0, 7.0))
+    val failedKey = WishlistMonumentKey.fromCoordinates(Coordinates(46.0, 7.0))
+    val waitingKey = WishlistMonumentKey.fromCoordinates(Coordinates(47.0, 8.0))
+    // Another monument's failure is not shown here, and its waiting write does not block this one.
     val write =
-        MutableStateFlow<ExploreWishlistWrite?>(
-            ExploreWishlistWrite(previousKey, ExploreWishlistWrite.Status.FAILED)
+        MutableStateFlow(
+            mapOf(
+                failedKey to ExploreWishlistWriteStatus.FAILED,
+                waitingKey to ExploreWishlistWriteStatus.PENDING,
+            )
         )
     val viewModel = mock<ExploreViewModel>()
     showExplore(
         monument,
         friendPins = shares,
-        wishlistWrite = write,
+        wishlistWrites = write,
         wishlistStatus = ExploreWishlistStatus.NOT_SAVED,
         viewModel = viewModel,
     )
@@ -1351,13 +1358,11 @@ class ExploreMapIntegrationTest {
     val pin = ExploreSharedPin(alice.uid, shared)
     verify(viewModel).addToWishlist(pin)
 
-    composeTestRule.runOnIdle {
-      write.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.PENDING)
-    }
-    bookmark.assertIsNotEnabled()
-    composeTestRule.runOnIdle {
-      write.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.FAILED)
-    }
+    // While the server has not answered, as offline, the monument already shows as saved.
+    composeTestRule.runOnIdle { write.value += key to ExploreWishlistWriteStatus.PENDING }
+    composeTestRule.onNodeWithContentDescription("On your wishlist").assertIsNotEnabled()
+    error.assertDoesNotExist()
+    composeTestRule.runOnIdle { write.value += key to ExploreWishlistWriteStatus.FAILED }
     error.assertIsDisplayed()
     expandGroupPreview(shared.name)
     error.performScrollTo().assertIsDisplayed()
@@ -1368,9 +1373,7 @@ class ExploreMapIntegrationTest {
         .performClick()
     verify(viewModel, times(2)).addToWishlist(pin)
 
-    composeTestRule.runOnIdle {
-      write.value = ExploreWishlistWrite(key, ExploreWishlistWrite.Status.SAVED)
-    }
+    composeTestRule.runOnIdle { write.value += key to ExploreWishlistWriteStatus.SAVED }
     composeTestRule.onNodeWithText("On your wishlist").performScrollTo().assertIsNotEnabled()
     error.assertDoesNotExist()
     composeTestRule
@@ -2106,7 +2109,8 @@ class ExploreMapIntegrationTest {
           MutableStateFlow(ExploreFriendsStatus.LOADED),
       wishlistingFriends: List<PublicProfile> = emptyList(),
       wishlistItems: List<WishlistItem> = emptyList(),
-      wishlistWrite: MutableStateFlow<ExploreWishlistWrite?> = MutableStateFlow(null),
+      wishlistWrites: MutableStateFlow<Map<String, ExploreWishlistWriteStatus>> =
+          MutableStateFlow(emptyMap()),
       wishlistStatus: ExploreWishlistStatus = ExploreWishlistStatus.UNAVAILABLE,
       viewModel: ExploreViewModel = mock(),
       nearby: MutableStateFlow<NearbyLandmarksState> = MutableStateFlow(NearbyLandmarksState.Idle),
@@ -2174,7 +2178,7 @@ class ExploreMapIntegrationTest {
         .toggleFriend(anyOrNull())
     whenever(viewModel.filteredMap).thenReturn(filteredMap)
     whenever(viewModel.nearbyRefreshing).thenReturn(refreshing)
-    whenever(viewModel.wishlistWrite).thenReturn(wishlistWrite)
+    whenever(viewModel.wishlistWrites).thenReturn(wishlistWrites)
     runBlocking {
       whenever(viewModel.checkWishlist(any(), any())).thenReturn(wishlistStatus)
       whenever(viewModel.friendsWhoWishlisted(any(), any())).thenReturn(wishlistingFriends)

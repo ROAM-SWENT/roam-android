@@ -6,19 +6,12 @@
 
 package com.github.roamswent.roam.ui.navigation
 
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
-import com.github.roamswent.roam.R
-import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.OfflineActionDialog
 
 enum class OfflineAction {
   OPEN_SCAN,
@@ -55,23 +48,7 @@ internal fun rememberOfflineActionGate(isOnline: Boolean): (OfflineAction, () ->
   }
 
   if (blockedAction != null) {
-    AlertDialog(
-        onDismissRequest = { blockedAction = null },
-        title = { Text(stringResource(R.string.offline_action_required_title)) },
-        text = { Text(stringResource(R.string.offline_action_required_message)) },
-        confirmButton = {
-          TextButton(
-              onClick = { blockedAction = null },
-              modifier =
-                  androidx.compose.ui.Modifier.semantics {
-                    testTag = C.Tag.offline_action_dialog_dismiss
-                  },
-          ) {
-            Text(stringResource(R.string.offline_action_required_dismiss))
-          }
-        },
-        modifier = androidx.compose.ui.Modifier.semantics { testTag = C.Tag.offline_action_dialog },
-    )
+    OfflineActionDialog(onDismiss = { blockedAction = null })
   }
 
   return runAction

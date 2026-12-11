@@ -18,6 +18,9 @@ import com.github.roamswent.roam.model.achievement.evaluateSafely
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
+import com.github.roamswent.roam.model.network.NetworkStatus
+import com.github.roamswent.roam.model.network.ServerWriteResult
+import com.github.roamswent.roam.model.network.runServerWrite
 import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import kotlinx.coroutines.CancellationException
@@ -71,6 +74,8 @@ data class FriendSearchResult(
  * @property blockedUids Raw UIDs blocked by the signed-in user, used to filter search results.
  * @property message String resource of the confirmation of the last successful change, such as a
  *   sent request, until [FriendsViewModel.clearMessage].
+ * @property showOfflineDialog Whether a change was refused because the device is offline, until
+ *   [FriendsViewModel.dismissOfflineDialog].
  * @property currentUserUid UID of the signed-in user, used to highlight their leaderboard entry.
  * @property newlyUnlockedAchievements Achievements newly unlocked after accepting a friend request.
  * @property achievementError Failure from the most recent non-blocking achievement evaluation, or
@@ -98,6 +103,7 @@ data class FriendsUiState(
     val currentUserUid: String? = null,
     val newlyUnlockedAchievements: List<AchievementDefinition> = emptyList(),
     val achievementError: Exception? = null,
+    val showOfflineDialog: Boolean = false,
 )
 
 /**
@@ -123,6 +129,7 @@ class FriendsViewModel(
     private val leaderboardRepository: LeaderboardRepository,
     private val achievementEvaluator: AchievementEvaluator? = null,
     private val pendingAchievementEvaluationStore: PendingAchievementEvaluationStore? = null,
+    private val networkStatus: NetworkStatus = NetworkStatus.AlwaysOnline,
     private val cacheClockMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(FriendsUiState())
@@ -273,6 +280,11 @@ class FriendsViewModel(
     _uiState.update { it.copy(error = null) }
   }
 
+  /** Closes the dialog shown when a change was refused offline. */
+  fun dismissOfflineDialog() {
+    _uiState.update { it.copy(showOfflineDialog = false) }
+  }
+
   /**
    * Clears [FriendsUiState.achievementError] once the UI has shown it, keeping
    * [FriendsUiState.newlyUnlockedAchievements].
@@ -313,6 +325,10 @@ class FriendsViewModel(
    * Runs [operation], then reloads the friend lists. When [changesFriends], who is on the
    * leaderboard changed: it is reloaded if shown, otherwise marked stale so that a load still
    * running is not kept on its next showing.
+   *
+   * Offline, [operation] does not run and [FriendsUiState.showOfflineDialog] is set. A change the
+   * server does not confirm in time is shown as made, with a message that it is sent once back
+   * online instead of [message].
    */
   private fun mutate(
       @StringRes message: Int,
@@ -323,21 +339,27 @@ class FriendsViewModel(
     _uiState.update { it.copy(isMutating = true, error = null, message = null) }
     viewModelScope.launch {
       try {
-        operation()
-        if (changesFriends) {
-          if (isLeaderboardVisible) startLeaderboardLoad() else isLeaderboardStale = true
+        when (val result = networkStatus.runServerWrite(operation)) {
+          is ServerWriteResult.Done -> afterChange(changesFriends, message)
+          ServerWriteResult.NotConfirmed ->
+              afterChange(changesFriends, R.string.offline_change_pending)
+          ServerWriteResult.Offline -> _uiState.update { it.copy(showOfflineDialog = true) }
+          is ServerWriteResult.Failed -> _uiState.update { it.copy(error = result.error) }
         }
-        refreshFriendLists()
-        if (_uiState.value.error == null) {
-          _uiState.update { it.copy(message = message) }
-        }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        _uiState.update { it.copy(error = exception) }
       } finally {
         _uiState.update { it.copy(isMutating = false) }
       }
+    }
+  }
+
+  /** Reloads what a change affects, then shows [message] unless the reload failed. */
+  private suspend fun afterChange(changesFriends: Boolean, @StringRes message: Int) {
+    if (changesFriends) {
+      if (isLeaderboardVisible) startLeaderboardLoad() else isLeaderboardStale = true
+    }
+    refreshFriendLists()
+    if (_uiState.value.error == null) {
+      _uiState.update { it.copy(message = message) }
     }
   }
 

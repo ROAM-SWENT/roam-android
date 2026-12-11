@@ -641,4 +641,5 @@
     </plurals>
     <string name="scan_reward_continue">Continuer vers votre guide</string>
     <string name="scan_reward_unavailable">Les XP de ce scan n’ont pas pu être calculés.</string>
+    <string name="offline_change_pending">Enregistré sur cet appareil. La modification sera envoyée dès que vous serez de nouveau en ligne.</string>
 </resources>

@@ -7,6 +7,7 @@
 package com.github.roamswent.roam.model.profile
 
 import com.github.roamswent.roam.model.firestore.RoamFirestore
+import com.github.roamswent.roam.model.firestore.awaitWriteConfirmation
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
@@ -166,7 +167,7 @@ class FirestorePublicProfileRepository(
     updateTask.addOnSuccessListener(DIRECT_EXECUTOR) {
       profileChanges.tryEmit(PublicProfileChange.AvatarUpdated(uid, imageBytes.copyOf()))
     }
-    updateTask.await()
+    updateTask.awaitWriteConfirmation()
     currentProfile.copy(avatarBytes = imageBytes)
   }
 
@@ -180,7 +181,7 @@ class FirestorePublicProfileRepository(
     updateTask.addOnSuccessListener(DIRECT_EXECUTOR) {
       profileChanges.tryEmit(PublicProfileChange.AvatarUpdated(uid, null))
     }
-    updateTask.await()
+    updateTask.awaitWriteConfirmation()
     currentProfile.copy(avatarBytes = null)
   }
 

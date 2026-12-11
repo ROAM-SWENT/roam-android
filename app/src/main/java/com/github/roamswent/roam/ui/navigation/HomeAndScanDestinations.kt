@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.navigation
@@ -92,7 +93,8 @@ internal fun NavGraphBuilder.registerHomeAndScanDestinations(
                 ?: FirestoreShowcaseRepository(
                     savedGuideRepository = savedGuideRepository.value,
                     locationNameResolver = AndroidLocationNameResolver(context),
-                )
+                ),
+            networkStatus = networkStatus,
         )
       }
       EditShowcaseScreen(
