@@ -969,7 +969,10 @@ class MonumentDetailScreenTest {
 
   @Test
   fun continueButtonIsAbsentWhenTheShareButtonAlreadyActsAsContinue() {
-    setContinueContent(sharingState = MonumentDetailSharingState(unavailableBecauseTooFar = true))
+    setContinueContent(
+        guide = guide.copy(history = "Short.", facts = emptyList(), culture = ""),
+        sharingState = MonumentDetailSharingState(unavailableBecauseTooFar = true),
+    )
 
     composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
     composeTestRule.onAllNodesWithText("Continue").assertCountEquals(1)

@@ -543,7 +543,7 @@ private fun MonumentDetailSharingStatus(
 
 /** Filled button replacing the share button at the end of the guide; acts like back. */
 @Composable
-private fun MonumentDetailContinueButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MonumentDetailContinueButton(onClick: () -> Unit, modifier: Modifier) {
   Button(
       onClick = onClick,
       modifier =
