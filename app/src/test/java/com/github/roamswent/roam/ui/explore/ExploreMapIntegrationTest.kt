@@ -287,6 +287,23 @@ class ExploreMapIntegrationTest {
   @After fun resetImageLoader() = Coil.reset()
 
   @Test
+  fun updatedLocationReframesTheMapWithoutChangingTheFocusType() {
+    val location = MutableStateFlow<ExploreUiState>(ExploreUiState.LocationAvailable(coordinates))
+    val moved = Coordinates(46.52, 6.63)
+    val targets = mutableListOf<LatLng>()
+    ExploreCameraUpdateShadow.onPosition = { targets += it.target }
+    try {
+      showExplore(monument, locationState = location)
+      composeTestRule.runOnIdle { location.value = ExploreUiState.LocationAvailable(moved) }
+      composeTestRule.runOnIdle {
+        assertEquals(LatLng(moved.latitude, moved.longitude), targets.last())
+      }
+    } finally {
+      ExploreCameraUpdateShadow.onPosition = null
+    }
+  }
+
+  @Test
   fun nearbyMarkersShareArtworkAndAdaptToThemeDensityAndZoom() {
     grantAndroidLocation()
     val viewModel = mock<ExploreViewModel>()
@@ -2308,9 +2325,14 @@ class ExploreMapViewShadow : ShadowViewGroup() {
 @Implements(CameraUpdateFactory::class)
 class ExploreCameraUpdateShadow {
   companion object {
+    var onPosition: ((CameraPosition) -> Unit)? = null
+
     @JvmStatic
     @Implementation
-    fun newCameraPosition(position: CameraPosition): CameraUpdate = mock()
+    fun newCameraPosition(position: CameraPosition): CameraUpdate {
+      onPosition?.invoke(position)
+      return mock()
+    }
   }
 }
 

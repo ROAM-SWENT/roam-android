@@ -114,6 +114,7 @@ import com.github.roamswent.roam.ui.theme.screenBackground
 import com.github.roamswent.roam.ui.theme.secondaryText
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.GoogleMapComposable
@@ -293,6 +294,11 @@ fun ExploreScreen(
   val context = LocalContext.current
   val canShowNearby = permissionState.isGranted && hasLocationPermission(context)
 
+  LaunchedEffect(exploreViewModel) {
+    if (permissionState.isGranted && hasLocationPermission(context)) {
+      exploreViewModel.refreshLocationOnEntry()
+    }
+  }
   LaunchedEffect(permissionState) {
     exploreViewModel.onPermissionStateChanged(
         isGranted = permissionState.isGranted,
@@ -351,12 +357,17 @@ fun ExploreScreen(
       val cameraPositionState = rememberCameraPositionState {
         position = exploreCameraTarget(userLocation, monuments, monumentLocation).toCameraPosition()
       }
-      // Reframe only when the focus changes (the location arrives, the first monuments load), so
-      // the user's panning is kept when monuments are added and across configuration changes.
+      // A fresh location can refine user focus without overriding a pan or a guide target.
       var framedFocus by rememberSaveable { mutableStateOf(cameraFocus) }
-      LaunchedEffect(cameraFocus, monumentsLoaded) {
+      var framedLocation by remember { mutableStateOf(userLocation) }
+      LaunchedEffect(cameraFocus, monumentsLoaded, userLocation) {
+        val refreshedUserFocus =
+            cameraFocus == ExploreCameraFocus.USER &&
+                framedLocation != userLocation &&
+                cameraPositionState.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE
+        framedLocation = userLocation
         if (
-            framedFocus != cameraFocus &&
+            (framedFocus != cameraFocus || refreshedUserFocus) &&
                 (monumentLocation != null || canFrameExploreCamera(userLocation, monumentsLoaded))
         ) {
           cameraPositionState.position =

@@ -235,10 +235,18 @@ class ExploreViewModel(
       alternateKeys: Set<String> = emptySet(),
   ): ExploreWishlistStatus {
     val repository = wishlistRepository ?: return ExploreWishlistStatus.UNAVAILABLE
+    val wasSaved = _wishlistWrites.value[key] == ExploreWishlistWriteStatus.SAVED
     return try {
-      if ((setOf(key) + alternateKeys).any { repository.isWishlisted(it) })
-          ExploreWishlistStatus.SAVED
-      else ExploreWishlistStatus.NOT_SAVED
+      if ((setOf(key) + alternateKeys).any { repository.isWishlisted(it) }) {
+        ExploreWishlistStatus.SAVED
+      } else {
+        if (wasSaved) {
+          _wishlistWrites.update { writes ->
+            if (writes[key] == ExploreWishlistWriteStatus.SAVED) writes - key else writes
+          }
+        }
+        ExploreWishlistStatus.NOT_SAVED
+      }
     } catch (exception: CancellationException) {
       throw exception
     } catch (exception: Exception) {
@@ -582,15 +590,33 @@ class ExploreViewModel(
     if (permissionGranted) loadLocation()
   }
 
-  private fun loadLocation() {
+  /** Refreshes a retained location on entry while keeping the last usable fix visible. */
+  internal fun refreshLocationOnEntry() {
+    if (permissionGranted && locationRequest?.isActive != true) {
+      loadLocation(keepPreviousFix = true)
+    }
+  }
+
+  private fun loadLocation(keepPreviousFix: Boolean = false) {
     val generation = ++requestGeneration
     locationRequest?.cancel()
-    _uiState.value = ExploreUiState.Loading
+    val previousFix =
+        (_uiState.value as? ExploreUiState.LocationAvailable).takeIf { keepPreviousFix }
+    if (previousFix == null) _uiState.value = ExploreUiState.Loading
     locationRequest = viewModelScope.launch {
-      val coordinates = locationProvider.currentCoordinates()
+      val coordinates =
+          try {
+            locationProvider.currentCoordinates()
+          } catch (exception: CancellationException) {
+            throw exception
+          } catch (exception: Exception) {
+            Log.w(TAG, "Failed to load Explore location", exception)
+            null
+          }
       if (permissionGranted && generation == requestGeneration) {
         _uiState.value =
             coordinates?.let { ExploreUiState.LocationAvailable(it) }
+                ?: previousFix
                 ?: ExploreUiState.LocationUnavailable
       }
     }

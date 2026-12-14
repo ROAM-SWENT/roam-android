@@ -441,6 +441,25 @@ class ExploreFriendMonumentsTest {
       }
 
   @Test
+  fun removedWishlistMonumentCanBeSavedAgainWithTheSameViewModel() =
+      runTest(dispatcher) {
+        val repository = FakeWishlistRepository()
+        viewModel = createViewModel(wishlist = repository)
+        val pin = ExploreSharedPin("alice", listOf(first).toExploreMonuments().single())
+        val key = pin.wishlistKey()
+        viewModel.addToWishlist(pin)
+        runCurrent()
+        assertEquals(ExploreWishlistWriteStatus.SAVED, viewModel.wishlistWrites.value[key])
+
+        repository.removeFromWishlist(key)
+        assertEquals(ExploreWishlistStatus.NOT_SAVED, viewModel.checkWishlist(key))
+        assertEquals(null, viewModel.wishlistWrites.value[key])
+        viewModel.addToWishlist(pin)
+        runCurrent()
+        assertTrue(repository.isWishlisted(key))
+      }
+
+  @Test
   fun wishlistLookupsReturnResultsAndDegradeGracefullyWhenReadsFail() =
       runTest(dispatcher) {
         val repository = mock<WishlistRepository>()
