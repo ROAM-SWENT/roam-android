@@ -352,9 +352,7 @@ class ExploreViewModelMonumentsTest {
               },
           savedGuideRepository = repository,
           offlineBaseMapRepository = FakeOfflineBaseMapRepository(),
-          friendRepository = mock(),
-          publicProfileRepository = mock(),
-          monumentSharingRepository = mock(),
+          friendMonumentsSource = ExploreFriendMonumentsSource(mock(), mock(), mock()),
       )
 
   /** Subscribes like the map does and returns every emitted monument list. */

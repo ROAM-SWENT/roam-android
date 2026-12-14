@@ -1,6 +1,7 @@
 // Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam.ui.navigation
@@ -30,6 +31,7 @@ import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
 import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
 import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
+import com.github.roamswent.roam.ui.explore.ExploreFriendMonumentsSource
 import com.github.roamswent.roam.ui.explore.ExploreScreen
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
 import com.github.roamswent.roam.ui.explore.exploreViewModelKey
@@ -118,9 +120,12 @@ internal fun AppNavigationDependencies.exploreViewModel(
             ?: AndroidLocationProvider(context.applicationContext),
         savedGuideRepository.value,
         AssetOfflineBaseMapRepository(context.applicationContext),
-        testOverrides?.friendRepository ?: FirestoreFriendRepository(),
-        publicProfileRepository,
-        monumentSharingRepository,
+        ExploreFriendMonumentsSource(
+            testOverrides?.friendRepository ?: FirestoreFriendRepository(),
+            monumentSharingRepository,
+            publicProfileRepository,
+            mapComputationContext = Dispatchers.Default,
+        ),
         wishlistRepository =
             if (testOverrides == null)
                 FirestoreWishlistRepository(
@@ -135,7 +140,6 @@ internal fun AppNavigationDependencies.exploreViewModel(
                   )
               )
             } else testOverrides.nearbyLandmarkRepository,
-        mapComputationDispatcher = Dispatchers.Default,
         initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
         saveFilterSelection = { filterPreferences?.save(it) },
     )

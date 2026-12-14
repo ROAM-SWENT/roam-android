@@ -39,9 +39,7 @@ class ExploreViewModelTest {
           provider,
           FakeSavedGuideRepository(),
           FakeOfflineBaseMapRepository(),
-          friendRepository = mock(),
-          publicProfileRepository = mock(),
-          monumentSharingRepository = mock(),
+          friendMonumentsSource = ExploreFriendMonumentsSource(mock(), mock(), mock()),
       )
 
   @Before
