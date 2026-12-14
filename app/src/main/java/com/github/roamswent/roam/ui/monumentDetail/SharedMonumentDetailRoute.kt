@@ -98,7 +98,7 @@ fun SharedMonumentDetailRoute(
           modifier = modifier,
           showSharingControls = false,
           showBackArrow = showBackArrow,
-          isWishlisted = (ownerUid to current.guide.id) in wishlistState.guideKeys,
+          isWishlisted = wishlistState.isGuideWishlisted(ownerUid, current.guide),
           isWishlistEnabled = !wishlistState.isLoading && wishlistState.error == null,
           onWishlistClick = { wishlistViewModel.toggleGuide(ownerUid, current.guide) },
           showWishlistError = wishlistState.mutationError != null,

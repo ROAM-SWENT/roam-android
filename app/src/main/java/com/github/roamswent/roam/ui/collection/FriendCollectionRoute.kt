@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.collection
 
 import androidx.compose.runtime.Composable
@@ -49,7 +50,7 @@ fun FriendCollectionRoute(
       onBackClick = onBackClick,
       onRetryGuides = viewModel::load,
       wishlistState = wishlistState,
-      isGuideWishlisted = { guide -> (ownerUid to guide.id) in wishlistState.guideKeys },
+      isGuideWishlisted = { guide -> wishlistState.isGuideWishlisted(ownerUid, guide) },
       isGuideWishlistEnabled = { !wishlistState.isLoading && wishlistState.error == null },
       onToggleWishlist = { guide -> wishlistViewModel.toggleGuide(ownerUid, guide) },
       onRetryWishlist = wishlistViewModel::retryLoadingWishlist,
