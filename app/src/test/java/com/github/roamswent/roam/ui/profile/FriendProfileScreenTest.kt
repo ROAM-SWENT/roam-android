@@ -422,6 +422,8 @@ class FriendProfileScreenTest {
             isPrivate = true,
         )
     val equal = item.copy(photoBytes = byteArrayOf(1, 2))
+    val dated = item.copy(discoveryDate = 1L)
+    val sameDated = item.copy(discoveryDate = 1L)
     val different =
         listOf(
             item.copy(id = "other"),
@@ -441,6 +443,8 @@ class FriendProfileScreenTest {
     assertNotEquals(item, "not a showcase item")
     assertEquals(item, equal)
     assertEquals(item.hashCode(), equal.hashCode())
+    assertEquals(dated, sameDated)
+    assertEquals(dated.hashCode(), sameDated.hashCode())
     different.forEach {
       assertNotEquals(item, it)
       assertNotEquals(it, item)

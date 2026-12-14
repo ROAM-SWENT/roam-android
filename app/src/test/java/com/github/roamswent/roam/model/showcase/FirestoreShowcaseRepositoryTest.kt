@@ -211,7 +211,7 @@ class FirestoreShowcaseRepositoryTest {
   @Test
   fun oversizedWikidataIdIsNotPublishedInMetadata() = runTest {
     val document = configuredDocument()
-    val guide = guide("first", null).copy(wikidataId = "Q" + "1".repeat(261))
+    val guide = guide("first", null).copy(wikidataId = "Q" + "1".repeat(261), discoveryDate = null)
     val repository = repositoryFor(guides = listOf(guide), document = document)
     val payload = slot<Map<String, Any>>()
 
@@ -220,6 +220,7 @@ class FirestoreShowcaseRepositoryTest {
     verify { batch.set(document, capture(payload), any<SetOptions>()) }
     val metadata = (payload.captured["showcaseMetadata"] as List<*>).single() as Map<*, *>
     assertTrue("wikidataId" !in metadata)
+    assertTrue("discoveryDate" !in metadata)
   }
 
   @Test

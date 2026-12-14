@@ -85,6 +85,8 @@ class FirestoreFriendProfileRepositoryTest {
             isPrivate = true,
         )
     val equal = entry.copy(photoBytes = byteArrayOf(1, 2))
+    val dated = entry.copy(discoveryDate = 1L)
+    val sameDated = entry.copy(discoveryDate = 1L)
     val different =
         listOf(
             entry.copy(id = "other"),
@@ -105,6 +107,8 @@ class FirestoreFriendProfileRepositoryTest {
     assertNotEquals(entry, "not a showcase entry")
     assertEquals(entry, equal)
     assertEquals(entry.hashCode(), equal.hashCode())
+    assertEquals(dated, sameDated)
+    assertEquals(dated.hashCode(), sameDated.hashCode())
     different.forEach {
       assertNotEquals(entry, it)
       assertNotEquals(it, entry)
@@ -269,6 +273,8 @@ class FirestoreFriendProfileRepositoryTest {
     val document = mockk<DocumentReference>()
     val snapshot = mockk<DocumentSnapshot>()
     val guide = guide("guide-1").copy(discoveryDate = 1_791_806_400_000)
+    val undatedGuide = guide.copy(id = "guide-2", discoveryDate = null)
+    val legacyUndatedGuide = guide.copy(id = "guide-3", discoveryDate = null)
     coEvery { profileRepository.getProfile("friend-1") } returns
         PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7)
     every { document.get() } returns Tasks.forResult(snapshot)
@@ -284,13 +290,19 @@ class FirestoreFriendProfileRepositoryTest {
                 "photoReference" to "photo-reference",
                 "photo" to Blob.fromBytes(THUMBNAIL),
             ),
+            mapOf(
+                "id" to "guide-2",
+                "title" to "Undated in copy",
+                "location" to "Paris, France",
+                "discoveryDate" to 1_700_000_000_000,
+            ),
         )
 
     val repository =
         repository(
             profileRepository = profileRepository,
             document = document,
-            copies = listOf(guide, guide.copy(id = "guide-3")),
+            copies = listOf(guide, undatedGuide, legacyUndatedGuide),
         )
 
     val result = checkNotNull(repository.getFriendProfile("friend-1"))
@@ -309,12 +321,17 @@ class FirestoreFriendProfileRepositoryTest {
             ),
             // The copy has no coordinates, and the city comes only from the metadata.
             FriendShowcaseEntry(
+                "guide-2",
+                "Tower",
+                "Paris, France",
+                discoveryDate = 1_700_000_000_000,
+                wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", undatedGuide),
+            ),
+            FriendShowcaseEntry(
                 "guide-3",
                 "Tower",
                 "",
-                discoveryDate = 1_791_806_400_000,
-                wishlistKey =
-                    WishlistMonumentKey.forSharedGuide("friend-1", guide.copy(id = "guide-3")),
+                wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", legacyUndatedGuide),
             ),
         ),
         result.showcase,
