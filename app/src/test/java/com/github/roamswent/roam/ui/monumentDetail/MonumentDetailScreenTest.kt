@@ -935,10 +935,11 @@ class MonumentDetailScreenTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_share_button).assertCountEquals(0)
   }
 
   @Test
-  fun continueButtonStaysVisibleOnceShownEvenWhenTheViewportShrinks() {
+  fun continueButtonStaysInPlaceOfShareOnceTheEndWasReached() {
     setContinueContent(guide = longGuide)
     repeat(6) {
       composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
@@ -953,27 +954,16 @@ class MonumentDetailScreenTest {
   }
 
   @Test
-  fun continueButtonIsShownAboveShareWhenTheGuideFitsAndInvokesBack() {
+  fun continueButtonReplacesShareWhenTheGuideFitsAndInvokesBack() {
     var backClicks = 0
     setContinueContent(
         guide = guide.copy(history = "Short.", facts = emptyList(), culture = ""),
         onBackClick = { backClicks++ },
     )
 
-    val continueBounds =
-        composeTestRule
-            .onNodeWithTag(C.Tag.monument_detail_continue_button)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
-    val shareBounds =
-        composeTestRule
-            .onNodeWithTag(C.Tag.monument_detail_share_button)
-            .fetchSemanticsNode()
-            .boundsInRoot
-    assertTrue(continueBounds.bottom <= shareBounds.top)
-
-    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).performClick()
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_share_button).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Continue").performClick()
     assertEquals(1, backClicks)
   }
 

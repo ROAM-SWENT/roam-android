@@ -262,32 +262,21 @@ fun MonumentDetailScreen(
           )
         }
       }
-      if (showSharingControls && showSharingAction && !sharingState.unavailableBecauseTooFar) {
-        if (isAtGuideEnd) {
-          MonumentDetailContinueButton(
-              onClick = onBackClick,
-              modifier =
-                  Modifier.widthIn(max = 640.dp)
-                      .fillMaxWidth()
-                      .padding(start = 24.dp, top = 8.dp, end = 24.dp),
+      if (showSharingControls && showSharingAction) {
+        val actionModifier =
+            Modifier.widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .padding(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 24.dp)
+        if (isAtGuideEnd && !sharingState.unavailableBecauseTooFar) {
+          MonumentDetailContinueButton(onClick = onBackClick, modifier = actionModifier)
+        } else {
+          MonumentDetailSharingButton(
+              state = sharingState,
+              onBackClick = onBackClick,
+              onShareClick = onShareClick,
+              modifier = actionModifier,
           )
         }
-      }
-      if (showSharingControls && showSharingAction) {
-        MonumentDetailSharingButton(
-            state = sharingState,
-            onBackClick = onBackClick,
-            onShareClick = onShareClick,
-            modifier =
-                Modifier.widthIn(max = 640.dp)
-                    .fillMaxWidth()
-                    .padding(
-                        start = 24.dp,
-                        top = 8.dp,
-                        end = 24.dp,
-                        bottom = 24.dp,
-                    ),
-        )
       }
     }
 
@@ -552,7 +541,7 @@ private fun MonumentDetailSharingStatus(
   }
 }
 
-/** Filled button shown at the end of the guide; behaves like the back button. */
+/** Filled button replacing the share button at the end of the guide; acts like back. */
 @Composable
 private fun MonumentDetailContinueButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
   Button(
