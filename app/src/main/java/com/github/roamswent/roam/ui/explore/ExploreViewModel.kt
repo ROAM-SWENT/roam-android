@@ -103,6 +103,8 @@ data class ExploreFriendMonuments(
  * @param friendMonumentsSource Source of the friends' pins in [friendMonuments].
  * @param nearbyLandmarkRepository Source of [nearbyLandmarks]; when null, they stay
  *   [NearbyLandmarksState.Idle].
+ * @param filterStore Restores the filter selection when Explore opens and saves every change; when
+ *   null, Explore opens with the default selection and changes are not kept.
  */
 class ExploreViewModel
 internal constructor(
@@ -112,8 +114,7 @@ internal constructor(
     friendMonumentsSource: ExploreFriendMonumentsSource,
     private val wishlistRepository: WishlistRepository? = null,
     private val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
-    initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
-    private val saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
+    private val filterStore: ExploreFilterStore? = null,
 ) : ViewModel() {
   /** Personal pins and filtering are computed in the same context as the friends' pins. */
   private val mapComputationContext = friendMonumentsSource.mapComputationContext
@@ -352,6 +353,8 @@ internal constructor(
               NearbyLandmarksState.Idle,
           )
 
+  private val initialFilterSelection = filterStore?.load() ?: ExploreFilterSelection()
+
   private val filterSelection = MutableStateFlow(initialFilterSelection)
 
   /** Checks only the selected guide and reports confirmed deletion or revoked access. */
@@ -431,7 +434,7 @@ internal constructor(
   private fun updateFilters(selection: ExploreFilterSelection) {
     if (filterSelection.value == selection) return
     filterSelection.value = selection
-    saveFilterSelection(selection)
+    filterStore?.save(selection)
   }
 
   /** Searches the nearby landmarks again after [NearbyLandmarksState.Failed]; otherwise no-op. */

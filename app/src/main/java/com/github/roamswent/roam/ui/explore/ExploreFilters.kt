@@ -1,5 +1,6 @@
 // Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.explore
 
 import android.content.SharedPreferences
@@ -47,13 +48,22 @@ data class ExploreFilterSelection(
 
 private fun <T> Set<T>.toggled(value: T): Set<T> = if (value in this) this - value else this + value
 
+/** Keeps the Explore filter selection between visits. */
+internal interface ExploreFilterStore {
+  /** Returns the selection saved last, or the default selection when none was saved. */
+  fun load(): ExploreFilterSelection
+
+  /** Saves [selection] so that the next [load] returns it. */
+  fun save(selection: ExploreFilterSelection)
+}
+
 /** Saves Explore selections independently for each signed-in account. */
 internal class ExploreFilterPreferences(
     private val preferences: SharedPreferences,
     private val accountUid: String,
-) {
+) : ExploreFilterStore {
   /** Restores account preferences, including legacy single-category and single-friend values. */
-  fun load(): ExploreFilterSelection {
+  override fun load(): ExploreFilterSelection {
     val names = preferences.getStringSet("categories_$accountUid", null)
     val categories =
         if (names == null) loadLegacyCategory()
@@ -76,7 +86,7 @@ internal class ExploreFilterPreferences(
   }
 
   /** Writes both selections together so they are restored as one preference. */
-  fun save(selection: ExploreFilterSelection) {
+  override fun save(selection: ExploreFilterSelection) {
     preferences
         .edit()
         .putStringSet("categories_$accountUid", selection.categories.map { it.name }.toSet())

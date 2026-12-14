@@ -30,7 +30,6 @@ import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermi
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
 import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
-import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreFriendMonumentsSource
 import com.github.roamswent.roam.ui.explore.ExploreScreen
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
@@ -140,8 +139,7 @@ internal fun AppNavigationDependencies.exploreViewModel(
                   )
               )
             } else testOverrides.nearbyLandmarkRepository,
-        initialFilterSelection = filterPreferences?.load() ?: ExploreFilterSelection(),
-        saveFilterSelection = { filterPreferences?.save(it) },
+        filterStore = filterPreferences,
     )
   }
 }

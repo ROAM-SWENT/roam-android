@@ -844,8 +844,7 @@ class ExploreFriendMonumentsTest {
           FakeOfflineBaseMapRepository(),
           ExploreFriendMonumentsSource(friends, sharing, publicProfiles),
           wishlist,
-          initialFilterSelection = initialFilterSelection,
-          saveFilterSelection = saveFilterSelection,
+          filterStore = filterStore(initialFilterSelection, saveFilterSelection),
       )
 
   private fun pins(owner: String, profile: PublicProfile?, guide: Guide) =
