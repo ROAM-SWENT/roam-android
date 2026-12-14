@@ -67,9 +67,13 @@ data class WishlistUiState(
     val isRefreshingAvailability: Boolean = false,
     val availabilityError: Exception? = null,
 ) {
-  /** Whether [guide], as shared by [ownerUid], is shown as on the wishlist. */
+  /**
+   * Whether the monument of [guide], as shared by [ownerUid], is on the wishlist: saved from this
+   * guide, or under its monument key from another friend's guide of the same monument.
+   */
   fun isGuideWishlisted(ownerUid: String, guide: Guide): Boolean =
-      (ownerUid to guide.id) in guideKeys
+      (ownerUid to guide.id) in guideKeys ||
+          WishlistMonumentKey.forSharedGuideOrNull(ownerUid, guide) in wishlistedKeys
 }
 
 data class WishlistMutationSuccess(val id: Long, val added: Boolean)
@@ -488,15 +492,16 @@ class WishlistViewModel(
   fun toggleGuide(ownerUid: String, guide: Guide) {
     if (!canMutate()) return
     try {
-      val guideKey = ownerUid to guide.id
+      val key = WishlistMonumentKey.forSharedGuide(ownerUid, guide)
       val existing =
-          _uiState.value.wishlistedKeys
-              .mapNotNull { items[it] }
-              .filter { (it.sourceOwnerUid to it.sourceGuideId) == guideKey }
+          WishlistMonumentKey.savedForSharedGuide(
+              _uiState.value.wishlistedKeys.mapNotNull { items[it] },
+              ownerUid,
+              guide,
+          )
       if (existing.isNotEmpty()) {
         updateWishlist(existing, false)
       } else {
-        val key = WishlistMonumentKey.forSharedGuide(ownerUid, guide)
         val item =
             WishlistItem(
                 monumentKey = key,

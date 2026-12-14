@@ -96,7 +96,7 @@ internal class SharedMonumentsViewModel(
   val uiState: StateFlow<SharedMonumentsUiState> = _uiState.asStateFlow()
 
   private var entries: List<SharedEntry> = emptyList()
-  private var wishlistByGuide: Map<Pair<String, String>, List<WishlistItem>> = emptyMap()
+  private var wishlist: List<WishlistItem> = emptyList()
   private val localities = mutableMapOf<Pair<String, Coordinates>, MonumentLocality>()
   private var pageIndex = 0
   private var error: Exception? = null
@@ -115,7 +115,7 @@ internal class SharedMonumentsViewModel(
           // Without the wishlist, cards simply show no monument as saved.
           .catch {}
           .collect { items ->
-            wishlistByGuide = items.groupBy { it.sourceOwnerUid to it.sourceGuideId }
+            wishlist = items
             publish()
           }
     }
@@ -168,7 +168,7 @@ internal class SharedMonumentsViewModel(
     val entry = entries.firstOrNull { it.id == card.id } ?: return
     viewModelScope.launch {
       try {
-        val saved = wishlistByGuide[entry.ownerUid to entry.guide.id].orEmpty()
+        val saved = savedWishlistEntries(entry)
         if (saved.isNotEmpty()) {
           saved.forEach { wishlistRepository.removeFromWishlist(it.monumentKey) }
         } else {
@@ -257,6 +257,9 @@ internal class SharedMonumentsViewModel(
     return pageEntries
   }
 
+  private fun savedWishlistEntries(entry: SharedEntry) =
+      WishlistMonumentKey.savedForSharedGuide(wishlist, entry.ownerUid, entry.guide)
+
   private fun toCard(entry: SharedEntry): SharedMonumentCardState {
     val locality = entry.guide.location?.let { localities[entry.id to it] }
     return SharedMonumentCardState(
@@ -269,7 +272,7 @@ internal class SharedMonumentsViewModel(
         city = locality?.city,
         country = locality?.country,
         photoBytes = entry.guide.photoBytes,
-        isWishlisted = wishlistByGuide[entry.ownerUid to entry.guide.id]?.isNotEmpty() == true,
+        isWishlisted = savedWishlistEntries(entry).isNotEmpty(),
     )
   }
 
