@@ -295,7 +295,8 @@ fun MonumentDetailScreen(
         }
       }
       if (showSharingControls && showSharingAction) {
-        val showContinue = isAtGuideEnd && !sharingState.unavailableBecauseTooFar
+        val isShared = sharingState.settings.audience != ShareAudience.NONE
+        val showContinue = (isAtGuideEnd || isShared) && !sharingState.unavailableBecauseTooFar
         Column(
             modifier =
                 Modifier.widthIn(max = 640.dp)

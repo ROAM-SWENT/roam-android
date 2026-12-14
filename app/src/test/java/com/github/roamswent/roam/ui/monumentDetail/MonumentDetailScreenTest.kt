@@ -321,6 +321,33 @@ class MonumentDetailScreenTest {
   }
 
   @Test
+  fun sharedGuideContinueClosesWhileManageSharingStaysAvailable() {
+    var backClicks = 0
+    var shareClicks = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = { backClicks++ },
+            onShareClick = { shareClicks++ },
+            sharingState =
+                MonumentDetailSharingState(
+                    settings = MonumentShareSettings(audience = ShareAudience.ALL_FOLLOWERS)
+                ),
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).performClick()
+    assertEquals(0, backClicks)
+    assertEquals(1, shareClicks)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).performClick()
+    assertEquals(1, backClicks)
+    assertEquals(1, shareClicks)
+  }
+
+  @Test
   fun backButtonInvokesCallback() {
     var backClicked = false
     composeTestRule.setContent {
@@ -768,7 +795,7 @@ class MonumentDetailScreenTest {
   }
 
   @Test
-  fun sharedGuideShowsRecipientNamesAndManageAction() {
+  fun sharedGuideShowsRecipientNamesContinueAndManageActions() {
     composeTestRule.setContent {
       SampleAppTheme {
         MonumentDetailScreen(
@@ -793,6 +820,7 @@ class MonumentDetailScreenTest {
       }
     }
 
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
     composeTestRule.onNodeWithText("Manage sharing").assertIsDisplayed()
     composeTestRule
         .onNodeWithText("Shared with Ada, Grace and 1 other")
@@ -1162,6 +1190,53 @@ class MonumentDetailScreenTest {
       }
     }
   }
+
+  private fun assertMiniMapProbe(
+      shown: Boolean,
+      isOnline: Boolean = true,
+      onOpenInExplore: ((Coordinates) -> Unit)? = {},
+      unavailableReason: ExploreUnavailableReason? = null,
+      optIn: ExploreOptInUiState? = null,
+      monumentLocation: Coordinates? = scanLocation,
+  ) {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide.copy(monumentLocation = monumentLocation),
+            onBackClick = {},
+            isOnline = isOnline,
+            onOpenInExplore = onOpenInExplore,
+            exploreUnavailableReason = unavailableReason,
+            exploreOptIn = optIn,
+        )
+      }
+    }
+    composeTestRule
+        .onAllNodesWithTag(C.Tag.monument_detail_map_probe)
+        .assertCountEquals(if (shown) 1 else 0)
+  }
+
+  @Test fun miniMapIsHiddenWhenOffline() = assertMiniMapProbe(shown = false, isOnline = false)
+
+  @Test
+  fun miniMapIsHiddenWithoutMonumentLocation() =
+      assertMiniMapProbe(shown = false, monumentLocation = null)
+
+  @Test
+  fun miniMapIsHiddenWithoutOpenCallback() =
+      assertMiniMapProbe(shown = false, onOpenInExplore = null)
+
+  @Test
+  fun miniMapIsHiddenWhenExploreIsUnavailable() =
+      assertMiniMapProbe(shown = false, unavailableReason = ExploreUnavailableReason.TOO_FAR)
+
+  @Test
+  fun miniMapIsHiddenWhenExploreUpdateFailed() =
+      assertMiniMapProbe(
+          shown = false,
+          optIn = ExploreOptInUiState(scanLocation = scanLocation, error = IllegalStateException()),
+      )
 
   @Test
   fun showInExploreIsNotOfferedWithoutOptIn() {

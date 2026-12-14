@@ -216,7 +216,7 @@ class SavedMonumentDetailRouteTest {
   }
 
   @Test
-  fun sharedSavedGuideShowsRecipientsAndOpensSharingDialog() {
+  fun sharedSavedGuideShowsRecipientsContinueAndOpensSharingDialog() {
     val sharedGuide =
         eiffelTower.copy(
             shareSettings =
@@ -241,6 +241,7 @@ class SavedMonumentDetailRouteTest {
       composeTestRule.onAllNodesWithText("Shared with Alice").fetchSemanticsNodes().isNotEmpty()
     }
     composeTestRule.onNodeWithText("Shared with Alice").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).performClick()
     composeTestRule.onNodeWithTag(C.Tag.collection_share_dialog).assertIsDisplayed()
   }
