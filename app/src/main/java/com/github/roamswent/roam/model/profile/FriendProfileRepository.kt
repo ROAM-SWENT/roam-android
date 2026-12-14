@@ -22,6 +22,8 @@ data class FriendShowcaseEntry(
     val wishlistKey: String = "",
     val isWishlisted: Boolean = false,
     val isPrivate: Boolean = false,
+    /** Scan time as Unix epoch milliseconds; null when the scan date is unavailable. */
+    val discoveryDate: Long? = null,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -34,7 +36,8 @@ data class FriendShowcaseEntry(
             ?: (other.photoBytes == null)) &&
         wishlistKey == other.wishlistKey &&
         isWishlisted == other.isWishlisted &&
-        isPrivate == other.isPrivate
+        isPrivate == other.isPrivate &&
+        discoveryDate == other.discoveryDate
   }
 
   override fun hashCode(): Int {
@@ -46,6 +49,7 @@ data class FriendShowcaseEntry(
     result = 31 * result + wishlistKey.hashCode()
     result = 31 * result + isWishlisted.hashCode()
     result = 31 * result + isPrivate.hashCode()
+    result = 31 * result + (discoveryDate?.hashCode() ?: 0)
     return result
   }
 }

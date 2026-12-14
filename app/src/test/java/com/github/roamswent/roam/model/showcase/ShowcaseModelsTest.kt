@@ -12,10 +12,12 @@ class ShowcaseModelsTest {
     val first = ShowcaseMonument("id", "Name", "Location", "thumb-a")
     val same = ShowcaseMonument("id", "Name", "Location", "thumb-a")
     val differentPhoto = ShowcaseMonument("id", "Name", "Location", "thumb-b")
+    val differentDate = ShowcaseMonument("id", "Name", "Location", "thumb-a", discoveryDate = 1L)
 
     assertEquals(first, same)
     assertEquals(first.hashCode(), same.hashCode())
     assertNotEquals(first, differentPhoto)
+    assertNotEquals(first, differentDate)
     assertNotEquals(first, "not a monument")
   }
 
@@ -25,6 +27,7 @@ class ShowcaseModelsTest {
 
     assertEquals("", monument.location)
     assertEquals(null, monument.photoReference)
+    assertEquals(null, monument.discoveryDate)
   }
 
   @Test

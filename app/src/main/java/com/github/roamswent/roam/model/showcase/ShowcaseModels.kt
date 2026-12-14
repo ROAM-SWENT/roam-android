@@ -12,6 +12,8 @@ data class ShowcaseMonument(
     /** Original collection image, used when the guide stores its photo as Firestore bytes. */
     val photoBytes: ByteArray? = null,
     val wikidataId: String? = null,
+    /** Scan time as Unix epoch milliseconds; null when the scan date is unavailable. */
+    val discoveryDate: Long? = null,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -21,7 +23,8 @@ data class ShowcaseMonument(
         location == other.location &&
         photoReference == other.photoReference &&
         photoBytes.contentEqualsNullable(other.photoBytes) &&
-        wikidataId == other.wikidataId
+        wikidataId == other.wikidataId &&
+        discoveryDate == other.discoveryDate
   }
 
   override fun hashCode(): Int {
@@ -31,6 +34,7 @@ data class ShowcaseMonument(
     result = 31 * result + (photoReference?.hashCode() ?: 0)
     result = 31 * result + (photoBytes?.contentHashCode() ?: 0)
     result = 31 * result + (wikidataId?.hashCode() ?: 0)
+    result = 31 * result + (discoveryDate?.hashCode() ?: 0)
     return result
   }
 

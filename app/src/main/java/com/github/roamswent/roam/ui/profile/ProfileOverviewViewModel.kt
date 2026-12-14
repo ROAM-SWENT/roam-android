@@ -263,7 +263,12 @@ class ProfileOverviewViewModel(
       val byId = guides.associateBy(Guide::id)
       repository.getSelectedMonumentIds().distinct().mapNotNull { id ->
         byId[id]?.let { guide ->
-          ShowcaseMonument(id = guide.id, name = guide.monumentName, photoBytes = guide.photoBytes)
+          ShowcaseMonument(
+              id = guide.id,
+              name = guide.monumentName,
+              photoBytes = guide.photoBytes,
+              discoveryDate = guide.discoveryDate,
+          )
         }
       }
     }

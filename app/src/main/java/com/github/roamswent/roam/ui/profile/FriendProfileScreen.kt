@@ -62,6 +62,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.collection.formatDiscoveryDate
 import com.github.roamswent.roam.ui.components.ProfilePicture
 import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
@@ -93,6 +94,7 @@ data class FriendShowcaseItem(
     val photoBytes: ByteArray? = null,
     val isWishlisted: Boolean = false,
     val isPrivate: Boolean = false,
+    val discoveryDate: Long? = null,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -100,6 +102,7 @@ data class FriendShowcaseItem(
     return id == other.id &&
         title == other.title &&
         location == other.location &&
+        discoveryDate == other.discoveryDate &&
         photoReference == other.photoReference &&
         (photoBytes?.contentEquals(other.photoBytes ?: return false)
             ?: (other.photoBytes == null)) &&
@@ -111,6 +114,7 @@ data class FriendShowcaseItem(
     var result = id.hashCode()
     result = 31 * result + title.hashCode()
     result = 31 * result + location.hashCode()
+    result = 31 * result + (discoveryDate?.hashCode() ?: 0)
     result = 31 * result + (photoReference?.hashCode() ?: 0)
     result = 31 * result + (photoBytes?.contentHashCode() ?: 0)
     result = 31 * result + isWishlisted.hashCode()
@@ -446,11 +450,26 @@ private fun FriendShowcaseCard(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
         )
-        Text(
-            text = item.location,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.secondaryText,
-        )
+        item.location
+            .split(',')
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .joinToString(", ")
+            .takeIf(String::isNotEmpty)
+            ?.let { location ->
+              Text(
+                  text = location,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.secondaryText,
+              )
+            }
+        item.discoveryDate?.let { date ->
+          Text(
+              text = formatDiscoveryDate(date),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.secondaryText,
+          )
+        }
         Spacer(Modifier.weight(1f))
         if (item.isPrivate) {
           Text(

@@ -81,6 +81,7 @@ class FirestoreFriendProfileRepository(
             title = guide.monumentName,
             // The copy has no coordinates: the owner resolved the city when saving the showcase.
             location = thumbnail?.location.orEmpty(),
+            discoveryDate = guide.discoveryDate ?: thumbnail?.discoveryDate,
             photoReference = thumbnail?.photoReference,
             photoBytes = thumbnail?.photoBytes,
             wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
@@ -91,6 +92,7 @@ class FirestoreFriendProfileRepository(
               id = guideId,
               title = metadata.title,
               location = metadata.location,
+              discoveryDate = metadata.discoveryDate,
               photoReference = metadata.photoReference,
               photoBytes = metadata.photoBytes,
               wishlistKey =
@@ -183,6 +185,7 @@ class FirestoreFriendProfileRepository(
             val id = entry[METADATA_ID_FIELD] as? String ?: return@mapNotNull null
             val title = entry[METADATA_TITLE_FIELD] as? String ?: return@mapNotNull null
             val location = entry[METADATA_LOCATION_FIELD] as? String ?: return@mapNotNull null
+            val discoveryDate = entry[METADATA_DISCOVERY_DATE_FIELD] as? Long
             val photoReference = entry[METADATA_PHOTO_REFERENCE_FIELD] as? String
             val photoBytes =
                 when (val photo = entry[METADATA_PHOTO_FIELD]) {
@@ -191,7 +194,16 @@ class FirestoreFriendProfileRepository(
                   else -> null
                 }
             val wikidataId = WikidataId.parseOrNull(entry[METADATA_WIKIDATA_ID_FIELD])
-            id to ShowcaseMetadata(id, title, location, photoReference, photoBytes, wikidataId)
+            id to
+                ShowcaseMetadata(
+                    id,
+                    title,
+                    location,
+                    photoReference,
+                    photoBytes,
+                    wikidataId,
+                    discoveryDate,
+                )
           }
           ?.toMap()
           .orEmpty()
@@ -203,6 +215,7 @@ class FirestoreFriendProfileRepository(
       val photoReference: String?,
       val photoBytes: ByteArray?,
       val wikidataId: String?,
+      val discoveryDate: Long?,
   )
 
   private companion object {
@@ -218,6 +231,7 @@ class FirestoreFriendProfileRepository(
     const val METADATA_ID_FIELD = "id"
     const val METADATA_TITLE_FIELD = "title"
     const val METADATA_LOCATION_FIELD = "location"
+    const val METADATA_DISCOVERY_DATE_FIELD = "discoveryDate"
     const val METADATA_PHOTO_REFERENCE_FIELD = "photoReference"
     const val METADATA_PHOTO_FIELD = "photo"
     const val METADATA_WIKIDATA_ID_FIELD = "wikidataId"

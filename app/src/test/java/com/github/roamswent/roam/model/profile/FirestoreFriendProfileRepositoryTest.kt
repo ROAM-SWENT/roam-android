@@ -97,6 +97,7 @@ class FirestoreFriendProfileRepositoryTest {
             entry.copy(wishlistKey = "Q1"),
             entry.copy(isWishlisted = false),
             entry.copy(isPrivate = false),
+            entry.copy(discoveryDate = 1L),
         )
 
     assertEquals(entry, entry)
@@ -267,7 +268,7 @@ class FirestoreFriendProfileRepositoryTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
     val snapshot = mockk<DocumentSnapshot>()
-    val guide = guide("guide-1")
+    val guide = guide("guide-1").copy(discoveryDate = 1_791_806_400_000)
     coEvery { profileRepository.getProfile("friend-1") } returns
         PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7)
     every { document.get() } returns Tasks.forResult(snapshot)
@@ -279,6 +280,7 @@ class FirestoreFriendProfileRepositoryTest {
                 "id" to "guide-1",
                 "title" to "Tower",
                 "location" to "Geneva, Switzerland",
+                "discoveryDate" to 1_791_806_400_000,
                 "photoReference" to "photo-reference",
                 "photo" to Blob.fromBytes(THUMBNAIL),
             ),
@@ -300,6 +302,7 @@ class FirestoreFriendProfileRepositoryTest {
                 "guide-1",
                 "Tower",
                 "Geneva, Switzerland",
+                discoveryDate = 1_791_806_400_000,
                 photoReference = "photo-reference",
                 photoBytes = THUMBNAIL,
                 wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", guide),
@@ -309,6 +312,7 @@ class FirestoreFriendProfileRepositoryTest {
                 "guide-3",
                 "Tower",
                 "",
+                discoveryDate = 1_791_806_400_000,
                 wishlistKey =
                     WishlistMonumentKey.forSharedGuide("friend-1", guide.copy(id = "guide-3")),
             ),
@@ -328,7 +332,14 @@ class FirestoreFriendProfileRepositoryTest {
     every { snapshot.get("showcase") } returns listOf("guide-1")
     every { snapshot.getBoolean("shareGuides") } returns null
     every { snapshot.get("showcaseMetadata") } returns
-        listOf(mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva"))
+        listOf(
+            mapOf(
+                "id" to "guide-1",
+                "title" to "Tower",
+                "location" to "Geneva",
+                "discoveryDate" to 1_791_806_400_000,
+            )
+        )
 
     val result =
         checkNotNull(
@@ -341,6 +352,7 @@ class FirestoreFriendProfileRepositoryTest {
         )
 
     assertTrue(result.showcase.single().isPrivate)
+    assertEquals(1_791_806_400_000, result.showcase.single().discoveryDate)
     // A leftover copy is never read while the showcase does not share its guides.
     verify(exactly = 0) { document.collection("guides") }
   }
