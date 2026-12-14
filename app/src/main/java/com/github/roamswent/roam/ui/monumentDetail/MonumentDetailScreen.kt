@@ -154,6 +154,10 @@ fun MonumentDetailScreen(
     ttsBinding: GuideTtsBinding? = null,
 ) {
   val cornerRadius = 24.dp
+  val scrollState = rememberScrollState()
+  // Latched: showing the button shrinks the viewport, which would otherwise re-hide it in a loop.
+  var isAtGuideEnd by remember { mutableStateOf(false) }
+  if (!scrollState.canScrollForward) isAtGuideEnd = true
 
   BoxWithConstraints(
       modifier =
@@ -198,7 +202,7 @@ fun MonumentDetailScreen(
             modifier =
                 Modifier.widthIn(max = 640.dp)
                     .fillMaxSize()
-                    .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    .verticalScroll(state = scrollState, overscrollEffect = null)
                     .padding(horizontal = 24.dp, vertical = 24.dp)
                     .semantics { testTag = C.Tag.monument_detail_text },
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -255,6 +259,17 @@ fun MonumentDetailScreen(
               requiresLanguageChoice = ttsBinding.requiresLanguageChoice,
               onSelectLanguage = ttsBinding.onSelectLanguageAndPlay,
               modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
+          )
+        }
+      }
+      if (showSharingControls && showSharingAction && !sharingState.unavailableBecauseTooFar) {
+        if (isAtGuideEnd) {
+          MonumentDetailContinueButton(
+              onClick = onBackClick,
+              modifier =
+                  Modifier.widthIn(max = 640.dp)
+                      .fillMaxWidth()
+                      .padding(start = 24.dp, top = 8.dp, end = 24.dp),
           )
         }
       }
@@ -534,6 +549,28 @@ private fun MonumentDetailSharingStatus(
         )
       }
     }
+  }
+}
+
+/** Filled button shown at the end of the guide; behaves like the back button. */
+@Composable
+private fun MonumentDetailContinueButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+  Button(
+      onClick = onClick,
+      modifier =
+          modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
+            testTag = C.Tag.monument_detail_continue_button
+          },
+      colors =
+          ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.accentContainer,
+              contentColor = MaterialTheme.onAccentContainer,
+          ),
+  ) {
+    Text(
+        text = stringResource(R.string.monument_detail_continue),
+        style = MaterialTheme.typography.labelLarge,
+    )
   }
 }
 

@@ -895,6 +895,108 @@ class MonumentDetailScreenTest {
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).assertIsNotEnabled()
   }
 
+  private fun setContinueContent(
+      guide: MonumentGuide = this.guide,
+      sharingState: MonumentDetailSharingState = MonumentDetailSharingState(),
+      showSharingControls: Boolean = true,
+      showSharingAction: Boolean = true,
+      onBackClick: () -> Unit = {},
+  ) {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = guide,
+            onBackClick = onBackClick,
+            sharingState = sharingState,
+            showSharingControls = showSharingControls,
+            showSharingAction = showSharingAction,
+        )
+      }
+    }
+  }
+
+  private val longGuide
+    get() = guide.copy(history = guide.history.repeat(12))
+
+  @Test
+  fun continueButtonIsHiddenUntilTheEndOfALongGuide() {
+    setContinueContent(guide = longGuide)
+
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_share_button).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+  }
+
+  @Test
+  fun continueButtonStaysVisibleOnceShownEvenWhenTheViewportShrinks() {
+    setContinueContent(guide = longGuide)
+    repeat(6) {
+      composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeUp() }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeDown() }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+  }
+
+  @Test
+  fun continueButtonIsShownAboveShareWhenTheGuideFitsAndInvokesBack() {
+    var backClicks = 0
+    setContinueContent(
+        guide = guide.copy(history = "Short.", facts = emptyList(), culture = ""),
+        onBackClick = { backClicks++ },
+    )
+
+    val continueBounds =
+        composeTestRule
+            .onNodeWithTag(C.Tag.monument_detail_continue_button)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+    val shareBounds =
+        composeTestRule
+            .onNodeWithTag(C.Tag.monument_detail_share_button)
+            .fetchSemanticsNode()
+            .boundsInRoot
+    assertTrue(continueBounds.bottom <= shareBounds.top)
+
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).performClick()
+    assertEquals(1, backClicks)
+  }
+
+  @Test
+  fun continueButtonIsAbsentWhenTheShareButtonAlreadyActsAsContinue() {
+    setContinueContent(sharingState = MonumentDetailSharingState(unavailableBecauseTooFar = true))
+
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
+    composeTestRule.onAllNodesWithText("Continue").assertCountEquals(1)
+  }
+
+  @Test
+  fun continueButtonIsAbsentWithoutSharingControlsOrAction() {
+    setContinueContent(showSharingControls = false)
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
+  }
+
+  @Test
+  fun continueButtonIsAbsentWhenTheSharingActionIsHidden() {
+    setContinueContent(showSharingAction = false)
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
+  }
+
   @Test
   fun tooFarGuideShowsContinueAndUnavailableMessage() {
     var backClicked = false

@@ -178,6 +178,7 @@ object C {
     const val monument_detail_show_in_explore = "monument_detail_show_in_explore"
     const val monument_detail_show_in_explore_error = "monument_detail_show_in_explore_error"
     const val monument_detail_explore_unavailable = "monument_detail_explore_unavailable"
+    const val monument_detail_continue_button = "monument_detail_continue_button"
     const val monument_detail_share_button = "monument_detail_share_button"
     const val monument_detail_share_status = "monument_detail_share_status"
     const val monument_detail_share_unavailable = "monument_detail_share_unavailable"
