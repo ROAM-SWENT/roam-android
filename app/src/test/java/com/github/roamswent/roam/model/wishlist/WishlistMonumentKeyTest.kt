@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 
 package com.github.roamswent.roam.model.wishlist
@@ -317,5 +318,26 @@ class WishlistMonumentKeyTest {
     assertNull(WishlistMonumentKey.wikidataIdOf("48858_2294"))
     assertNull(WishlistMonumentKey.wikidataIdOf("ref_alice~Q243"))
     assertThrowsIllegalArgument("qid") { WishlistMonumentKey.fromWikidataId("243") }
+  }
+
+  @Test
+  fun savedForSharedGuideMatchesTheMonumentKeyAndEntriesSavedFromThatGuide() {
+    val bobEiffel = guideWith("Q243", Coordinates(48.85, 2.29)).copy(id = "bob-eiffel")
+    val fromAlice = WishlistItem("Q243", "alice", "alice-eiffel", "Eiffel Tower", 1)
+    val legacyFromBob = WishlistItem("48850_2290", "bob", "bob-eiffel", "Eiffel Tower", 1)
+    val otherMonument = WishlistItem("Q19675", "bob", "louvre", "Louvre", 1)
+    val wishlist = listOf(fromAlice, legacyFromBob, otherMonument)
+
+    assertEquals(
+        listOf(fromAlice, legacyFromBob),
+        WishlistMonumentKey.savedForSharedGuide(wishlist, "bob", bobEiffel),
+    )
+    assertEquals(
+        listOf(legacyFromBob),
+        WishlistMonumentKey.savedForSharedGuide(wishlist, "bob", bobEiffel.copy(wikidataId = null)),
+    )
+    val withoutQid = bobEiffel.copy(wikidataId = null)
+    assertNull(WishlistMonumentKey.forSharedGuideOrNull("a/b", withoutQid))
+    assertTrue(WishlistMonumentKey.savedForSharedGuide(wishlist, "a/b", withoutQid).isEmpty())
   }
 }

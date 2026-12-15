@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.wishlist
 
@@ -106,6 +107,30 @@ object WishlistMonumentKey {
   fun forSharedGuide(sourceOwnerUid: String, guide: Guide): String =
       WikidataId.parseOrNull(guide.wikidataId)?.let(::fromWikidataId)
           ?: forSharedGuide(sourceOwnerUid, guide.id)
+
+  /** [forSharedGuide], or null when [sourceOwnerUid] or the guide's id is not a valid key part. */
+  fun forSharedGuideOrNull(sourceOwnerUid: String, guide: Guide): String? =
+      try {
+        forSharedGuide(sourceOwnerUid, guide)
+      } catch (_: IllegalArgumentException) {
+        null
+      }
+
+  /**
+   * The entries of [wishlist] that save the monument of [guide] shared by [sourceOwnerUid]: the
+   * entry under its monument key, whichever friend's guide it was saved from, and any entry saved
+   * from this very guide under an older key, such as a coordinate key.
+   */
+  fun savedForSharedGuide(
+      wishlist: Iterable<WishlistItem>,
+      sourceOwnerUid: String,
+      guide: Guide,
+  ): List<WishlistItem> {
+    val key = forSharedGuideOrNull(sourceOwnerUid, guide)
+    return wishlist.filter {
+      it.monumentKey == key || (it.sourceOwnerUid == sourceOwnerUid && it.sourceGuideId == guide.id)
+    }
+  }
 
   /**
    * Derives the canonical monument key for [guide]: its QID when it has one, else [fromCoordinates]
