@@ -344,259 +344,137 @@ test("unlockAchievement callable still unlocks when expectedUid is omitted", asy
   assert.equal(doc.exists, true);
 });
 
+const loc = (latitude, longitude) => ({ latitude, longitude });
+const achievementExists = async (uid, id) =>
+  (await firestore.collection("users").doc(uid).collection("achievements").doc(id).get()).exists;
+
 test("cities_3 unlocks for 3 distinct cities inside the same 0.2 degree cell", async () => {
   const uid = `ach-${randomUUID()}`;
-  // All three coordinates fall in the same 0.2° cell: floor(lat/0.2)=232, floor(lng/0.2)=32.
-  const lausanne = { latitude: 46.5197, longitude: 6.595 };
-  const morges = { latitude: 46.5113, longitude: 6.4985 };
-  const renens = { latitude: 46.5359, longitude: 6.5881 };
-  assert.equal(Math.floor(lausanne.latitude / 0.2), Math.floor(morges.latitude / 0.2));
-  assert.equal(Math.floor(lausanne.latitude / 0.2), Math.floor(renens.latitude / 0.2));
-  assert.equal(Math.floor(lausanne.longitude / 0.2), Math.floor(morges.longitude / 0.2));
-  assert.equal(Math.floor(lausanne.longitude / 0.2), Math.floor(renens.longitude / 0.2));
+  const [lausanne, morges, renens] = [loc(46.5197, 6.595), loc(46.5113, 6.4985), loc(46.5359, 6.5881)];
+  for (const c of [morges, renens]) {
+    assert.equal(Math.floor(lausanne.latitude / 0.2), Math.floor(c.latitude / 0.2));
+    assert.equal(Math.floor(lausanne.longitude / 0.2), Math.floor(c.longitude / 0.2));
+  }
 
   await seedSavedGuides(uid, [
     makeValidGuide({ monumentName: "Vidy Roman Ruins", location: lausanne }),
     makeValidGuide({ monumentName: "Morges Castle", location: morges }),
     makeValidGuide({ monumentName: "Renens Town Hall", location: renens }),
   ]);
-
   const { lookup } = makeStubCityLookup({
     "46.52,6.595": { city: "Lausanne", country: "Switzerland" },
     "46.511,6.499": { city: "Morges", country: "Switzerland" },
     "46.536,6.588": { city: "Renens", country: "Switzerland" },
   });
 
-  const result = await unlockAchievementForUser(uid, "cities_3", firestore, lookup);
-  assert.deepEqual(result, { status: "UNLOCKED" });
-
-  const achievementDoc = await firestore
-    .collection("users")
-    .doc(uid)
-    .collection("achievements")
-    .doc("cities_3")
-    .get();
-  assert.equal(achievementDoc.exists, true);
+  assert.deepEqual(await unlockAchievementForUser(uid, "cities_3", firestore, lookup), { status: "UNLOCKED" });
+  assert.equal(await achievementExists(uid, "cities_3"), true);
 });
 
 test("cities_3 stays locked for 3 monuments in the same resolved city across distant coordinates", async () => {
   const uid = `ach-${randomUUID()}`;
   await seedSavedGuides(uid, [
-    makeValidGuide({
-      monumentName: "Eiffel Tower",
-      location: { latitude: 48.8584, longitude: 2.2945 },
-    }),
-    makeValidGuide({
-      monumentName: "Sacre-Coeur",
-      location: { latitude: 48.8867, longitude: 2.3431 },
-    }),
-    makeValidGuide({
-      monumentName: "Chateau de Vincennes",
-      location: { latitude: 48.8428, longitude: 2.4358 },
-    }),
+    makeValidGuide({ monumentName: "Eiffel Tower", location: loc(48.8584, 2.2945) }),
+    makeValidGuide({ monumentName: "Sacre-Coeur", location: loc(48.8867, 2.3431) }),
+    makeValidGuide({ monumentName: "Chateau de Vincennes", location: loc(48.8428, 2.4358) }),
   ]);
+  const paris = { city: "Paris", country: "France" };
+  const { lookup } = makeStubCityLookup({ "48.858,2.295": paris, "48.887,2.343": paris, "48.843,2.436": paris });
 
-  const { lookup } = makeStubCityLookup({
-    "48.858,2.295": { city: "Paris", country: "France" },
-    "48.887,2.343": { city: "Paris", country: "France" },
-    "48.843,2.436": { city: "Paris", country: "France" },
-  });
-
-  await expectHttpsError(
-    unlockAchievementForUser(uid, "cities_3", firestore, lookup),
-    "failed-precondition",
-  );
-
-  const achievementDoc = await firestore
-    .collection("users")
-    .doc(uid)
-    .collection("achievements")
-    .doc("cities_3")
-    .get();
-  assert.equal(achievementDoc.exists, false);
+  await expectHttpsError(unlockAchievementForUser(uid, "cities_3", firestore, lookup), "failed-precondition");
+  assert.equal(await achievementExists(uid, "cities_3"), false);
 });
 
 test("cities_3 backfills legacy guides and deduplicates lookups by coarsened coordinates", async () => {
   const uid = `ach-${randomUUID()}`;
   await seedSavedGuides(uid, [
     // Two distinct guides that coarsen to the exact same 3-decimal point (46.52, 6.632)
-    makeValidGuide({
-      monumentName: "Lausanne Cathedral",
-      location: { latitude: 46.51971, longitude: 6.63231 },
-    }),
-    makeValidGuide({
-      monumentName: "Palais de Rumine",
-      location: { latitude: 46.51974, longitude: 6.63234 },
-    }),
-    makeValidGuide({
-      monumentName: "Morges Castle",
-      location: { latitude: 46.5113, longitude: 6.4985 },
-    }),
-    makeValidGuide({
-      monumentName: "Renens Town Hall",
-      location: { latitude: 46.5359, longitude: 6.5881 },
-    }),
+    makeValidGuide({ monumentName: "Lausanne Cathedral", location: loc(46.51971, 6.63231) }),
+    makeValidGuide({ monumentName: "Palais de Rumine", location: loc(46.51974, 6.63234) }),
+    makeValidGuide({ monumentName: "Morges Castle", location: loc(46.5113, 6.4985) }),
+    makeValidGuide({ monumentName: "Renens Town Hall", location: loc(46.5359, 6.5881) }),
   ]);
-
   const { lookup, calls } = makeStubCityLookup({
     "46.52,6.632": { city: "Lausanne", country: "Switzerland" },
     "46.511,6.499": { city: "Morges", country: "Switzerland" },
     "46.536,6.588": { city: "Renens", country: "Switzerland" },
   });
 
-  const result = await unlockAchievementForUser(uid, "cities_3", firestore, lookup);
-  assert.deepEqual(result, { status: "UNLOCKED" });
+  assert.deepEqual(await unlockAchievementForUser(uid, "cities_3", firestore, lookup), { status: "UNLOCKED" });
   assert.equal(calls.length, 3, "Shared coarsened coordinates must trigger only one lookup");
 
-  const guidesSnap = await firestore.collection("users").doc(uid).collection("savedGuides").get();
-  const keysById = Object.fromEntries(
-    guidesSnap.docs.map((doc) => [doc.id, doc.get("resolvedCityKey")]),
+  const snap = await firestore.collection("users").doc(uid).collection("savedGuides").get();
+  assert.deepEqual(
+    Object.fromEntries(snap.docs.map((doc) => [doc.id, doc.get("resolvedCityKey")])),
+    {
+      "guide-0": "lausanne|switzerland",
+      "guide-1": "lausanne|switzerland",
+      "guide-2": "morges|switzerland",
+      "guide-3": "renens|switzerland",
+    },
   );
-  assert.deepEqual(keysById, {
-    "guide-0": "lausanne|switzerland",
-    "guide-1": "lausanne|switzerland",
-    "guide-2": "morges|switzerland",
-    "guide-3": "renens|switzerland",
-  });
 });
 
 test("cities_3 skips lookup for pre-resolved guides and ignores invalid guides", async () => {
   const uid = `ach-${randomUUID()}`;
   await seedSavedGuides(uid, [
-    makeValidGuide({
-      monumentName: "Lausanne Cathedral",
-      location: { latitude: 46.5226, longitude: 6.6356 },
-      resolvedCityKey: "lausanne|switzerland",
-    }),
-    makeValidGuide({
-      monumentName: "Morges Castle",
-      location: { latitude: 46.5113, longitude: 6.4985 },
-      resolvedCityKey: "morges|switzerland",
-    }),
-    // Invalid guides with valid locations must neither trigger lookups nor count toward cities_3
-    {
-      confidence: 0.95,
-      discoveryDate: Timestamp.now(),
-      location: { latitude: 46.948, longitude: 7.4474 },
-    },
-    {
-      monumentName: "Zurich Grossmunster",
-      confidence: 0.95,
-      location: { latitude: 47.3701, longitude: 8.5441 },
-    },
-    {
-      monumentName: "Geneva Jet d'Eau",
-      confidence: 1.5,
-      discoveryDate: Timestamp.now(),
-      location: { latitude: 46.2074, longitude: 6.1559 },
-    },
+    makeValidGuide({ monumentName: "Lausanne Cathedral", location: loc(46.5226, 6.6356), resolvedCityKey: "lausanne|switzerland" }),
+    makeValidGuide({ monumentName: "Morges Castle", location: loc(46.5113, 6.4985), resolvedCityKey: "morges|switzerland" }),
+    // Invalid guides (missing monumentName, missing discoveryDate, confidence > 1) must be ignored
+    { confidence: 0.95, discoveryDate: Timestamp.now(), location: loc(46.948, 7.4474) },
+    { monumentName: "Zurich Grossmunster", confidence: 0.95, location: loc(47.3701, 8.5441) },
+    { monumentName: "Geneva Jet d'Eau", confidence: 1.5, discoveryDate: Timestamp.now(), location: loc(46.2074, 6.1559) },
   ]);
 
   const { lookup, calls } = makeStubCityLookup({});
-  await expectHttpsError(
-    unlockAchievementForUser(uid, "cities_3", firestore, lookup),
-    "failed-precondition",
-  );
+  await expectHttpsError(unlockAchievementForUser(uid, "cities_3", firestore, lookup), "failed-precondition");
   assert.equal(calls.length, 0);
 
-  await firestore
-    .collection("users")
-    .doc(uid)
-    .collection("savedGuides")
-    .doc("guide-5")
-    .set(
-      makeValidGuide({
-        monumentName: "Renens Town Hall",
-        location: { latitude: 46.5359, longitude: 6.5881 },
-        resolvedCityKey: "renens|switzerland",
-      }),
-    );
-
-  const result = await unlockAchievementForUser(uid, "cities_3", firestore, lookup);
-  assert.deepEqual(result, { status: "UNLOCKED" });
+  await firestore.collection("users").doc(uid).collection("savedGuides").doc("guide-5").set(
+    makeValidGuide({ monumentName: "Renens Town Hall", location: loc(46.5359, 6.5881), resolvedCityKey: "renens|switzerland" }),
+  );
+  assert.deepEqual(await unlockAchievementForUser(uid, "cities_3", firestore, lookup), { status: "UNLOCKED" });
   assert.equal(calls.length, 0);
 });
 
 test("processGuideCityWrite writes, updates, clears, and no-ops resolvedCityKey in Firestore", async () => {
   const uid = `city-trigger-${randomUUID()}`;
   const guideId = "guide-0";
-  const guideRef = firestore
-    .collection("users")
-    .doc(uid)
-    .collection("savedGuides")
-    .doc(guideId);
-
+  const guideRef = firestore.collection("users").doc(uid).collection("savedGuides").doc(guideId);
   const { lookup, calls } = makeStubCityLookup({
     "46.52,6.632": { city: "Lausanne", country: "Switzerland" },
     "48.858,2.295": { city: "Paris", country: "France" },
     "0,0": null,
   });
 
-  // 1. Creation with valid location writes resolvedCityKey
-  const createdData = makeValidGuide({
-    monumentName: "Lausanne Cathedral",
-    location: { latitude: 46.5197, longitude: 6.6323 },
-  });
-  await guideRef.set(createdData);
-  await processGuideCityWrite(uid, guideId, undefined, createdData, firestore, lookup);
+  async function writeAndTrigger(before, after, persist = true) {
+    if (persist) await guideRef.set(after);
+    await processGuideCityWrite(uid, guideId, before, after, firestore, lookup);
+    return (await guideRef.get()).data();
+  }
 
-  let snap = await guideRef.get();
-  assert.equal(snap.get("resolvedCityKey"), "lausanne|switzerland");
+  // 1. Creation writes resolvedCityKey; 2. Unchanged location + populated key is a no-op
+  const created = makeValidGuide({ monumentName: "Lausanne Cathedral", location: loc(46.5197, 6.6323) });
+  const settled = await writeAndTrigger(undefined, created);
+  assert.equal(settled.resolvedCityKey, "lausanne|switzerland");
   assert.equal(calls.length, 1);
 
-  // 2. Re-running with unchanged location and populated resolvedCityKey performs no lookup/write
-  const settledData = snap.data();
-  await processGuideCityWrite(
-    uid,
-    guideId,
-    settledData,
-    { ...settledData, isFavorite: true },
-    firestore,
-    lookup,
-  );
+  await writeAndTrigger(settled, { ...settled, isFavorite: true }, false);
   assert.equal(calls.length, 1);
 
-  // 3. Changing location updates resolvedCityKey
-  const movedData = {
-    ...settledData,
-    location: { latitude: 48.8584, longitude: 2.2945 },
-  };
-  await guideRef.set(movedData);
-  await processGuideCityWrite(uid, guideId, settledData, movedData, firestore, lookup);
-
-  snap = await guideRef.get();
-  assert.equal(snap.get("resolvedCityKey"), "paris|france");
+  // 3. Changing location updates resolvedCityKey; 4. Clearing location deletes resolvedCityKey
+  const paris = await writeAndTrigger(settled, { ...settled, location: loc(48.8584, 2.2945) });
+  assert.equal(paris.resolvedCityKey, "paris|france");
   assert.equal(calls.length, 2);
 
-  // 4. Clearing location deletes resolvedCityKey
-  const parisData = snap.data();
-  const { location: _removed, ...clearedLocationData } = parisData;
-  await guideRef.set(clearedLocationData);
-  await processGuideCityWrite(uid, guideId, parisData, clearedLocationData, firestore, lookup);
-
-  snap = await guideRef.get();
-  assert.equal(snap.get("resolvedCityKey"), undefined);
+  const { location: _removed, ...withoutLocation } = paris;
+  const cleared = await writeAndTrigger(paris, withoutLocation);
+  assert.equal(cleared.resolvedCityKey, undefined);
   assert.equal(calls.length, 2);
 
-  // 5. Unresolvable lookup (returning null) deletes an existing resolvedCityKey
-  const seededWithKey = {
-    ...makeValidGuide({
-      monumentName: "Null Island",
-      location: { latitude: 0, longitude: 0 },
-    }),
-    resolvedCityKey: "paris|france",
-  };
-  await guideRef.set(seededWithKey);
-  await processGuideCityWrite(
-    uid,
-    guideId,
-    parisData,
-    seededWithKey,
-    firestore,
-    lookup,
-  );
-
-  snap = await guideRef.get();
-  assert.equal(snap.get("resolvedCityKey"), undefined);
+  // 5. Unresolvable lookup (null) deletes an existing resolvedCityKey
+  const nullIsland = { ...makeValidGuide({ monumentName: "Null Island", location: loc(0, 0) }), resolvedCityKey: "paris|france" };
+  const unresolved = await writeAndTrigger(paris, nullIsland);
+  assert.equal(unresolved.resolvedCityKey, undefined);
   assert.equal(calls.length, 3);
 });

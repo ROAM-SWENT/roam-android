@@ -361,244 +361,160 @@ test("isWarmUpRequest accepts only an explicit warmUp: true", () => {
 
 // --- city-resolver.ts unit tests ---
 
-function withMockFetch(t, mockFetch) {
+async function withMockFetch(handler, fn) {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = mockFetch;
-  t.after(() => {
+  globalThis.fetch = handler;
+  try {
+    return await fn();
+  } finally {
     globalThis.fetch = originalFetch;
-  });
+  }
 }
 
-function makeJsonResponse(body, ok = true, status = ok ? 200 : 500) {
-  return {
-    ok,
-    status,
-    json: async () => body,
-  };
-}
+const jsonRes = (body, ok = true, status = ok ? 200 : 500) => ({ ok, status, json: async () => body });
 
-test("extractValidCoordinates accepts in-range finite coordinates including boundaries", () => {
-  const validCases = [
+test("extractValidCoordinates validates finite in-range coordinates and rejects invalid inputs", () => {
+  const valid = [
     { latitude: 0, longitude: 0 },
     { latitude: 90, longitude: 180 },
     { latitude: -90, longitude: -180 },
     { latitude: 46.5197, longitude: 6.6323 },
     { latitude: -33.8688, longitude: 151.2093 },
   ];
-  for (const coords of validCases) {
-    assert.deepEqual(extractValidCoordinates(coords), coords);
-  }
-});
+  for (const coords of valid) assert.deepEqual(extractValidCoordinates(coords), coords);
 
-test("extractValidCoordinates rejects missing, non-object, non-numeric, non-finite, and out-of-range values", () => {
-  const invalidCases = [
-    undefined,
-    null,
-    "46.5,6.6",
-    42,
-    true,
-    {},
-    { latitude: 46.5 },
-    { longitude: 6.6 },
-    { latitude: "46.5", longitude: "6.6" },
-    { latitude: null, longitude: 6.6 },
-    { latitude: Number.NaN, longitude: 6.6 },
-    { latitude: 46.5, longitude: Number.NaN },
-    { latitude: Number.POSITIVE_INFINITY, longitude: 6.6 },
-    { latitude: 46.5, longitude: Number.NEGATIVE_INFINITY },
-    { latitude: -90.0001, longitude: 0 },
-    { latitude: 90.0001, longitude: 0 },
-    { latitude: 0, longitude: -180.0001 },
-    { latitude: 0, longitude: 180.0001 },
+  const invalid = [
+    undefined, null, "46.5,6.6", 42, true, {},
+    { latitude: 46.5 }, { longitude: 6.6 },
+    { latitude: "46.5", longitude: "6.6" }, { latitude: null, longitude: 6.6 },
+    { latitude: Number.NaN, longitude: 6.6 }, { latitude: 46.5, longitude: Number.NaN },
+    { latitude: Number.POSITIVE_INFINITY, longitude: 6.6 }, { latitude: 46.5, longitude: Number.NEGATIVE_INFINITY },
+    { latitude: -90.0001, longitude: 0 }, { latitude: 90.0001, longitude: 0 },
+    { latitude: 0, longitude: -180.0001 }, { latitude: 0, longitude: 180.0001 },
   ];
-  for (const value of invalidCases) {
-    assert.equal(
-      extractValidCoordinates(value),
-      null,
-      `expected null for ${String(value)}`,
-    );
+  for (const value of invalid) {
+    assert.equal(extractValidCoordinates(value), null, `expected null for ${String(value)}`);
   }
 });
 
 test("coarsenCoordinates rounds to 3 decimals and normalizes -0 to 0", () => {
-  assert.deepEqual(coarsenCoordinates({ latitude: 46.5197, longitude: 6.6323 }), {
-    latitude: 46.52,
-    longitude: 6.632,
-  });
-  assert.deepEqual(coarsenCoordinates({ latitude: -33.8688, longitude: -151.2093 }), {
-    latitude: -33.869,
-    longitude: -151.209,
-  });
-
+  for (const [input, expected] of [
+    [{ latitude: 46.5197, longitude: 6.6323 }, { latitude: 46.52, longitude: 6.632 }],
+    [{ latitude: -33.8688, longitude: -151.2093 }, { latitude: -33.869, longitude: -151.209 }],
+  ]) {
+    assert.deepEqual(coarsenCoordinates(input), expected);
+  }
   const nearZero = coarsenCoordinates({ latitude: -0.0001, longitude: -0 });
   assert.equal(Object.is(nearZero.latitude, 0), true);
   assert.equal(Object.is(nearZero.longitude, 0), true);
 });
 
 test("normalizeCityKey trims, lowercases, formats city|country, and rejects blank city", () => {
-  assert.equal(normalizeCityKey("  Lausanne ", " Switzerland  "), "lausanne|switzerland");
-  assert.equal(normalizeCityKey("PARIS", "france"), "paris|france");
-  assert.equal(normalizeCityKey("  Tokyo ", ""), "tokyo");
-  assert.equal(normalizeCityKey("  Tokyo ", "   "), "tokyo");
-  assert.equal(normalizeCityKey("", "Switzerland"), null);
-  assert.equal(normalizeCityKey("   \t ", "Switzerland"), null);
-  assert.equal(normalizeCityKey("   ", ""), null);
+  for (const [city, country, expected] of [
+    ["  Lausanne ", " Switzerland  ", "lausanne|switzerland"],
+    ["PARIS", "france", "paris|france"],
+    ["  Tokyo ", "", "tokyo"],
+    ["  Tokyo ", "   ", "tokyo"],
+    ["", "Switzerland", null],
+    ["   \t ", "Switzerland", null],
+    ["   ", "", null],
+  ]) {
+    assert.equal(normalizeCityKey(city, country), expected);
+  }
 });
 
-test("defaultCityLookup sends User-Agent and accept-language=en and resolves address fallback precedence", async (t) => {
+test("defaultCityLookup sends User-Agent and accept-language=en and resolves address fallback precedence", async () => {
+  const cases = [
+    [{ city: "Lausanne", town: "IgnoredTown", village: "IgnoredVillage", country: "Switzerland" }, { city: "Lausanne", country: "Switzerland" }],
+    [{ city: "   ", town: "Morges", village: "IgnoredVillage", country: "Switzerland" }, { city: "Morges", country: "Switzerland" }],
+    [{ city: "", town: null, village: "Saint-Sulpice", municipality: "IgnoredMuni", country: "Switzerland" }, { city: "Saint-Sulpice", country: "Switzerland" }],
+    [{ municipality: "Ecublens", county: "IgnoredCounty", country: "Switzerland" }, { city: "Ecublens", country: "Switzerland" }],
+    [{ county: "Ouest lausannois", country: "Switzerland" }, { city: "Ouest lausannois", country: "Switzerland" }],
+    [{ city: "Singapore", country: 123 }, { city: "Singapore", country: "" }],
+  ];
   const requests = [];
-  const addressSequence = [
-    { city: "Lausanne", town: "IgnoredTown", village: "IgnoredVillage", country: "Switzerland" },
-    { city: "   ", town: "Morges", village: "IgnoredVillage", country: "Switzerland" },
-    { city: "", town: null, village: "Saint-Sulpice", municipality: "IgnoredMuni", country: "Switzerland" },
-    { municipality: "Ecublens", county: "IgnoredCounty", country: "Switzerland" },
-    { county: "Ouest lausannois", country: "Switzerland" },
-    { city: "Singapore", country: 123 },
-  ];
-
-  let index = 0;
-  withMockFetch(t, async (url, init) => {
-    requests.push({ url: new URL(url.toString()), init });
-    return makeJsonResponse({ address: addressSequence[index++] });
-  });
-
-  const expected = [
-    { city: "Lausanne", country: "Switzerland" },
-    { city: "Morges", country: "Switzerland" },
-    { city: "Saint-Sulpice", country: "Switzerland" },
-    { city: "Ecublens", country: "Switzerland" },
-    { city: "Ouest lausannois", country: "Switzerland" },
-    { city: "Singapore", country: "" },
-  ];
-
-  for (const want of expected) {
-    const got = await defaultCityLookup({ latitude: 46.52, longitude: 6.632 });
-    assert.deepEqual(got, want);
+  for (const [address, expected] of cases) {
+    const got = await withMockFetch(
+      async (url, init) => {
+        requests.push({ url: new URL(url.toString()), init });
+        return jsonRes({ address });
+      },
+      () => defaultCityLookup({ latitude: 46.52, longitude: 6.632 }),
+    );
+    assert.deepEqual(got, expected);
   }
 
-  assert.equal(requests.length, expected.length);
-  const first = requests[0];
-  assert.equal(first.url.origin + first.url.pathname, "https://nominatim.openstreetmap.org/reverse");
-  assert.equal(first.url.searchParams.get("format"), "jsonv2");
-  assert.equal(first.url.searchParams.get("lat"), "46.52");
-  assert.equal(first.url.searchParams.get("lon"), "6.632");
-  assert.equal(first.url.searchParams.get("zoom"), "10");
-  assert.equal(first.url.searchParams.get("accept-language"), "en");
-  assert.equal(first.init?.headers?.["User-Agent"], "RoamAndroid/1.0");
-  assert.ok(first.init?.signal instanceof AbortSignal);
+  assert.equal(requests.length, cases.length);
+  const { url, init } = requests[0];
+  assert.equal(url.origin + url.pathname, "https://nominatim.openstreetmap.org/reverse");
+  for (const [k, v] of [["format", "jsonv2"], ["lat", "46.52"], ["lon", "6.632"], ["zoom", "10"], ["accept-language", "en"]]) {
+    assert.equal(url.searchParams.get(k), v);
+  }
+  assert.equal(init?.headers?.["User-Agent"], "RoamAndroid/1.0");
+  assert.ok(init?.signal instanceof AbortSignal);
 });
 
-test("defaultCityLookup returns null without throwing on HTTP, network, timeout, and JSON failures", async (t) => {
-  const failureMocks = [
-    async () => makeJsonResponse({ error: "rate limited" }, false, 429),
-    async () => {
-      throw new Error("ECONNRESET");
-    },
-    async () => {
-      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
-    },
-    async () => ({
-      ok: true,
-      status: 200,
-      json: async () => {
-        throw new SyntaxError("Unexpected token < in JSON");
-      },
-    }),
-    async () => makeJsonResponse(null),
-    async () => makeJsonResponse({ address: null }),
-    async () => makeJsonResponse({}),
+test("defaultCityLookup returns null without throwing on HTTP, network, timeout, and JSON failures", async () => {
+  const failureHandlers = [
+    async () => jsonRes({ address: { city: "Lausanne", country: "Switzerland" } }, false, 429),
+    async () => { throw new Error("ECONNRESET"); },
+    async () => { throw new DOMException("Timed out", "TimeoutError"); },
+    async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("Bad JSON"); } }),
+    async () => jsonRes(null),
+    async () => jsonRes({ address: null }),
+    async () => jsonRes({}),
   ];
-
-  for (const mock of failureMocks) {
-    withMockFetch(t, mock);
-    const result = await defaultCityLookup({ latitude: 46.52, longitude: 6.632 });
-    assert.equal(result, null);
+  for (const handler of failureHandlers) {
+    assert.equal(
+      await withMockFetch(handler, () => defaultCityLookup({ latitude: 46.52, longitude: 6.632 })),
+      null,
+    );
   }
 });
 
 test("resolveCityKey coarsens coordinates before lookup and handles invalid, null, and rejecting cases", async () => {
   const seenCoords = [];
-  const key = await resolveCityKey({ latitude: 46.5197, longitude: 6.6323 }, async (coords) => {
-    seenCoords.push(coords);
-    return { city: " Lausanne ", country: " Switzerland " };
-  });
-  assert.equal(key, "lausanne|switzerland");
+  assert.equal(
+    await resolveCityKey({ latitude: 46.5197, longitude: 6.6323 }, async (coords) => {
+      seenCoords.push(coords);
+      return { city: " Lausanne ", country: " Switzerland " };
+    }),
+    "lausanne|switzerland",
+  );
   assert.deepEqual(seenCoords, [{ latitude: 46.52, longitude: 6.632 }]);
 
   let calledForInvalid = false;
-  const invalidResult = await resolveCityKey({ latitude: 95, longitude: 6.6 }, async () => {
-    calledForInvalid = true;
-    return { city: "Lausanne", country: "Switzerland" };
-  });
-  assert.equal(invalidResult, null);
-  assert.equal(calledForInvalid, false);
-
   assert.equal(
-    await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => null),
-    null,
-  );
-  assert.equal(
-    await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => ({
-      city: "   ",
-      country: "Switzerland",
-    })),
-    null,
-  );
-  assert.equal(
-    await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => {
-      throw new Error("lookup boom");
+    await resolveCityKey({ latitude: 95, longitude: 6.6 }, async () => {
+      calledForInvalid = true;
+      return { city: "Lausanne", country: "Switzerland" };
     }),
     null,
   );
+  assert.equal(calledForInvalid, false);
+
+  const nullLookups = [
+    async () => null,
+    async () => ({ city: "   ", country: "Switzerland" }),
+    async () => { throw new Error("lookup boom"); },
+  ];
+  for (const lookup of nullLookups) {
+    assert.equal(await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, lookup), null);
+  }
 });
-
-// --- processGuideCityWrite short-circuit unit tests ---
-
-function makeFailOnCallDb() {
-  return {
-    collection() {
-      throw new Error("Firestore should not be touched on a no-op write");
-    },
-  };
-}
 
 test("processGuideCityWrite short-circuits on deletion, unchanged settled coords, and absent coords", async () => {
   let lookupCalls = 0;
-  const stubLookup = async () => {
-    lookupCalls += 1;
-    return { city: "Lausanne", country: "Switzerland" };
-  };
-  const db = makeFailOnCallDb();
+  const stubLookup = async () => { lookupCalls += 1; return { city: "Lausanne", country: "Switzerland" }; };
+  const failDb = { collection() { throw new Error("Firestore should not be touched on a no-op write"); } };
+  const settled = { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland" };
 
-  // Deletion
-  await processGuideCityWrite(
-    "owner-1",
-    "guide-1",
-    { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland" },
-    undefined,
-    db,
-    stubLookup,
-  );
-
-  // Unchanged valid coordinates with existing non-blank resolvedCityKey (loop prevention)
-  await processGuideCityWrite(
-    "owner-1",
-    "guide-1",
-    { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland" },
-    { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland", isFavorite: true },
-    db,
-    stubLookup,
-  );
-
-  // Absent coordinates with absent resolvedCityKey
-  await processGuideCityWrite(
-    "owner-1",
-    "guide-1",
-    { monumentName: "No Location" },
-    { monumentName: "No Location", isFavorite: true },
-    db,
-    stubLookup,
-  );
-
+  for (const [before, after] of [
+    [settled, undefined],
+    [settled, { ...settled, isFavorite: true }],
+    [{ monumentName: "No Location" }, { monumentName: "No Location", isFavorite: true }],
+  ]) {
+    await processGuideCityWrite("owner-1", "guide-1", before, after, failDb, stubLookup);
+  }
   assert.equal(lookupCalls, 0);
 });
