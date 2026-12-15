@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -82,9 +84,6 @@ import com.github.roamswent.roam.ui.theme.photoButtonContainer
 import com.github.roamswent.roam.ui.theme.profileTabActiveContainer
 import com.github.roamswent.roam.ui.theme.profileTabActiveContent
 import com.github.roamswent.roam.ui.theme.secondaryText
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Sharing data rendered below a monument guide. */
@@ -99,7 +98,21 @@ data class MonumentDetailSharingState(
     val isSaving: Boolean = false,
 )
 
-private const val GUIDE_END_SETTLE_MS = 300L
+private val ACTION_SPACING = 8.dp
+
+/**
+ * Whether the end of the guide is reached.
+ *
+ * Showing Continue shrinks the scroll viewport by [continueExtraPx], so once [wasReached] the end
+ * still counts while at most that much remains to scroll. This avoids a show/hide loop, yet hides
+ * Continue again if the user scrolls back up or more content loads below.
+ */
+internal fun isGuideEndReached(
+    canScrollForward: Boolean,
+    remainingScrollPx: Int,
+    wasReached: Boolean,
+    continueExtraPx: Int,
+): Boolean = !canScrollForward || (wasReached && remainingScrollPx <= continueExtraPx)
 
 /**
  * Shows a scrolling [guide] beneath a fixed [image]. The favourite heart is shown when [isFavorite]
@@ -118,7 +131,6 @@ private const val GUIDE_END_SETTLE_MS = 300L
  * monument's own position ([MonumentGuide.monumentLocation]) follows the guide, and tapping it
  * calls [onOpenInExplore] with that position.
  */
-@OptIn(FlowPreview::class)
 @Composable
 fun MonumentDetailScreen(
     image: Painter,
@@ -163,12 +175,20 @@ fun MonumentDetailScreen(
 ) {
   val cornerRadius = 24.dp
   val scrollState = rememberScrollState()
-  var isAtGuideEnd by remember(guide) { mutableStateOf(false) }
-  // Latched once content is stable at the bottom: showing Continue shrinks the viewport, which
-  // would otherwise hide it again. Debouncing ignores content that is still loading below.
-  LaunchedEffect(guide) {
-    snapshotFlow { !scrollState.canScrollForward }.debounce(GUIDE_END_SETTLE_MS).first { it }
-    isAtGuideEnd = true
+  var isAtGuideEnd by remember { mutableStateOf(false) }
+  var continueExtraPx by remember { mutableIntStateOf(0) }
+  val spacingPx = with(LocalDensity.current) { ACTION_SPACING.roundToPx() }
+  // Tracks the live scroll position, so content that loads late or a new guide un-shows Continue.
+  LaunchedEffect(Unit) {
+    snapshotFlow {
+      isGuideEndReached(
+          canScrollForward = scrollState.canScrollForward,
+          remainingScrollPx = scrollState.maxValue - scrollState.value,
+          wasReached = isAtGuideEnd,
+          continueExtraPx = continueExtraPx,
+      )
+    }
+        .collect { isAtGuideEnd = it }
   }
 
   BoxWithConstraints(
@@ -281,12 +301,13 @@ fun MonumentDetailScreen(
                 Modifier.widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .padding(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(ACTION_SPACING),
         ) {
           if (showContinue) {
             MonumentDetailContinueButton(
                 onClick = onBackClick,
                 enabled = !sharingState.isSaving,
+                modifier = Modifier.onSizeChanged { continueExtraPx = it.height + spacingPx },
             )
           }
           MonumentDetailSharingButton(
@@ -565,6 +586,7 @@ private fun MonumentDetailSharingStatus(
 private fun MonumentDetailContinueButton(
     onClick: () -> Unit,
     enabled: Boolean,
+    modifier: Modifier,
 ) {
   MonumentDetailActionButton(
       label = stringResource(R.string.monument_detail_continue),
@@ -574,6 +596,7 @@ private fun MonumentDetailContinueButton(
       containerColor = MaterialTheme.accentContainer,
       contentColor = MaterialTheme.onAccentContainer,
       icon = null,
+      modifier = modifier,
   )
 }
 
@@ -587,11 +610,12 @@ private fun MonumentDetailActionButton(
     containerColor: Color,
     contentColor: Color,
     icon: ImageVector?,
+    modifier: Modifier,
 ) {
   Button(
       onClick = onClick,
       enabled = enabled,
-      modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { this.testTag = testTag },
+      modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { this.testTag = testTag },
       colors =
           ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),
   ) {
@@ -632,6 +656,7 @@ private fun MonumentDetailSharingButton(
           if (isPrimary) MaterialTheme.accentContainer else MaterialTheme.guideCalloutContainer,
       contentColor = if (isPrimary) MaterialTheme.onAccentContainer else MaterialTheme.accentIcon,
       icon = if (state.unavailableBecauseTooFar) null else Icons.Filled.Share,
+      modifier = Modifier,
   )
 }
 

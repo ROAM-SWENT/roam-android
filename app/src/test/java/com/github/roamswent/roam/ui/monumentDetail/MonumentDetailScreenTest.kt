@@ -960,15 +960,18 @@ class MonumentDetailScreenTest {
   }
 
   @Test
-  fun continueButtonStaysOnceTheEndWasReached() {
+  fun continueButtonStaysStableAtTheEndAndHidesWhenScrollingBackUp() {
     setContinueContent(guide = longGuide)
     scrollGuideToEnd()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+
+    settleGuideEnd()
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
 
     composeTestRule.onNodeWithTag(C.Tag.monument_detail_text).performTouchInput { swipeDown() }
     settleGuideEnd()
 
-    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
   }
 
   @Test
@@ -995,10 +998,32 @@ class MonumentDetailScreenTest {
   }
 
   @Test
-  fun continueButtonIsNotShownBeforeTheEndIsSettled() {
-    setContinueContent(guide = shortGuide)
+  fun continueButtonHidesAgainWhenContentGrowsBelow() {
+    var currentGuide by mutableStateOf(shortGuide)
+    composeTestRule.setContent {
+      SampleAppTheme {
+        MonumentDetailScreen(
+            image = ColorPainter(Color.LightGray),
+            guide = currentGuide,
+            onBackClick = {},
+        )
+      }
+    }
+    settleGuideEnd()
+    composeTestRule.onNodeWithTag(C.Tag.monument_detail_continue_button).assertIsDisplayed()
+
+    currentGuide = longGuide
+    settleGuideEnd()
 
     composeTestRule.onAllNodesWithTag(C.Tag.monument_detail_continue_button).assertCountEquals(0)
+  }
+
+  @Test
+  fun guideEndIsReachedOnlyWhenNothingRemainsOrWithinTheContinueHysteresis() {
+    assertTrue(isGuideEndReached(false, 0, wasReached = false, continueExtraPx = 0))
+    assertFalse(isGuideEndReached(true, 40, wasReached = false, continueExtraPx = 100))
+    assertTrue(isGuideEndReached(true, 40, wasReached = true, continueExtraPx = 100))
+    assertFalse(isGuideEndReached(true, 400, wasReached = true, continueExtraPx = 100))
   }
 
   @Test
