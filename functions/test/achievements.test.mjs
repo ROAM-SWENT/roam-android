@@ -9,12 +9,20 @@ import {
   ACHIEVEMENT_CATALOG,
   assertExpectedUidMatches,
   computeActivityCounts,
-  countDistinctCityCells,
+  countDistinctCityKeys,
   isAchievementEarned,
   isWarmUpRequest,
   isValidSavedGuideActivity,
   isValidSharedGuide,
 } from "../lib/achievements.js";
+import {
+  coarsenCoordinates,
+  defaultCityLookup,
+  extractValidCoordinates,
+  normalizeCityKey,
+  resolveCityKey,
+} from "../lib/city-resolver.js";
+import { processGuideCityWrite } from "../lib/index.js";
 
 test("assertExpectedUidMatches allows an omitted or exactly matching expectedUid", () => {
   // Omitted expectedUid stays allowed for older clients.
@@ -36,45 +44,41 @@ test("assertExpectedUidMatches rejects mismatched or non-string expectedUid with
   }
 });
 
-test("countDistinctCityCells returns 0 for empty guides and ignores missing or invalid coordinates", () => {
-  assert.equal(countDistinctCityCells([]), 0);
+test("countDistinctCityKeys returns 0 for empty guides and ignores missing, blank, or non-string keys", () => {
+  assert.equal(countDistinctCityKeys([]), 0);
 
   const invalidGuides = [
     {},
-    { location: null },
-    { location: "46.5,6.6" },
-    { location: {} },
-    { location: { latitude: 46.5 } },
-    { location: { longitude: 6.6 } },
-    { location: { latitude: "46.5", longitude: "6.6" } },
-    { location: { latitude: Number.NaN, longitude: 6.6 } },
-    { location: { latitude: 46.5, longitude: Number.POSITIVE_INFINITY } },
-    { location: { latitude: Number.NEGATIVE_INFINITY, longitude: 6.6 } },
-    { location: { latitude: -90.1, longitude: 0 } },
-    { location: { latitude: 90.1, longitude: 0 } },
-    { location: { latitude: 0, longitude: -180.1 } },
-    { location: { latitude: 0, longitude: 180.1 } },
+    { resolvedCityKey: undefined },
+    { resolvedCityKey: null },
+    { resolvedCityKey: "" },
+    { resolvedCityKey: "   \t\n " },
+    { resolvedCityKey: 42 },
+    { resolvedCityKey: true },
+    { resolvedCityKey: { city: "lausanne" } },
+    { resolvedCityKey: ["lausanne|switzerland"] },
   ];
 
-  assert.equal(countDistinctCityCells(invalidGuides), 0);
+  assert.equal(countDistinctCityKeys(invalidGuides), 0);
 });
 
-test("countDistinctCityCells collapses nearby coordinates into one cell and separates distant cities", () => {
-  const nearbyLausanneGuides = [
-    { location: { latitude: 46.5197, longitude: 6.6323 } },
-    { location: { latitude: 46.5205, longitude: 6.633 } },
-    { location: { latitude: 46.518, longitude: 6.631 } },
+test("countDistinctCityKeys trims, lowercases, and deduplicates canonical city keys", () => {
+  const duplicateCityGuides = [
+    { resolvedCityKey: "lausanne|switzerland" },
+    { resolvedCityKey: "  Lausanne|Switzerland  " },
+    { resolvedCityKey: "LAUSANNE|SWITZERLAND" },
   ];
-  assert.equal(countDistinctCityCells(nearbyLausanneGuides), 1);
+  assert.equal(countDistinctCityKeys(duplicateCityGuides), 1);
 
-  const distantCitiesGuides = [
-    { location: { latitude: 46.5197, longitude: 6.6323 } }, // Lausanne
-    { location: { latitude: 48.8566, longitude: 2.3522 } }, // Paris
-    { location: { latitude: 35.6762, longitude: 139.6503 } }, // Tokyo
-    { location: { latitude: -90, longitude: -180 } }, // valid boundary
-    { location: { latitude: 90, longitude: 180 } }, // valid boundary
+  const distinctCitiesGuides = [
+    { resolvedCityKey: "lausanne|switzerland" },
+    { resolvedCityKey: "morges|switzerland" },
+    { resolvedCityKey: "renens|switzerland" },
+    { resolvedCityKey: "  Paris  " },
+    { resolvedCityKey: "paris" },
+    { resolvedCityKey: "   " },
   ];
-  assert.equal(countDistinctCityCells(distantCitiesGuides), 5);
+  assert.equal(countDistinctCityKeys(distinctCitiesGuides), 4);
 });
 
 test("isValidSavedGuideActivity validates monumentName, confidence, and discoveryDate", () => {
@@ -221,6 +225,7 @@ test("computeActivityCounts aggregates scans, unique monuments, cities, shares, 
       confidence: 0.95,
       discoveryDate: validDate,
       location: { latitude: 48.8584, longitude: 2.2945 },
+      resolvedCityKey: "  Paris|France ",
       shareAudience: "ALL_FRIENDS",
     },
     {
@@ -228,6 +233,7 @@ test("computeActivityCounts aggregates scans, unique monuments, cities, shares, 
       confidence: 0.9,
       discoveryDate: validDate,
       location: { latitude: 48.859, longitude: 2.295 },
+      resolvedCityKey: "paris|france",
       shareAudience: "NONE",
     },
     {
@@ -235,6 +241,7 @@ test("computeActivityCounts aggregates scans, unique monuments, cities, shares, 
       confidence: 0.88,
       discoveryDate: validDate,
       location: { latitude: 46.5226, longitude: 6.6356 },
+      resolvedCityKey: "lausanne|switzerland",
       shareAudience: "SELECTED_FRIENDS",
       sharedWithUids: ["friend-1"],
     },
@@ -243,6 +250,7 @@ test("computeActivityCounts aggregates scans, unique monuments, cities, shares, 
       confidence: 0.85,
       discoveryDate: validDate,
       location: { latitude: 35.6762, longitude: 139.6503 },
+      resolvedCityKey: "tokyo|japan",
       shareAudience: "SELECTED_FRIENDS",
       sharedWithUids: ["owner-1"],
     },
@@ -251,6 +259,7 @@ test("computeActivityCounts aggregates scans, unique monuments, cities, shares, 
       confidence: 0.95,
       discoveryDate: validDate,
       location: { latitude: 40.7128, longitude: -74.006 },
+      resolvedCityKey: "new york|united states",
       shareAudience: "ALL_FRIENDS",
     },
     {
@@ -258,6 +267,7 @@ test("computeActivityCounts aggregates scans, unique monuments, cities, shares, 
       confidence: 0.95,
       discoveryDate: validDate,
       location: { latitude: 51.5072, longitude: -0.1276 },
+      resolvedCityKey: "london|united kingdom",
       shareAudience: "ALL_FRIENDS",
     },
     {},
@@ -347,4 +357,248 @@ test("isWarmUpRequest accepts only an explicit warmUp: true", () => {
   ]) {
     assert.equal(isWarmUpRequest(data), false, `expected false for ${JSON.stringify(data)}`);
   }
+});
+
+// --- city-resolver.ts unit tests ---
+
+function withMockFetch(t, mockFetch) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = mockFetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+}
+
+function makeJsonResponse(body, ok = true, status = ok ? 200 : 500) {
+  return {
+    ok,
+    status,
+    json: async () => body,
+  };
+}
+
+test("extractValidCoordinates accepts in-range finite coordinates including boundaries", () => {
+  const validCases = [
+    { latitude: 0, longitude: 0 },
+    { latitude: 90, longitude: 180 },
+    { latitude: -90, longitude: -180 },
+    { latitude: 46.5197, longitude: 6.6323 },
+    { latitude: -33.8688, longitude: 151.2093 },
+  ];
+  for (const coords of validCases) {
+    assert.deepEqual(extractValidCoordinates(coords), coords);
+  }
+});
+
+test("extractValidCoordinates rejects missing, non-object, non-numeric, non-finite, and out-of-range values", () => {
+  const invalidCases = [
+    undefined,
+    null,
+    "46.5,6.6",
+    42,
+    true,
+    {},
+    { latitude: 46.5 },
+    { longitude: 6.6 },
+    { latitude: "46.5", longitude: "6.6" },
+    { latitude: null, longitude: 6.6 },
+    { latitude: Number.NaN, longitude: 6.6 },
+    { latitude: 46.5, longitude: Number.NaN },
+    { latitude: Number.POSITIVE_INFINITY, longitude: 6.6 },
+    { latitude: 46.5, longitude: Number.NEGATIVE_INFINITY },
+    { latitude: -90.0001, longitude: 0 },
+    { latitude: 90.0001, longitude: 0 },
+    { latitude: 0, longitude: -180.0001 },
+    { latitude: 0, longitude: 180.0001 },
+  ];
+  for (const value of invalidCases) {
+    assert.equal(
+      extractValidCoordinates(value),
+      null,
+      `expected null for ${String(value)}`,
+    );
+  }
+});
+
+test("coarsenCoordinates rounds to 3 decimals and normalizes -0 to 0", () => {
+  assert.deepEqual(coarsenCoordinates({ latitude: 46.5197, longitude: 6.6323 }), {
+    latitude: 46.52,
+    longitude: 6.632,
+  });
+  assert.deepEqual(coarsenCoordinates({ latitude: -33.8688, longitude: -151.2093 }), {
+    latitude: -33.869,
+    longitude: -151.209,
+  });
+
+  const nearZero = coarsenCoordinates({ latitude: -0.0001, longitude: -0 });
+  assert.equal(Object.is(nearZero.latitude, 0), true);
+  assert.equal(Object.is(nearZero.longitude, 0), true);
+});
+
+test("normalizeCityKey trims, lowercases, formats city|country, and rejects blank city", () => {
+  assert.equal(normalizeCityKey("  Lausanne ", " Switzerland  "), "lausanne|switzerland");
+  assert.equal(normalizeCityKey("PARIS", "france"), "paris|france");
+  assert.equal(normalizeCityKey("  Tokyo ", ""), "tokyo");
+  assert.equal(normalizeCityKey("  Tokyo ", "   "), "tokyo");
+  assert.equal(normalizeCityKey("", "Switzerland"), null);
+  assert.equal(normalizeCityKey("   \t ", "Switzerland"), null);
+  assert.equal(normalizeCityKey("   ", ""), null);
+});
+
+test("defaultCityLookup sends User-Agent and accept-language=en and resolves address fallback precedence", async (t) => {
+  const requests = [];
+  const addressSequence = [
+    { city: "Lausanne", town: "IgnoredTown", village: "IgnoredVillage", country: "Switzerland" },
+    { city: "   ", town: "Morges", village: "IgnoredVillage", country: "Switzerland" },
+    { city: "", town: null, village: "Saint-Sulpice", municipality: "IgnoredMuni", country: "Switzerland" },
+    { municipality: "Ecublens", county: "IgnoredCounty", country: "Switzerland" },
+    { county: "Ouest lausannois", country: "Switzerland" },
+    { city: "Singapore", country: 123 },
+  ];
+
+  let index = 0;
+  withMockFetch(t, async (url, init) => {
+    requests.push({ url: new URL(url.toString()), init });
+    return makeJsonResponse({ address: addressSequence[index++] });
+  });
+
+  const expected = [
+    { city: "Lausanne", country: "Switzerland" },
+    { city: "Morges", country: "Switzerland" },
+    { city: "Saint-Sulpice", country: "Switzerland" },
+    { city: "Ecublens", country: "Switzerland" },
+    { city: "Ouest lausannois", country: "Switzerland" },
+    { city: "Singapore", country: "" },
+  ];
+
+  for (const want of expected) {
+    const got = await defaultCityLookup({ latitude: 46.52, longitude: 6.632 });
+    assert.deepEqual(got, want);
+  }
+
+  assert.equal(requests.length, expected.length);
+  const first = requests[0];
+  assert.equal(first.url.origin + first.url.pathname, "https://nominatim.openstreetmap.org/reverse");
+  assert.equal(first.url.searchParams.get("format"), "jsonv2");
+  assert.equal(first.url.searchParams.get("lat"), "46.52");
+  assert.equal(first.url.searchParams.get("lon"), "6.632");
+  assert.equal(first.url.searchParams.get("zoom"), "10");
+  assert.equal(first.url.searchParams.get("accept-language"), "en");
+  assert.equal(first.init?.headers?.["User-Agent"], "RoamAndroid/1.0");
+  assert.ok(first.init?.signal instanceof AbortSignal);
+});
+
+test("defaultCityLookup returns null without throwing on HTTP, network, timeout, and JSON failures", async (t) => {
+  const failureMocks = [
+    async () => makeJsonResponse({ error: "rate limited" }, false, 429),
+    async () => {
+      throw new Error("ECONNRESET");
+    },
+    async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    },
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected token < in JSON");
+      },
+    }),
+    async () => makeJsonResponse(null),
+    async () => makeJsonResponse({ address: null }),
+    async () => makeJsonResponse({}),
+  ];
+
+  for (const mock of failureMocks) {
+    withMockFetch(t, mock);
+    const result = await defaultCityLookup({ latitude: 46.52, longitude: 6.632 });
+    assert.equal(result, null);
+  }
+});
+
+test("resolveCityKey coarsens coordinates before lookup and handles invalid, null, and rejecting cases", async () => {
+  const seenCoords = [];
+  const key = await resolveCityKey({ latitude: 46.5197, longitude: 6.6323 }, async (coords) => {
+    seenCoords.push(coords);
+    return { city: " Lausanne ", country: " Switzerland " };
+  });
+  assert.equal(key, "lausanne|switzerland");
+  assert.deepEqual(seenCoords, [{ latitude: 46.52, longitude: 6.632 }]);
+
+  let calledForInvalid = false;
+  const invalidResult = await resolveCityKey({ latitude: 95, longitude: 6.6 }, async () => {
+    calledForInvalid = true;
+    return { city: "Lausanne", country: "Switzerland" };
+  });
+  assert.equal(invalidResult, null);
+  assert.equal(calledForInvalid, false);
+
+  assert.equal(
+    await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => null),
+    null,
+  );
+  assert.equal(
+    await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => ({
+      city: "   ",
+      country: "Switzerland",
+    })),
+    null,
+  );
+  assert.equal(
+    await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => {
+      throw new Error("lookup boom");
+    }),
+    null,
+  );
+});
+
+// --- processGuideCityWrite short-circuit unit tests ---
+
+function makeFailOnCallDb() {
+  return {
+    collection() {
+      throw new Error("Firestore should not be touched on a no-op write");
+    },
+  };
+}
+
+test("processGuideCityWrite short-circuits on deletion, unchanged settled coords, and absent coords", async () => {
+  let lookupCalls = 0;
+  const stubLookup = async () => {
+    lookupCalls += 1;
+    return { city: "Lausanne", country: "Switzerland" };
+  };
+  const db = makeFailOnCallDb();
+
+  // Deletion
+  await processGuideCityWrite(
+    "owner-1",
+    "guide-1",
+    { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland" },
+    undefined,
+    db,
+    stubLookup,
+  );
+
+  // Unchanged valid coordinates with existing non-blank resolvedCityKey (loop prevention)
+  await processGuideCityWrite(
+    "owner-1",
+    "guide-1",
+    { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland" },
+    { location: { latitude: 46.52, longitude: 6.632 }, resolvedCityKey: "lausanne|switzerland", isFavorite: true },
+    db,
+    stubLookup,
+  );
+
+  // Absent coordinates with absent resolvedCityKey
+  await processGuideCityWrite(
+    "owner-1",
+    "guide-1",
+    { monumentName: "No Location" },
+    { monumentName: "No Location", isFavorite: true },
+    db,
+    stubLookup,
+  );
+
+  assert.equal(lookupCalls, 0);
 });
