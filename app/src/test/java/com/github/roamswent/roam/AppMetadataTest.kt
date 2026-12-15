@@ -11,6 +11,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -93,22 +94,46 @@ class AppMetadataTest {
   fun iconDrawables_inflateSuccessfully_regressionMissingOrBrokenDrawableAssets() {
     assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_background))
     assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground))
+    assertNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_monochrome))
     assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher))
     assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_round))
   }
 
   @Test
-  fun manifest_mainActivityDoesNotDeclareTitleActivityMain_regressionRevertingToTitleActivityMainBreaksLauncherLabel() {
-    val userDir = File(System.getProperty("user.dir") ?: ".")
-    val manifestFile =
+  fun adaptiveIcons_referenceDrawableBackground_regressionColorBackgroundCausesCroppingSeam() {
+    val adaptiveIconPaths =
         listOf(
-                userDir.resolve("app/src/main/AndroidManifest.xml"),
-                userDir.resolve("src/main/AndroidManifest.xml"),
-            )
-            .firstOrNull(File::isFile)
-    checkNotNull(manifestFile) { "AndroidManifest.xml not found" }
+            "res/mipmap-anydpi-v26/ic_launcher.xml",
+            "res/mipmap-anydpi-v26/ic_launcher_round.xml",
+        )
+    for (path in adaptiveIconPaths) {
+      val content = resolveAppMainFile(path).readText()
+      assertTrue(
+          "$path must reference @drawable/ic_launcher_background",
+          content.contains("android:drawable=\"@drawable/ic_launcher_background\""),
+      )
+    }
+  }
 
-    val content = manifestFile.readText()
+  @Test
+  fun foregroundAndMonochromeDrawables_doNotEmbedOuterBackgroundPath_regressionBakedBackgroundCropsIcon() {
+    val layerPaths =
+        listOf(
+            "res/drawable/ic_launcher_foreground.xml",
+            "res/drawable/ic_launcher_monochrome.xml",
+        )
+    for (path in layerPaths) {
+      val content = resolveAppMainFile(path).readText()
+      assertFalse(
+          "$path must not embed the rounded-square background path",
+          content.contains("M232,0"),
+      )
+    }
+  }
+
+  @Test
+  fun manifest_mainActivityDoesNotDeclareTitleActivityMain_regressionRevertingToTitleActivityMainBreaksLauncherLabel() {
+    val content = resolveAppMainFile("AndroidManifest.xml").readText()
     val activityRegex = Regex("""<activity\b([^>]+)>""")
     val mainActivityTag =
         activityRegex
@@ -124,5 +149,16 @@ class AppMetadataTest {
         "MainActivity must not declare android:label=\"@string/title_activity_main\"",
         mainActivityTag.contains("android:label=\"@string/title_activity_main\""),
     )
+  }
+
+  private fun resolveAppMainFile(relativePath: String): File {
+    val userDir = File(System.getProperty("user.dir") ?: ".")
+    val file =
+        listOf(
+                userDir.resolve("app/src/main/$relativePath"),
+                userDir.resolve("src/main/$relativePath"),
+            )
+            .firstOrNull(File::isFile)
+    return checkNotNull(file) { "$relativePath not found" }
   }
 }
