@@ -88,6 +88,7 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
+import com.github.roamswent.roam.model.profile.CachedFriendProfile
 import com.github.roamswent.roam.model.profile.FirestoreFriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendActivity
 import com.github.roamswent.roam.model.profile.FriendActivityRepository
@@ -3098,6 +3099,7 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val friendProfileRepository = mockk<FriendProfileRepository>()
     val wishlistRepository = mockk<WishlistRepository>()
+    every { friendProfileRepository.getCachedProfile("friend-uid") } returns CachedFriendProfile()
     coEvery { friendProfileRepository.getProfile("friend-uid") } returns
         PublicProfile("friend-uid", "Alice")
     coEvery { friendProfileRepository.getAcceptedFriendCount("friend-uid") } returns 0
@@ -3142,6 +3144,7 @@ class MainActivityNavigationTest {
   fun friendProfileShowsRecentActivityAfterRetry() {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val friendProfileRepository = mockk<FriendProfileRepository>()
+    every { friendProfileRepository.getCachedProfile("friend-uid") } returns CachedFriendProfile()
     coEvery { friendProfileRepository.getProfile("friend-uid") } returns
         PublicProfile("friend-uid", "Alice")
     coEvery { friendProfileRepository.getAcceptedFriendCount("friend-uid") } returns 0

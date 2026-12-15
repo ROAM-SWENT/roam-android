@@ -6,6 +6,7 @@
 package com.github.roamswent.roam.ui.profile
 
 import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.profile.CachedFriendProfile
 import com.github.roamswent.roam.model.profile.FriendActivity
 import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
@@ -16,6 +17,7 @@ import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -88,7 +90,7 @@ class FriendProfileViewModelTest {
   fun reloadCancelsInitialInFlightLoad() = runTest {
     val started = CompletableDeferred<Unit>()
     val cancelled = CompletableDeferred<Unit>()
-    val repository = mockk<FriendProfileRepository>(relaxed = true)
+    val repository = emptyRepository()
     var calls = 0
     val data = FriendProfileData(PublicProfile("friend-1", "Alice"))
     coEvery { repository.getProfile("friend-1") } coAnswers
@@ -705,7 +707,7 @@ class FriendProfileViewModelTest {
     val entry = FriendShowcaseEntry("guide-1", "Tower", "")
     val showcase = CompletableDeferred<List<FriendShowcaseEntry>>()
     val count = CompletableDeferred<Int>()
-    val repository = mockk<FriendProfileRepository>()
+    val repository = emptyRepository()
     coEvery { repository.getProfile("friend-1") } returns profile
     coEvery { repository.getShowcase("friend-1") } coAnswers { showcase.await() }
     coEvery { repository.getAcceptedFriendCount("friend-1") } coAnswers { count.await() }
@@ -730,7 +732,7 @@ class FriendProfileViewModelTest {
   @Test
   fun friendCountFailureLeavesOnlyTheCountUnknown() = runTest {
     val profile = PublicProfile("friend-1", "Alice")
-    val repository = mockk<FriendProfileRepository>()
+    val repository = emptyRepository()
     coEvery { repository.getProfile("friend-1") } returns profile
     coEvery { repository.getShowcase("friend-1") } returns emptyList()
     coEvery { repository.getAcceptedFriendCount("friend-1") } throws IllegalStateException("down")
@@ -748,7 +750,7 @@ class FriendProfileViewModelTest {
   fun showcaseFailureKeepsTheProfileAndCanBeRetried() = runTest {
     val profile = PublicProfile("friend-1", "Alice")
     val entry = FriendShowcaseEntry("guide-1", "Tower", "")
-    val repository = mockk<FriendProfileRepository>()
+    val repository = emptyRepository()
     coEvery { repository.getProfile("friend-1") } returns profile
     coEvery { repository.getAcceptedFriendCount("friend-1") } returns 2
     coEvery { repository.getShowcase("friend-1") } throws
@@ -768,10 +770,135 @@ class FriendProfileViewModelTest {
     coVerify(exactly = 1) { repository.getProfile("friend-1") }
   }
 
+  @Test
+  fun cachedProfileIsShownAtOnceThenRefreshed() = runTest {
+    val old = FriendShowcaseEntry("old", "Old", "", wishlistKey = "old")
+    val new = FriendShowcaseEntry("new", "New", "", wishlistKey = "new")
+    val refresh = CompletableDeferred<Unit>()
+    val repository = cachedRepository(listOf(old))
+    coEvery { repository.getProfile("friend-1") } coAnswers
+        {
+          refresh.await()
+          PublicProfile("friend-1", "Alicia")
+        }
+    coEvery { repository.getAcceptedFriendCount("friend-1") } coAnswers
+        {
+          refresh.await()
+          8
+        }
+    coEvery { repository.getShowcase("friend-1") } coAnswers
+        {
+          refresh.await()
+          listOf(new)
+        }
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } returns true
+    val viewModel = createViewModel(repository, wishlist)
+
+    assertEquals("Alice", viewModel.uiState.value.profile?.username)
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals(7, viewModel.uiState.value.friendCount)
+    advanceUntilIdle()
+    assertEquals(listOf(old.copy(isWishlisted = true)), viewModel.showcase)
+
+    refresh.complete(Unit)
+    advanceUntilIdle()
+    assertEquals("Alicia", viewModel.uiState.value.profile?.username)
+    assertEquals(8, viewModel.uiState.value.friendCount)
+    assertEquals(listOf(new.copy(isWishlisted = true)), viewModel.showcase)
+  }
+
+  @Test
+  fun failedRefreshKeepsWhatWasCached() = runTest {
+    val entry = FriendShowcaseEntry("old", "Old", "")
+    val repository = cachedRepository(listOf(entry))
+    val failure = IllegalStateException("offline")
+    coEvery { repository.getProfile("friend-1") } throws failure
+    coEvery { repository.getAcceptedFriendCount("friend-1") } throws failure
+    coEvery { repository.getShowcase("friend-1") } throws failure
+    val viewModel = createViewModel(repository)
+
+    advanceUntilIdle()
+
+    assertEquals("Alice", viewModel.uiState.value.profile?.username)
+    assertEquals(null, viewModel.uiState.value.error)
+    assertEquals(7, viewModel.uiState.value.friendCount)
+    assertEquals(listOf(entry), viewModel.showcase)
+  }
+
+  @Test
+  fun refreshClearsTheCachedShowcaseTheUserMayNoLongerSee() = runTest {
+    val repository = cachedRepository(listOf(FriendShowcaseEntry("old", "Old", "")))
+    coEvery { repository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    coEvery { repository.getShowcase("friend-1") } returns emptyList()
+    val viewModel = createViewModel(repository)
+
+    advanceUntilIdle()
+
+    assertTrue(viewModel.showcase.isEmpty())
+  }
+
+  @Test
+  fun profileThatIsGoneReplacesTheCachedOne() = runTest {
+    val repository = cachedRepository(emptyList())
+    coEvery { repository.getProfile("friend-1") } returns null
+    val viewModel = createViewModel(repository)
+
+    advanceUntilIdle()
+
+    assertEquals(null, viewModel.uiState.value.profile)
+    assertTrue(viewModel.uiState.value.error is IllegalStateException)
+  }
+
+  @Test
+  fun wishlistTapDuringTheRefreshIsNotUndoneByAnOlderRead() = runTest {
+    val entry = FriendShowcaseEntry("guide-1", "Tower", "", wishlistKey = "Q243")
+    val repository = cachedRepository(listOf(entry))
+    coEvery { repository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    val refresh = CompletableDeferred<Unit>()
+    coEvery { repository.getShowcase("friend-1") } coAnswers
+        {
+          refresh.await()
+          listOf(entry)
+        }
+    val secondRead = CompletableDeferred<Boolean>()
+    var reads = 0
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted("Q243") } coAnswers
+        {
+          if (reads++ == 0) false else secondRead.await()
+        }
+    coEvery { wishlist.addToWishlist(any()) } coAnswers { firstArg() }
+    val viewModel = createViewModel(repository, wishlist)
+    advanceUntilIdle()
+    refresh.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(2, reads)
+
+    viewModel.toggleWishlist("guide-1")
+    secondRead.complete(false)
+    advanceUntilIdle()
+
+    assertTrue(viewModel.showcase.single().isWishlisted)
+  }
+
+  private fun cachedRepository(showcase: List<FriendShowcaseEntry>) =
+      emptyRepository().apply {
+        every { getCachedProfile("friend-1") } returns
+            CachedFriendProfile(PublicProfile("friend-1", "Alice"), showcase, 7)
+      }
+
   private fun pendingProfileRepository(
       profile: CompletableDeferred<PublicProfile?> = CompletableDeferred()
   ): FriendProfileRepository =
-      mockk(relaxed = true) { coEvery { getProfile("friend-1") } coAnswers { profile.await() } }
+      emptyRepository().apply { coEvery { getProfile("friend-1") } coAnswers { profile.await() } }
+
+  /** A repository without cached data, showcase or friends, whose profile must be stubbed. */
+  private fun emptyRepository(): FriendProfileRepository = mockk {
+    every { getCachedProfile("friend-1") } returns CachedFriendProfile()
+    coEvery { getShowcase("friend-1") } returns emptyList()
+    coEvery { getAcceptedFriendCount("friend-1") } returns 0
+  }
 
   private fun createViewModel(
       repository: FriendProfileRepository,

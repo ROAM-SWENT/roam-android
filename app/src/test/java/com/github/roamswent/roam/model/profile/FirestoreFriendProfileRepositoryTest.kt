@@ -725,6 +725,66 @@ class FirestoreFriendProfileRepositoryTest {
     assertTrue(result.showcase.isEmpty())
   }
 
+  @Test
+  fun keepsWhatWasLoadedForTheUserWhoLoadedItOnly() = runTest {
+    val profile = PublicProfile("friend-1", "Alice")
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns profile
+    val user = mockk<FirebaseUser>()
+    val auth = mockk<FirebaseAuth>()
+    every { auth.currentUser } returns user
+    every { user.uid } returns "viewer-1"
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            auth = auth,
+            functions = friendCountFunctions(count = 5),
+        )
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-1"))
+
+    repository.getFriendProfile("friend-1")
+
+    assertEquals(
+        CachedFriendProfile(profile, showcase = emptyList(), acceptedFriendCount = 5),
+        repository.getCachedProfile("friend-1"),
+    )
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-2"))
+
+    every { user.uid } returns "viewer-2"
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-1"))
+
+    every { auth.currentUser } returns null
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-1"))
+  }
+
+  @Test
+  fun losingAccessToTheShowcaseClearsTheOneKept() = runTest {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns listOf("guide-1")
+    every { snapshot.getBoolean("shareGuides") } returns false
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva"))
+    val document = mockk<DocumentReference>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+    val repository = repository(document = document)
+    repository.getShowcase("friend-1")
+    assertEquals("Tower", repository.getCachedProfile("friend-1").showcase?.single()?.title)
+
+    every { document.get() } returns
+        Tasks.forException(
+            FirebaseFirestoreException(
+                "Denied",
+                FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            )
+        )
+    repository.getShowcase("friend-1")
+
+    assertEquals(
+        emptyList<FriendShowcaseEntry>(),
+        repository.getCachedProfile("friend-1").showcase,
+    )
+  }
+
   private data class LoadedProfile(
       val profile: PublicProfile,
       val showcase: List<FriendShowcaseEntry>,
@@ -818,6 +878,7 @@ class FirestoreFriendProfileRepositoryTest {
     val auth = mockk<FirebaseAuth>()
     val user = mockk<FirebaseUser>()
     every { auth.currentUser } returns user
+    every { user.uid } returns "viewer-1"
     return auth
   }
 

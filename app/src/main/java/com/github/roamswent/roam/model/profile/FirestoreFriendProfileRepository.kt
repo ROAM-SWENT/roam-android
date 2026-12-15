@@ -11,6 +11,7 @@ import com.github.roamswent.roam.model.monument.WikidataId
 import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -35,17 +36,31 @@ class FirestoreFriendProfileRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     functions: FirebaseFunctions? = null,
 ) : FriendProfileRepository {
+  private val cache = FriendProfileCache()
+
   private val functionsInstance by lazy {
     functions ?: FirebaseFunctions.getInstance(auth.app, FUNCTIONS_REGION)
   }
 
+  override fun getCachedProfile(friendUid: String): CachedFriendProfile =
+      auth.currentUser?.let { cache.get(it.uid, friendUid) } ?: CachedFriendProfile()
+
   override suspend fun getProfile(friendUid: String): PublicProfile? {
-    requireFriendRead(friendUid)
-    return publicProfileRepository.getProfile(friendUid)
+    val viewerUid = requireFriendRead(friendUid)
+    return publicProfileRepository.getProfile(friendUid).also { profile ->
+      cache.update(viewerUid, friendUid) { it.copy(profile = profile) }
+    }
   }
 
   override suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry> {
-    requireFriendRead(friendUid)
+    val viewerUid = requireFriendRead(friendUid)
+    // A showcase the user may no longer see loads as empty, which also clears the one kept.
+    return loadShowcase(friendUid).also { showcase ->
+      cache.update(viewerUid, friendUid) { it.copy(showcase = showcase) }
+    }
+  }
+
+  private suspend fun loadShowcase(friendUid: String): List<FriendShowcaseEntry> {
     val selection =
         try {
           selectionDocument(friendUid).get().await()
@@ -160,7 +175,13 @@ class FirestoreFriendProfileRepository(
           .document(SHOWCASE_DOCUMENT)
 
   override suspend fun getAcceptedFriendCount(friendUid: String): Int {
-    requireFriendRead(friendUid)
+    val viewerUid = requireFriendRead(friendUid)
+    return loadAcceptedFriendCount(friendUid).also { count ->
+      cache.update(viewerUid, friendUid) { it.copy(acceptedFriendCount = count) }
+    }
+  }
+
+  private suspend fun loadAcceptedFriendCount(friendUid: String): Int {
     val result =
         try {
           functionsInstance
@@ -179,14 +200,15 @@ class FirestoreFriendProfileRepository(
     return count.toInt()
   }
 
-  private fun requireFriendRead(friendUid: String) {
-    requireCurrentUser()
+  /** Checks that [friendUid] can be read and returns the UID of the signed-in user. */
+  private fun requireFriendRead(friendUid: String): String {
+    val viewerUid = requireCurrentUser().uid
     require(friendUid.isNotBlank()) { "A friend user ID is required." }
+    return viewerUid
   }
 
-  private fun requireCurrentUser() {
-    checkNotNull(auth.currentUser) { "A signed-in user is required." }
-  }
+  private fun requireCurrentUser(): FirebaseUser =
+      checkNotNull(auth.currentUser) { "A signed-in user is required." }
 
   private fun Any?.asStringList(): List<String> =
       (this as? List<*>)?.filterIsInstance<String>().orEmpty()

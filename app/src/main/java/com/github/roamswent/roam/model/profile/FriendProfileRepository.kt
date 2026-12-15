@@ -59,6 +59,12 @@ data class FriendShowcaseEntry(
  * on its own, so a slow or failing one does not hold back the others.
  */
 interface FriendProfileRepository {
+  /**
+   * Returns at once what the signed-in user last loaded of [friendUid]'s profile since the app
+   * started. It may be out of date, so it must only be shown until the fresh parts are loaded.
+   */
+  fun getCachedProfile(friendUid: String): CachedFriendProfile = CachedFriendProfile()
+
   /** Loads [friendUid]'s public profile, or null when they have none. */
   suspend fun getProfile(friendUid: String): PublicProfile?
 
