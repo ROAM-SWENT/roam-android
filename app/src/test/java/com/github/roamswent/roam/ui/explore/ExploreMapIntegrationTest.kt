@@ -1815,6 +1815,68 @@ class ExploreMapIntegrationTest {
 
   @Test
   @Config(qualifiers = "w480dp-h900dp")
+  fun nearbyRowFallsBackToCollectedWhenAnUnnamedScannerDisappears() {
+    grantAndroidLocation()
+    val tower = monument.copy(wikidataId = nearbyTower.id)
+    val scanner = ExploreFriendMonuments("alice", PublicProfile("alice", "   "), listOf(tower))
+    val friends = MutableStateFlow(listOf(scanner))
+    showExplore(
+        tower,
+        friendPins = friends,
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower))),
+    )
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+    val row = hasText(nearbyTower.name) and hasClickAction()
+    composeTestRule.onNode(row and hasText("Scanned by Friend")).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { friends.value = emptyList() }
+    composeTestRule.onNode(row and hasText("In your collection")).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Scanned by Friend").assertDoesNotExist()
+  }
+
+  @Test
+  @Config(qualifiers = "w480dp-h900dp")
+  fun cancelledDragRestoresSingleNearbyRowAndKeepsHeaderClickable() {
+    grantAndroidLocation()
+    showExplore(
+        monument,
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower))),
+    )
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+    val sheet = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_sheet)
+    val original = sheet.getUnclippedBoundsInRoot()
+    val header = composeTestRule.onNodeWithText("Near you")
+    header.performTouchInput {
+      down(center)
+      moveBy(Offset(0f, -96.dp.toPx()))
+      cancel()
+    }
+    assertEquals(original, sheet.getUnclippedBoundsInRoot())
+    composeTestRule.onNodeWithText(nearbyTower.name).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Expand Nearby recommendations").performClick()
+    composeTestRule
+        .onNodeWithContentDescription("Return to compact Nearby recommendations")
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun idleNearbyShowsLoadingOnlyUntilRowsAreAvailable() {
+    fun feedback(empty: Boolean) =
+        nearbyFeedback(
+            state = NearbyLandmarksState.Idle,
+            permissionGranted = true,
+            locationLoading = false,
+            location = coordinates,
+            isOnline = true,
+            refreshing = false,
+            empty = empty,
+        )
+    assertEquals(NearbyFeedback.LOADING, feedback(empty = true))
+    assertEquals(null, feedback(empty = false))
+  }
+
+  @Test
+  @Config(qualifiers = "w480dp-h900dp")
   fun nearbyRowsFollowShareUpdatesAndKeepSecondaryPersonalStatuses() {
     grantAndroidLocation()
     val tower = monument.copy(wikidataId = nearbyTower.id)
