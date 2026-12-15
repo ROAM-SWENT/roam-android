@@ -18,8 +18,8 @@ class ProximityPolicyTest {
       )
 
   @Test
-  fun thresholdIsOneKilometer() {
-    assertEquals(1_000.0, ProximityPolicy.MAX_DISTANCE_METERS, 0.0)
+  fun thresholdIsTwoKilometers() {
+    assertEquals(2_000.0, ProximityPolicy.MAX_DISTANCE_METERS, 0.0)
   }
 
   @Test
@@ -29,12 +29,17 @@ class ProximityPolicyTest {
 
   @Test
   fun positionJustInsideThresholdIsNear() {
-    assertTrue(ProximityPolicy.isNear(northOf(monument, 990.0), monument))
+    assertTrue(ProximityPolicy.isNear(northOf(monument, 1_990.0), monument))
+  }
+
+  @Test
+  fun positionBetweenTheOldAndNewThresholdIsNear() {
+    assertTrue(ProximityPolicy.isNear(northOf(monument, 1_500.0), monument))
   }
 
   @Test
   fun positionJustOutsideThresholdIsNotNear() {
-    assertFalse(ProximityPolicy.isNear(northOf(monument, 1_010.0), monument))
+    assertFalse(ProximityPolicy.isNear(northOf(monument, 2_010.0), monument))
   }
 
   @Test
@@ -46,15 +51,15 @@ class ProximityPolicyTest {
   fun checkIsNearWithinThreshold() {
     assertEquals(
         ProximityResult.Near,
-        ProximityPolicy.check(northOf(monument, 990.0), monument),
+        ProximityPolicy.check(northOf(monument, 1_990.0), monument),
     )
   }
 
   @Test
   fun checkIsTooFarBeyondThresholdAndKeepsTheDistance() {
-    val result = ProximityPolicy.check(northOf(monument, 1_500.0), monument)
+    val result = ProximityPolicy.check(northOf(monument, 2_500.0), monument)
     assertTrue(result is ProximityResult.TooFar)
-    assertEquals(1_500.0, (result as ProximityResult.TooFar).distanceMeters, 1e-6)
+    assertEquals(2_500.0, (result as ProximityResult.TooFar).distanceMeters, 1e-6)
   }
 
   @Test
@@ -74,7 +79,7 @@ class ProximityPolicyTest {
 
   @Test
   fun checkAgreesWithIsNear() {
-    listOf(0.0, 500.0, 999.0, 1_001.0, 5_000.0).forEach { meters ->
+    listOf(0.0, 500.0, 1_999.0, 2_001.0, 5_000.0).forEach { meters ->
       val observed = northOf(monument, meters)
       assertEquals(
           "at $meters m",

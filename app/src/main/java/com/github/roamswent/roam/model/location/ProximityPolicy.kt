@@ -8,7 +8,7 @@ package com.github.roamswent.roam.model.location
 object ProximityPolicy {
 
   /** Largest distance, in metres, at which an observed position still counts as near. */
-  const val MAX_DISTANCE_METERS = 1_000.0
+  const val MAX_DISTANCE_METERS = 2_000.0
 
   /** Whether [observed] is within [MAX_DISTANCE_METERS] of [monument], boundary included. */
   fun isNear(observed: Coordinates, monument: Coordinates): Boolean =

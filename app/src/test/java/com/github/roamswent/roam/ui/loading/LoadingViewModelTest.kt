@@ -1456,6 +1456,19 @@ class LoadingViewModelTest {
       }
 
   @Test
+  fun visitBetweenOneAndTwoKilometersAwayIsStillRecorded() =
+      runTest(dispatcher) {
+        coEvery { repository.guideFor(request) } returns
+            guide().copy(location = scanLocation, monumentLocation = monumentOneAndAHalfKmAway)
+        val viewModel = viewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(listOf(MonumentKey.of(monumentOneAndAHalfKmAway)), leaderboard.recorded)
+        assertNull(viewModel.exploreUnavailableReason.value)
+      }
+
+  @Test
   fun verifiedVisitIsRecordedOnlyAfterTheSaveSucceeds() =
       runTest(dispatcher) {
         val saveGate = CompletableDeferred<Unit>()
@@ -1779,6 +1792,8 @@ class LoadingViewModelTest {
     val farMonumentLocation = Coordinates(48.8584, 2.2945)
     /** A monument position about 420 m north of [scanLocation], so near, in a distant cell. */
     val nearMonumentInAnotherCell = Coordinates(41.8940, 12.4922)
+    /** A monument position about 1 500 m north of [scanLocation]: near only within 2 km. */
+    val monumentOneAndAHalfKmAway = Coordinates(41.9037, 12.4922)
   }
 
   private fun guide() =
