@@ -16,6 +16,7 @@ import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
+import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
@@ -95,6 +96,8 @@ data class ExploreFriendMonuments(
     val profile: PublicProfile?,
     val monuments: List<ExploreMonument>,
     val scanDates: Map<String, Long> = emptyMap(),
+    /** Explicit recipient selections, distinct from audience-wide friend scans. */
+    val directShareIds: Set<String> = emptySet(),
 )
 
 /**
@@ -208,17 +211,22 @@ class ExploreViewModel(
         var profileLoaded = false
         monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
           val monuments = withContext(mapComputationDispatcher) { guides.toExploreMonuments() }
+          val directShareIds = mutableSetOf<String>()
           val scanDates = buildMap {
             for (guide in guides) {
-              val date = guide.discoveryDate
-              if (guide.location != null && date != null) put(guide.id, date)
+              if (guide.location == null) continue
+              guide.discoveryDate?.let { put(guide.id, it) }
+              if (guide.shareSettings.audience == ShareAudience.SELECTED_FRIENDS)
+                  directShareIds.add(guide.id)
             }
           }
-          emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
+          val snapshot =
+              ExploreFriendMonuments(ownerUid, profile, monuments, scanDates, directShareIds)
+          emit(Result.success(snapshot))
           if (!profileLoaded && monuments.isNotEmpty()) {
             profileLoaded = true
             profile = loadFriendProfile(ownerUid)
-            emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
+            emit(Result.success(snapshot.copy(profile = profile)))
           }
         }
       }

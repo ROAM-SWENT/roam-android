@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -124,11 +125,18 @@ internal fun ExploreNearbyPreview(
 
 /** Formats a distance consistently in the marker preview and Nearby recommendations. */
 @Composable
-internal fun nearbyDistanceLabel(distance: Double): String =
+internal fun nearbyDistanceLabel(distance: Double, compact: Boolean = false): String =
     if (distance < METRES_PER_KILOMETRE) {
-      stringResource(R.string.explore_nearby_distance_metres, distance.roundToInt())
+      stringResource(
+          if (compact) R.string.explore_nearby_metres else R.string.explore_nearby_distance_metres,
+          distance.roundToInt(),
+      )
     } else {
-      stringResource(R.string.explore_nearby_distance_kilometres, distance / METRES_PER_KILOMETRE)
+      stringResource(
+          if (compact) R.string.explore_nearby_kilometres
+          else R.string.explore_nearby_distance_kilometres,
+          distance / METRES_PER_KILOMETRE,
+      )
     }
 
 /** Displays Nearby search feedback and offers a retry for failed searches while online. */
@@ -147,12 +155,7 @@ internal fun ExploreNearbyStatus(
         is NearbyLandmarksState.Loaded ->
             if (state.landmarks.isEmpty()) R.string.explore_nearby_empty else return
         is NearbyLandmarksState.Failed ->
-            when {
-              !isOnline -> R.string.explore_nearby_offline
-              state.reason == NearbyLandmarksFailure.NETWORK ->
-                  R.string.explore_nearby_network_error
-              else -> R.string.explore_nearby_service_error
-            }
+            if (isOnline) state.feedback.message else R.string.explore_nearby_offline
       }
   Surface(
       modifier = modifier.padding(horizontal = EXPLORE_PREVIEW_PADDING, vertical = 8.dp),

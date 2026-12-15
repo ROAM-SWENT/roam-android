@@ -1,3 +1,4 @@
+<!-- Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com> -->
 <!-- Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com> -->
 <!-- Co-authored-by: Codex <codex@openai.com> -->
 <resources>
@@ -590,10 +591,26 @@
     <string name="explore_nearby_title">Près de vous</string>
     <string name="explore_nearby_refresh">Actualiser les monuments à proximité</string>
     <string name="explore_nearby_collected">Dans votre collection</string>
-    <string name="explore_nearby_not_scanned">Pas encore scanné</string>
+    <string name="explore_nearby_discover">À découvrir</string>
+    <string name="explore_nearby_liked">Aimé · dans votre collection</string>
+    <string name="explore_nearby_shared">Partagé par %1$s</string>
+    <string name="explore_nearby_scanned">Scanné par %1$s</string>
+    <string name="explore_nearby_range">Dans un rayon de %1$.0f km</string>
+    <string name="explore_nearby_metres">%1$d m</string>
+    <string name="explore_nearby_kilometres">%1$.1f km</string>
+    <string name="explore_nearby_empty_hint">Explorez un peu plus loin ou revenez plus tard pour trouver des monuments à scanner.</string>
+    <string name="explore_nearby_retry_hint">Vérifiez votre connexion et réessayez.</string>
+    <string name="explore_nearby_retry">Réessayer</string>
+    <string name="explore_nearby_unavailable">Recherche à proximité indisponible</string>
+    <plurals name="explore_nearby_friends">
+        <item quantity="one">Scanné par %1$s et %2$d ami</item>
+        <item quantity="many">Scanné par %1$s et %2$d amis</item>
+        <item quantity="other">Scanné par %1$s et %2$d amis</item>
+    </plurals>
     <plurals name="explore_nearby_radius">
-        <item quantity="one">%1$d monument · rayon de recherche de %2$.0f km</item>
-        <item quantity="other">%1$d monuments · rayon de recherche de %2$.0f km</item>
+        <item quantity="one">%1$d monument dans un rayon de %2$.0f km</item>
+        <item quantity="many">%1$d monuments dans un rayon de %2$.0f km</item>
+        <item quantity="other">%1$d monuments dans un rayon de %2$.0f km</item>
     </plurals>
     <string name="loading_collection">Chargement de votre collection…</string>
     <string name="loading_shared_monuments">Chargement des partages de vos amis…</string>

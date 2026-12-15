@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -86,8 +87,93 @@ internal class ExploreFilterPreferences(
   }
 }
 
-/** A nearby recommendation annotated with its membership in the user's collection. */
-internal data class ExploreNearbyEntry(val landmark: NearbyLandmark, val scanned: Boolean)
+/** Primary row treatment, in display priority order. */
+internal enum class NearbyStatus {
+  FRIENDS,
+  SHARED,
+  WISHLIST,
+  LIKED,
+  COLLECTED,
+  NEW,
+}
+
+/** Unfiltered relationships for a result, independent of which map markers are visible. */
+internal data class ExploreNearbyEntry(
+    val landmark: NearbyLandmark,
+    val scanned: Boolean,
+    val liked: Boolean = false,
+    val wishlisted: Boolean = false,
+    val scanners: List<ExploreFriendMonuments> = emptyList(),
+    val sender: ExploreFriendMonuments? = null,
+) {
+  val status =
+      when {
+        scanners.isNotEmpty() -> NearbyStatus.FRIENDS
+        sender != null -> NearbyStatus.SHARED
+        wishlisted -> NearbyStatus.WISHLIST
+        liked -> NearbyStatus.LIKED
+        scanned -> NearbyStatus.COLLECTED
+        else -> NearbyStatus.NEW
+      }
+  val avatars = if (scanners.isEmpty()) listOfNotNull(sender) else scanners.take(MAX_AVATARS)
+
+  private companion object {
+    const val MAX_AVATARS = 2
+  }
+}
+
+/** Index by QID, resolving legacy pins only if the map match identifies one result. */
+private fun List<NearbyLandmark>.recommendations(
+    guides: List<Guide>,
+    personal: List<ExploreMonument>,
+    friends: List<ExploreFriendMonuments>,
+    wishes: List<ExploreWishlistPin>,
+): List<ExploreNearbyEntry> {
+  val resultIds = mapTo(hashSetOf()) { it.id }
+  // Modern snapshots only need an ID lookup. Build the legacy index on the first missing QID.
+  val candidates by
+      lazy(LazyThreadSafetyMode.NONE) {
+        groupBy({ normalizedMapName(it.name) }, { it.toExploreMonument() })
+      }
+  fun ExploreMonument.resultId() =
+      if (wikidataId != null) wikidataId.takeIf(resultIds::contains)
+      else candidates[normalizedMapName(name)]?.singleOrNull(::matchesMapMonument)?.wikidataId
+
+  val legacy = buildMap {
+    for (pin in personal) {
+      if (pin.wikidataId == null) pin.resultId()?.let { put(pin.guideId, it) }
+    }
+  }
+  val collected = mutableSetOf<String>()
+  val liked = mutableSetOf<String>()
+  for (guide in guides) {
+    val id = guide.wikidataId ?: legacy[guide.id] ?: continue
+    if (id !in resultIds) continue
+    collected.add(id)
+    if (guide.isFavorite) liked.add(id)
+  }
+  val saved = wishes.mapNotNullTo(hashSetOf()) { it.monument.resultId() }
+  val scans = mutableMapOf<String, MutableList<ExploreFriendMonuments>>()
+  val senders = mutableMapOf<String, ExploreFriendMonuments>()
+  for (friend in friends) {
+    val seen = mutableSetOf<String>()
+    for (pin in friend.monuments) {
+      val id = pin.resultId() ?: continue
+      if (pin.guideId in friend.directShareIds) senders.putIfAbsent(id, friend)
+      else if (seen.add(id)) scans.getOrPut(id) { mutableListOf() }.add(friend)
+    }
+  }
+  return map {
+    ExploreNearbyEntry(
+        it,
+        scanned = it.id in collected,
+        liked = it.id in liked,
+        wishlisted = it.id in saved,
+        scanners = scans[it.id].orEmpty(),
+        sender = senders[it.id],
+    )
+  }
+}
 
 /** Indicates whether a Friends snapshot is pending, confirmed, or incomplete due to an error. */
 internal enum class ExploreFriendsStatus {
@@ -202,12 +288,16 @@ internal fun filterExploreMap(
   val includePersonal = selection.includes(ExploreFilter.MINE)
   val includeFriends = selection.includes(ExploreFilter.FRIENDS)
   val includeWishlist = wishlist.isNotEmpty() && selection.includes(ExploreFilter.WISHLIST)
-  val allPersonal =
-      if (includePersonal || includeWishlist) guides.toExploreMonuments() else emptyList()
   val landmarks = nearby.shownLandmarks()
-  val wishes =
-      if (includeWishlist) wishlist.resolveExploreWishlistPins(allPersonal, friends, landmarks)
+  val hasNearby = selection.includes(ExploreFilter.NEARBY) && landmarks.isNotEmpty()
+  val allPersonal =
+      if (includePersonal || includeWishlist || hasNearby) guides.toExploreMonuments()
       else emptyList()
+  val allWishes =
+      if (includeWishlist || (hasNearby && wishlist.isNotEmpty()))
+          wishlist.resolveExploreWishlistPins(allPersonal, friends, landmarks)
+      else emptyList()
+  val wishes = if (includeWishlist) allWishes else emptyList()
   val wishedScanKeys =
       if (wishes.isNotEmpty() && (!includePersonal || !includeFriends)) {
         eligibleFriends.groupMonumentPins(allPersonal).flatMapTo(hashSetOf()) { group ->
@@ -236,10 +326,8 @@ internal fun filterExploreMap(
           .flatMap { it.pins.filterIsInstance<ExplorePersonalPin>() }
           .mapTo(hashSetOf()) { it.monument.guideId }
   val recommendations =
-      if (selection.includes(ExploreFilter.NEARBY)) {
-        val collectedIds = guides.mapNotNull { it.wikidataId }.toSet()
-        landmarks.map { ExploreNearbyEntry(it, it.id in collectedIds) }
-      } else emptyList()
+      if (hasNearby) landmarks.recommendations(guides, allPersonal, friends, allWishes)
+      else emptyList()
   val wishlistPins =
       if (wishes.isEmpty()) emptyList()
       else {
