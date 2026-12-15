@@ -650,4 +650,12 @@
     <string name="scan_reward_continue">Continue to your guide</string>
     <string name="scan_reward_unavailable">Your XP for this scan couldn’t be computed.</string>
     <string name="offline_change_pending">Saved on this device. It will be sent when you’re back online.</string>
+    <string name="friend_profile_activity_title">Recent activity</string>
+    <string name="friend_profile_activity_scanned">Scanned %1$s</string>
+    <string name="friend_profile_activity_shared">Shared %1$s</string>
+    <string name="friend_profile_activity_unlocked">Unlocked “%1$s”</string>
+    <string name="friend_profile_activity_loading">Loading recent activity…</string>
+    <string name="friend_profile_activity_empty_title">No recent activity</string>
+    <string name="friend_profile_activity_empty_subtitle">Shared discoveries and achievements will appear here.</string>
+    <string name="friend_profile_activity_error">Couldn’t load the recent activity. Try again.</string>
 </resources>

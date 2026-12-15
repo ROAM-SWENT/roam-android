@@ -398,5 +398,11 @@ object C {
     const val xp_level_card_error = "xp_level_card_error"
     const val xp_level_card_retry = "xp_level_card_retry"
     const val settings_sign_out_progress = "settings_sign_out_progress"
+    const val friend_profile_activity = "friend_profile_activity"
+    const val friend_profile_activity_row = "friend_profile_activity_row"
+    const val friend_profile_activity_loading = "friend_profile_activity_loading"
+    const val friend_profile_activity_empty = "friend_profile_activity_empty"
+    const val friend_profile_activity_error = "friend_profile_activity_error"
+    const val friend_profile_activity_retry = "friend_profile_activity_retry"
   }
 }

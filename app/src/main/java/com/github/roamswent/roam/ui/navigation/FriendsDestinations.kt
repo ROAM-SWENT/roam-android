@@ -18,6 +18,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.achievement.FirestoreAchievementRepository
+import com.github.roamswent.roam.model.profile.DefaultFriendActivityRepository
 import com.github.roamswent.roam.model.wishlist.FirestoreWishlistRepository
 import com.github.roamswent.roam.ui.collection.FriendCollectionRoute
 import com.github.roamswent.roam.ui.components.bottomdock.dockContentClearance
@@ -93,6 +95,11 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
         FriendProfileViewModel(
             friendUid = friendUid,
             repository = friendProfileRepository.value,
+            activityRepository =
+                testOverrides?.friendActivityRepository
+                    ?: DefaultFriendActivityRepository(monumentSharingRepository) {
+                      FirestoreAchievementRepository()
+                    },
             wishlistRepository =
                 testOverrides?.wishlistRepository
                     ?: FirestoreWishlistRepository(
@@ -151,6 +158,8 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
                   stringResource(R.string.friend_profile_wishlist_error)
                 },
             onRetry = friendProfileViewModel::load,
+            activity = friendProfileState.activity,
+            onRetryActivity = friendProfileViewModel::loadActivity,
             modifier =
                 Modifier.padding(
                     top = innerPadding.calculateTopPadding(),
