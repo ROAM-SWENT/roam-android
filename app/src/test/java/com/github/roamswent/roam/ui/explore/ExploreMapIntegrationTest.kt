@@ -39,7 +39,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -49,6 +51,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
@@ -1811,11 +1815,170 @@ class ExploreMapIntegrationTest {
 
   @Test
   @Config(qualifiers = "w480dp-h900dp")
+  fun nearbyRowsFollowShareUpdatesAndKeepSecondaryPersonalStatuses() {
+    grantAndroidLocation()
+    val tower = monument.copy(wikidataId = nearbyTower.id)
+    val museum =
+        ExploreMonument(
+            "museum",
+            nearbyMuseum.name,
+            nearbyMuseum.coordinates,
+            wikidataId = nearbyMuseum.id,
+        )
+    val alice = ExploreFriendMonuments("alice", PublicProfile("alice", "Alice"), listOf(tower))
+    val sender =
+        ExploreFriendMonuments(
+            "bob",
+            PublicProfile("bob", "Bob"),
+            listOf(museum),
+            directShareIds = setOf(museum.guideId),
+        )
+    val unknown = ExploreFriendMonuments("cora", null, listOf(tower))
+    val friends = MutableStateFlow(listOf(alice, sender, unknown))
+    val wish = WishlistItem(nearbyMuseum.id, sender.ownerUid, museum.guideId, museum.name, 0)
+    showExplore(
+        tower,
+        friendPins = friends,
+        wishlistItems = listOf(wish),
+        favorite = true,
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower, nearbyMuseum))),
+    )
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+
+    val towerRow = hasText(nearbyTower.name) and hasClickAction()
+    val museumRow = hasText(nearbyMuseum.name) and hasClickAction()
+    val liked = "Liked · in your collection"
+    val saved = "On your wishlist"
+    composeTestRule
+        .onNode(
+            towerRow and hasText("Scanned by Alice and 1 friend") and hasContentDescription(liked)
+        )
+        .assertIsDisplayed()
+    composeTestRule
+        .onNode(museumRow and hasText("Shared with you by Bob") and hasContentDescription(saved))
+        .assertIsDisplayed()
+
+    composeTestRule.runOnIdle { friends.value = listOf(unknown) }
+    composeTestRule.onNode(towerRow and hasText("Scanned by Friend")).assertIsDisplayed()
+    composeTestRule.onNode(museumRow and hasText(saved)).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription(saved).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { friends.value = emptyList() }
+    composeTestRule.onNode(towerRow and hasText(liked)).assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription(liked).assertDoesNotExist()
+  }
+
+  @Test
+  @Config(qualifiers = "w480dp-h800dp")
+  fun nearbyRetryRefreshesOnceAndDisappearsWhileLoadingOrOffline() {
+    grantAndroidLocation()
+    val viewModel = mock<ExploreViewModel>()
+    val online = mutableStateOf(true)
+    val nearby =
+        MutableStateFlow<NearbyLandmarksState>(
+            NearbyLandmarksState.Failed(NearbyLandmarksFailure.NETWORK)
+        )
+    showExplore(monument, viewModel = viewModel, nearby = nearby, isOnline = { online.value })
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+    val retry = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_retry)
+    val refresh = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_refresh)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_nearby_network_error))
+        .assertIsDisplayed()
+    retry.assertTextEquals(context.getString(R.string.explore_nearby_retry)).performClick()
+    composeTestRule.runOnIdle { nearby.value = NearbyLandmarksState.Loading }
+    retry.assertDoesNotExist()
+    refresh.assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(C.Tag.explore_nearby_loading, useUnmergedTree = true)
+        .assertIsDisplayed()
+
+    composeTestRule.runOnIdle {
+      nearby.value = NearbyLandmarksState.Failed(NearbyLandmarksFailure.SERVICE)
+    }
+    retry.assertIsDisplayed()
+    composeTestRule.runOnIdle { online.value = false }
+    retry.assertDoesNotExist()
+    refresh.assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_nearby_offline))
+        .assertIsDisplayed()
+    composeTestRule.runOnIdle { online.value = true }
+    retry.assertIsEnabled()
+    verify(viewModel).refreshNearbyLandmarks()
+  }
+
+  @Test
+  @Config(qualifiers = "w480dp-h800dp")
+  fun releasingNearbyHeaderSettlesBothWaysAndExpandedListReachesLastMarker() {
+    grantAndroidLocation()
+    val landmarks =
+        (1..18).map { index ->
+          NearbyLandmark(
+              "Q$index",
+              "Landmark $index",
+              coordinates.copy(latitude = coordinates.latitude + index * 0.0005),
+          )
+        }
+    val viewModel = mock<ExploreViewModel>()
+    showExplore(
+        monument,
+        viewModel = viewModel,
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(landmarks.reversed())),
+    )
+    val filter = composeTestRule.onNodeWithTag("explore_filter_nearby")
+    filter.performClick()
+    val sheet = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_sheet)
+    val compact = sheet.getUnclippedBoundsInRoot()
+    val fourth = composeTestRule.onNodeWithText(landmarks[3].name)
+    fourth.assertDoesNotExist()
+    fun dragHeader(distance: Int) {
+      composeTestRule.onNodeWithText("Near you").performTouchInput {
+        down(center)
+        moveBy(Offset(0f, distance.dp.toPx()))
+        up()
+      }
+    }
+    // Pulling down on the compact card must not toggle it open.
+    dragHeader(96)
+    assertEquals(compact, sheet.getUnclippedBoundsInRoot())
+    fourth.assertDoesNotExist()
+    dragHeader(-96)
+    fourth.assertIsDisplayed()
+    val expanded = sheet.getUnclippedBoundsInRoot()
+    assertEquals(compact.bottom, expanded.bottom)
+    assertTrue(expanded.top >= filter.getUnclippedBoundsInRoot().bottom)
+    dragHeader(96)
+    assertEquals(compact, sheet.getUnclippedBoundsInRoot())
+    fourth.assertDoesNotExist()
+    filter.assertIsSelected()
+    verify(viewModel, never()).refreshNearbyLandmarks()
+
+    dragHeader(-96)
+    // Item zero is the header. The final recommendation is outside the initial viewport.
+    composeTestRule
+        .onNode(hasScrollAction() and hasAnyAncestor(hasTestTag(C.Tag.explore_nearby_sheet)))
+        .performScrollToIndex(landmarks.size)
+    composeTestRule.onNodeWithText(landmarks.last().name).assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_preview).assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(4f, marker(landmarks.last().name).zIndex) }
+  }
+
+  @Test
+  @Config(qualifiers = "w480dp-h900dp")
   fun nearbySheetSortsByDistanceAndKeepsResultsThroughRefreshAndOfflineFailure() {
     grantAndroidLocation()
     val nearby =
         MutableStateFlow<NearbyLandmarksState>(
-            NearbyLandmarksState.Loaded(listOf(nearbyMuseum, nearbyTower))
+            NearbyLandmarksState.Loaded(
+                listOf(
+                    nearbyMuseum,
+                    nearbyTower,
+                    NearbyLandmark("Q100", "Third", Coordinates(48.87, 2.30)),
+                    NearbyLandmark("Q101", "Fourth", Coordinates(48.88, 2.30)),
+                )
+            )
         )
     val position = MutableStateFlow<Coordinates?>(coordinates)
     val online = mutableStateOf(true)
@@ -1831,21 +1994,36 @@ class ExploreMapIntegrationTest {
         collectedWikidataIds = setOf(nearbyTower.id),
     )
     composeTestRule.onNodeWithTag("explore_filter_nearby").performClick().assertIsSelected()
-    val sheet = composeTestRule.onNodeWithTag("explore_nearby_sheet")
-    val refresh = composeTestRule.onNodeWithTag("explore_nearby_refresh")
+    val sheet = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_sheet)
+    val refresh = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_refresh)
     val near = composeTestRule.onNodeWithText(nearbyTower.name)
     val far = composeTestRule.onNodeWithText(nearbyMuseum.name)
     sheet.assertIsDisplayed()
+    composeTestRule.onNodeWithText("Fourth").assertDoesNotExist()
     val compactBounds = sheet.getUnclippedBoundsInRoot()
     val context = ApplicationProvider.getApplicationContext<Context>()
-    composeTestRule
-        .onNodeWithContentDescription(context.getString(R.string.explore_expand_nearby_card))
-        .performClick()
+    val handle =
+        composeTestRule.onNodeWithContentDescription(
+            context.getString(R.string.explore_expand_nearby_card)
+        )
+    handle.performTouchInput {
+      down(center)
+      moveBy(Offset(0f, -32.dp.toPx()))
+    }
+    val draggingBounds = sheet.getUnclippedBoundsInRoot()
+    assertTrue(draggingBounds.top < compactBounds.top)
+    assertEquals(compactBounds.bottom, draggingBounds.bottom)
+    handle.performTouchInput { cancel() }
+    assertEquals(compactBounds, sheet.getUnclippedBoundsInRoot())
+    handle.performClick()
     val expandedBounds = sheet.getUnclippedBoundsInRoot()
+    assertTrue(expandedBounds.top < draggingBounds.top)
     assertTrue(expandedBounds.top < compactBounds.top)
     val compactHeight = compactBounds.bottom - compactBounds.top
     val expandedHeight = expandedBounds.bottom - expandedBounds.top
-    assertTrue(expandedHeight > compactHeight * 2)
+    assertTrue(expandedHeight >= compactHeight + 48.dp)
+    assertEquals(compactBounds.bottom, expandedBounds.bottom)
+    composeTestRule.onNodeWithText("Fourth").assertIsDisplayed()
     near.assertIsDisplayed()
     far.assertIsDisplayed()
     val map = ExploreMapViewShadow.map
@@ -1878,18 +2056,32 @@ class ExploreMapIntegrationTest {
     }
     composeTestRule.onNodeWithTag(C.Tag.explore_nearby_close).performClick()
     assertEquals(expandedBounds, sheet.getUnclippedBoundsInRoot())
-    composeTestRule
-        .onNodeWithContentDescription(context.getString(R.string.explore_compact_nearby_card))
-        .performClick()
+    val collapse =
+        composeTestRule.onNodeWithContentDescription(
+            context.getString(R.string.explore_compact_nearby_card)
+        )
+    collapse.performTouchInput {
+      down(center)
+      moveBy(Offset(0f, 32.dp.toPx()))
+    }
+    val shrinking = sheet.getUnclippedBoundsInRoot()
+    assertTrue(shrinking.top > expandedBounds.top && shrinking.top < compactBounds.top)
+    assertEquals(expandedBounds.bottom, shrinking.bottom)
+    collapse.performTouchInput { cancel() }
+    assertEquals(expandedBounds, sheet.getUnclippedBoundsInRoot())
+    collapse.performClick()
     assertEquals(compactBounds, sheet.getUnclippedBoundsInRoot())
-    composeTestRule.onNodeWithText("2 monuments · 2 km search radius").assertIsDisplayed()
+    composeTestRule.onNodeWithText("4 monuments within 2 km").assertIsDisplayed()
     assertTrue(near.getUnclippedBoundsInRoot().top < far.getUnclippedBoundsInRoot().top)
     val collected = composeTestRule.onNodeWithText("In your collection", useUnmergedTree = true)
     val nearbyName = composeTestRule.onNodeWithText(nearbyTower.name, useUnmergedTree = true)
     assertTrue(
-        collected.getUnclippedBoundsInRoot().left > nearbyName.getUnclippedBoundsInRoot().left
+        collected.getUnclippedBoundsInRoot().top >= nearbyName.getUnclippedBoundsInRoot().bottom
     )
-    composeTestRule.onNodeWithText("Not scanned yet").assertIsDisplayed()
+    composeTestRule
+        .onAllNodesWithText("New to discover")
+        .assertCountEquals(2)[0]
+        .assertIsDisplayed()
     refresh.assertIsEnabled().performClick()
     composeTestRule.runOnIdle { verify(viewModel).refreshNearbyLandmarks() }
     val nearTopBeforeRefresh = near.getUnclippedBoundsInRoot().top
@@ -1898,7 +2090,7 @@ class ExploreMapIntegrationTest {
     near.assertIsDisplayed()
     // A refresh over a visible list keeps the one-line message: no big loader pushes it down.
     composeTestRule
-        .onAllNodesWithTag("explore_nearby_loading", useUnmergedTree = true)
+        .onAllNodesWithTag(C.Tag.explore_nearby_loading, useUnmergedTree = true)
         .assertCountEquals(0)
     composeTestRule
         .onNodeWithText(
@@ -1968,20 +2160,66 @@ class ExploreMapIntegrationTest {
   }
 
   @Test
+  @Config(qualifiers = "w480dp-h800dp")
+  fun nearbyKeepsCachedRowsWithoutStaleDistancesUntilPermissionIsRevoked() {
+    grantAndroidLocation()
+    val permission = MutableStateFlow(grantedLocationPermission)
+    val location = MutableStateFlow<ExploreUiState>(ExploreUiState.LocationAvailable(coordinates))
+    val fix = MutableStateFlow<Coordinates?>(coordinates)
+    showExplore(
+        monument,
+        permissionState = permission,
+        locationState = location,
+        nearbyPosition = fix,
+        nearby = MutableStateFlow(NearbyLandmarksState.Loaded(listOf(nearbyTower))),
+    )
+    composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
+    val row = composeTestRule.onNodeWithText(nearbyTower.name)
+    val distance = composeTestRule.onNodeWithText("0 m")
+    val refresh = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_refresh)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule.runOnIdle { location.value = ExploreUiState.Loading }
+    distance.assertIsDisplayed()
+    refresh.assertIsEnabled()
+
+    composeTestRule.runOnIdle {
+      fix.value = null
+      location.value = ExploreUiState.LocationUnavailable
+    }
+    row.assertIsDisplayed()
+    distance.assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_location_unavailable))
+        .assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(nearbyTower.name, markers.single().title) }
+
+    composeTestRule.runOnIdle {
+      permission.value = LocationPermissionState(false, LocationPermissionDecision.DENIED)
+    }
+    row.assertDoesNotExist()
+    refresh.assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_retry).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.explore_permission_required))
+        .assertIsDisplayed()
+    composeTestRule.runOnIdle { assertTrue(markers.isEmpty()) }
+  }
+
+  @Test
   fun nearbySheetDistinguishesLocationLoadingUnavailableAndNoLandmarks() {
     grantAndroidLocation()
     val location = MutableStateFlow<ExploreUiState>(ExploreUiState.Loading)
     val nearby = MutableStateFlow<NearbyLandmarksState>(NearbyLandmarksState.Idle)
     showExplore(monument, nearby = nearby, locationState = location)
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val refresh = composeTestRule.onNodeWithTag("explore_nearby_refresh")
+    val refresh = composeTestRule.onNodeWithTag(C.Tag.explore_nearby_refresh)
     composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
     composeTestRule
         .onNodeWithText(context.getString(R.string.explore_loading_location))
         .assertIsDisplayed()
     refresh.assertIsNotEnabled()
     composeTestRule
-        .onNodeWithTag("explore_nearby_loading", useUnmergedTree = true)
+        .onNodeWithTag(C.Tag.explore_nearby_loading, useUnmergedTree = true)
         .assertIsDisplayed()
 
     composeTestRule.runOnIdle { location.value = ExploreUiState.LocationUnavailable }
@@ -2015,7 +2253,7 @@ class ExploreMapIntegrationTest {
         isOnline = { false },
     )
     composeTestRule.onNodeWithTag("explore_filter_nearby").performClick()
-    composeTestRule.onNodeWithTag("explore_nearby_refresh").assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(C.Tag.explore_nearby_refresh).assertIsNotEnabled()
     composeTestRule.onNodeWithText(nearbyTower.name).assertDoesNotExist()
     composeTestRule.runOnIdle { assertTrue(markers.isEmpty()) }
     composeTestRule.onNodeWithTag("explore_filter_friends").performClick()
@@ -2146,6 +2384,7 @@ class ExploreMapIntegrationTest {
       refreshing: MutableStateFlow<Boolean> = MutableStateFlow(false),
       monumentsFailed: MutableStateFlow<Boolean> = MutableStateFlow(false),
       collectedWikidataIds: Set<String> = emptySet(),
+      favorite: Boolean = false,
       locationState: MutableStateFlow<ExploreUiState> =
           MutableStateFlow(ExploreUiState.LocationAvailable(coordinates)),
       profileName: String = "Alex",
@@ -2167,6 +2406,7 @@ class ExploreMapIntegrationTest {
                 culture = "",
                 location = monument.coordinates,
                 wikidataId = monument.wikidataId,
+                isFavorite = favorite,
             )
         ) +
             collectedWikidataIds.map { id ->

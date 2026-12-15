@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -27,7 +28,7 @@ class ExploreFiltersTest {
   private val bob = shares("bob", guide("bob", "Another tower name", "Q10"), legacy)
 
   @Test
-  fun categoriesSelectOnlyTheirPinsAndNearbyCollectionStatusUsesWikidata() {
+  fun categoriesSelectOnlyTheirPinsAndNearbyUsesMapIdentity() {
     val nearby = NearbyLandmarksState.Loaded(listOf(tower, museum))
     val guides = listOf(own, legacy)
     val friends = listOf(alice, bob)
@@ -40,7 +41,10 @@ class ExploreFiltersTest {
     assertTrue(all.monumentGroups.all { it.hasPersonal && it.sharedPins.size == 2 })
     assertEquals(friends, all.friends)
     assertEquals(
-        listOf(ExploreNearbyEntry(tower, true), ExploreNearbyEntry(museum, false)),
+        listOf(
+            ExploreNearbyEntry(tower, true, scanners = friends),
+            ExploreNearbyEntry(museum, true, scanners = friends),
+        ),
         all.nearby,
     )
     assertTrue(all.summaryOwners.isEmpty())
@@ -116,6 +120,72 @@ class ExploreFiltersTest {
     assertTrue(empty.monumentGroups.isEmpty())
     assertTrue(empty.summaryOwners.isEmpty())
     assertEquals(0, empty.summaryMonumentCount)
+  }
+
+  @Test
+  fun nearbyKeepsPersonalFlagsWhenFriendScansTakePriorityOverDirectShares() {
+    val duplicate = own.copy(id = "second-visit")
+    val scanner = shares("alice", own, duplicate)
+    val sender = shares("bob", own).copy(directShareIds = setOf(own.id))
+    val wish = WishlistItem(tower.id, sender.ownerUid, own.id, tower.name, 0)
+    fun recommendation(vararg friends: ExploreFriendMonuments, saved: Boolean = true) =
+        filterExploreMap(
+                ExploreFilterSelection(setOf(ExploreFilter.NEARBY)),
+                listOf(own, duplicate.copy(isFavorite = true, location = null)),
+                friends.toList(),
+                NearbyLandmarksState.Loaded(listOf(tower)),
+                wishlist = if (saved) listOf(wish) else emptyList(),
+            )
+            .nearby
+            .single()
+
+    val combined = recommendation(sender, scanner)
+    assertEquals(NearbyStatus.FRIENDS, combined.status)
+    assertEquals(listOf(scanner), combined.scanners)
+    assertEquals(listOf(scanner), combined.avatars)
+    assertTrue(combined.liked && combined.wishlisted && combined.scanned)
+
+    val shared = recommendation(sender)
+    assertEquals(NearbyStatus.SHARED, shared.status)
+    assertEquals(listOf(sender), shared.avatars)
+    assertTrue(shared.liked && shared.wishlisted)
+    assertEquals(NearbyStatus.WISHLIST, recommendation().status)
+    assertEquals(NearbyStatus.LIKED, recommendation(saved = false).status)
+  }
+
+  @Test
+  fun nearbyLegacyMatchesRequireOneLocalCandidateAndRespectConflictingIds() {
+    val other = museum.copy(id = "Q21", name = "  MUSEUM ")
+    val distant = other.copy(coordinates = Coordinates(46.54, 6.63))
+    val conflicting = legacy.copy(id = "unrelated", wikidataId = "Q99")
+    val wish =
+        WishlistItem(
+            WishlistMonumentKey.fromCoordinates(coordinates),
+            "former-friend",
+            legacy.id,
+            museum.name,
+            0,
+            coordinates,
+        )
+    fun results(second: NearbyLandmark) =
+        filterExploreMap(
+                ExploreFilterSelection(setOf(ExploreFilter.NEARBY)),
+                listOf(legacy, conflicting.copy(isFavorite = true)),
+                listOf(shares("alice", legacy, conflicting)),
+                NearbyLandmarksState.Loaded(listOf(museum, second)),
+                wishlist = listOf(wish),
+            )
+            .nearby
+
+    assertEquals(
+        listOf(ExploreNearbyEntry(museum, false), ExploreNearbyEntry(other, false)),
+        results(other),
+    )
+    val (local, remote) = results(distant)
+    assertTrue(local.scanned && local.wishlisted)
+    assertFalse(local.liked)
+    assertEquals(listOf("alice"), local.scanners.map { it.ownerUid })
+    assertEquals(ExploreNearbyEntry(distant, false), remote)
   }
 
   @Test
