@@ -1007,11 +1007,120 @@ class AchievementEvaluatorTest {
     verify(exactly = 2) { editor.apply() }
   }
 
+  @Test
+  fun evaluateAndUnlock_withResolvedCityKeyResolverHandlesUnresolvedGeolocatedCandidate() =
+      runTest {
+        val twoResolved =
+            listOf(
+                guide("g1", "Lausanne Cathedral", resolvedCityKey = "lausanne|switzerland"),
+                guide("g2", "Morges Castle", resolvedCityKey = "morges|switzerland"),
+            )
+        val unresolvedWithLoc =
+            twoResolved + guide("g3", "Renens Town Hall", location = Coordinates(46.5359, 6.5881))
+        val unresolvedNoLoc = twoResolved + guide("g3", "Unknown Place", location = null)
+        val initialUnlocked =
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L))
+
+        fun setupEvaluator(
+            guides: List<Guide>,
+            onUnlockCities: suspend () -> UnlockAchievementResult = {
+              UnlockAchievementResult.UNLOCKED
+            },
+            refreshedUnlocked: List<UnlockedAchievement> = initialUnlocked,
+        ): Pair<DefaultAchievementEvaluator, AchievementRepository> {
+          val achievementRepo = mockk<AchievementRepository>()
+          val savedGuideRepo = mockk<SavedGuideRepository>()
+          val friendRepo = mockk<FriendRepository>()
+          coEvery { savedGuideRepo.getSavedGuides() } returns guides
+          coEvery { friendRepo.getFriends() } returns emptyList()
+          coEvery { achievementRepo.getUnlockedAchievements() } returnsMany
+              listOf(initialUnlocked, refreshedUnlocked)
+          coEvery { achievementRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) } coAnswers
+              {
+                onUnlockCities()
+              }
+          return DefaultAchievementEvaluator(
+              achievementRepo,
+              savedGuideRepo,
+              friendRepo,
+              cityResolver = ResolvedCityKeyResolver,
+          ) to achievementRepo
+        }
+
+        // 1. Unresolved geolocated guide triggers server check, unlocks cities_3, keeps
+        // currentCount=2
+        val (unlockEval, unlockRepo) =
+            setupEvaluator(
+                unresolvedWithLoc,
+                refreshedUnlocked =
+                    initialUnlocked + UnlockedAchievement(AchievementCatalog.ID_CITIES_3, 500L),
+            )
+        val unlockedResult = unlockEval.evaluateAndUnlock()
+        val unlockedCities =
+            unlockedResult.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        coVerify(exactly = 1) { unlockRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) }
+        assertEquals(
+            listOf(AchievementCatalog.ID_CITIES_3),
+            unlockedResult.newlyUnlocked.map { it.id },
+        )
+        assertTrue(unlockedCities.isUnlocked)
+        assertEquals(2, unlockedCities.currentCount)
+
+        // 2. Server RequirementsNotMet leaves cities_3 locked without throwing
+        val (rejectedEval, rejectedRepo) =
+            setupEvaluator(
+                unresolvedWithLoc,
+                onUnlockCities = {
+                  throw AchievementRepositoryException.RequirementsNotMet("same city")
+                },
+            )
+        val rejectedResult = rejectedEval.evaluateAndUnlock()
+        val rejectedCities =
+            rejectedResult.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        coVerify(exactly = 1) { rejectedRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) }
+        assertTrue(rejectedResult.newlyUnlocked.isEmpty())
+        assertFalse(rejectedCities.isUnlocked)
+        assertEquals(2, rejectedCities.currentCount)
+
+        // 3. Unresolved guide without location does not invoke unlockAchievement(cities_3)
+        val (noLocEval, noLocRepo) = setupEvaluator(unresolvedNoLoc)
+        noLocEval.evaluateAndUnlock()
+        coVerify(exactly = 0) { noLocRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) }
+      }
+
+  @Test
+  fun defaultAchievementEvaluatorProvider_defaultsToResolvedCityKeyResolver() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { savedGuideRepo.getSavedGuides() } returns
+        listOf(
+            guide("g1", "Lausanne Cathedral", resolvedCityKey = "lausanne|switzerland"),
+            guide("g2", "Morges Castle", resolvedCityKey = "morges|switzerland"),
+            guide("g3", "Renens Town Hall", resolvedCityKey = "renens|switzerland"),
+        )
+    coEvery { friendRepo.getFriends() } returns emptyList()
+    coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+
+    val provider =
+        DefaultAchievementEvaluatorProvider(
+            savedGuideRepository = savedGuideRepo,
+            friendRepository = friendRepo,
+            achievementRepository = achievementRepo,
+        )
+    val citiesProgress =
+        provider.evaluator().getProgress().single {
+          it.definition.id == AchievementCatalog.ID_CITIES_3
+        }
+    assertEquals(3, citiesProgress.currentCount)
+  }
+
   private fun guide(
       id: String,
       name: String,
       audience: ShareAudience = ShareAudience.NONE,
       location: Coordinates? = null,
+      resolvedCityKey: String? = null,
   ) =
       Guide(
           id = id,
@@ -1023,5 +1132,6 @@ class AchievementEvaluatorTest {
           culture = "Culture",
           location = location,
           shareSettings = MonumentShareSettings(audience = audience),
+          resolvedCityKey = resolvedCityKey,
       )
 }
