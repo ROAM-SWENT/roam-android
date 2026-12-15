@@ -9,6 +9,8 @@ import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -27,6 +29,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -337,6 +342,36 @@ class FirestoreFriendProfileRepositoryTest {
         result.showcase,
     )
     verify(exactly = 1) { document.get() }
+  }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun readsEveryShowcasedGuideAtOnceAndKeepsTheirOrder() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    val ids = listOf("guide-1", "guide-2", "guide-3")
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns ids
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns emptyList<Map<String, Any>>()
+    val reads = linkedMapOf<DocumentSnapshot, TaskCompletionSource<DocumentSnapshot>>()
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            document = mockk { every { get() } returns Tasks.forResult(snapshot) },
+            copies = ids.map(::guide),
+            readCopy = { copy ->
+              TaskCompletionSource<DocumentSnapshot>().also { reads[copy] = it }.task
+            },
+        )
+
+    val result = async { repository.getFriendProfile("friend-1") }
+    runCurrent()
+    assertEquals(ids, reads.keys.map { it.id })
+
+    // The answers arrive in the reverse order.
+    reads.entries.reversed().forEach { (copy, read) -> read.setResult(copy) }
+    assertEquals(ids, checkNotNull(result.await()).showcase.map { it.id })
   }
 
   @Test
@@ -687,6 +722,7 @@ class FirestoreFriendProfileRepositoryTest {
       copyFailure: FirebaseFirestoreException.Code? = null,
       auth: FirebaseAuth = authenticatedAuth(),
       functions: FirebaseFunctions = friendCountFunctions(),
+      readCopy: (DocumentSnapshot) -> Task<DocumentSnapshot> = { Tasks.forResult(it) },
   ): FirestoreFriendProfileRepository {
     val firestore = mockk<FirebaseFirestore>()
     val collection = mockk<CollectionReference>()
@@ -707,7 +743,7 @@ class FirestoreFriendProfileRepositoryTest {
               copies.find { it.id == id }?.let { ShowcasedGuides.toFields(it) }
           val result =
               copyFailure?.let { Tasks.forException(FirebaseFirestoreException("Refused", it)) }
-                  ?: Tasks.forResult(copy)
+                  ?: readCopy(copy)
           mockk<DocumentReference> { every { get() } returns result }
         }
     return FirestoreFriendProfileRepository(

@@ -18,6 +18,7 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
@@ -71,37 +72,53 @@ class FirestoreFriendProfileRepository(
     val metadataById = selection.get(SHOWCASE_METADATA_FIELD).asMetadataById()
     val sharesGuides = selection.getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
 
-    return selectedIds.mapNotNull { guideId ->
-      val thumbnail = metadataById[guideId]
-      val guide =
-          if (sharesGuides) readShowcasedGuide(friendUid, guideId, thumbnail?.photoBytes) else null
-      if (guide != null) {
-        FriendShowcaseEntry(
-            id = guide.id,
-            title = guide.monumentName,
-            // The copy has no coordinates: the owner resolved the city when saving the showcase.
-            location = thumbnail?.location.orEmpty(),
-            discoveryDate = guide.discoveryDate ?: thumbnail?.discoveryDate,
-            photoReference = thumbnail?.photoReference,
-            photoBytes = thumbnail?.photoBytes,
-            wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
-        )
-      } else {
-        thumbnail?.let { metadata ->
-          FriendShowcaseEntry(
-              id = guideId,
-              title = metadata.title,
-              location = metadata.location,
-              discoveryDate = metadata.discoveryDate,
-              photoReference = metadata.photoReference,
-              photoBytes = metadata.photoBytes,
-              wishlistKey =
-                  metadata.wikidataId?.let(WishlistMonumentKey::fromWikidataId)
-                      ?: WishlistMonumentKey.forSharedGuide(friendUid, guideId),
-              isPrivate = true,
-          )
-        }
-      }
+    return coroutineScope {
+      selectedIds
+          .map { guideId ->
+            async { loadShowcaseEntry(friendUid, guideId, metadataById[guideId], sharesGuides) }
+          }
+          .awaitAll()
+          .filterNotNull()
+    }
+  }
+
+  /**
+   * Builds the showcase entry of [guideId] from its copy when the showcase [sharesGuides], else
+   * from its [metadata] alone. Returns null when there is neither.
+   */
+  private suspend fun loadShowcaseEntry(
+      friendUid: String,
+      guideId: String,
+      metadata: ShowcaseMetadata?,
+      sharesGuides: Boolean,
+  ): FriendShowcaseEntry? {
+    val guide =
+        if (sharesGuides) readShowcasedGuide(friendUid, guideId, metadata?.photoBytes) else null
+    if (guide != null) {
+      return FriendShowcaseEntry(
+          id = guide.id,
+          title = guide.monumentName,
+          // The copy has no coordinates: the owner resolved the city when saving the showcase.
+          location = metadata?.location.orEmpty(),
+          discoveryDate = guide.discoveryDate ?: metadata?.discoveryDate,
+          photoReference = metadata?.photoReference,
+          photoBytes = metadata?.photoBytes,
+          wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
+      )
+    }
+    return metadata?.let {
+      FriendShowcaseEntry(
+          id = guideId,
+          title = it.title,
+          location = it.location,
+          discoveryDate = it.discoveryDate,
+          photoReference = it.photoReference,
+          photoBytes = it.photoBytes,
+          wishlistKey =
+              it.wikidataId?.let(WishlistMonumentKey::fromWikidataId)
+                  ?: WishlistMonumentKey.forSharedGuide(friendUid, guideId),
+          isPrivate = true,
+      )
     }
   }
 

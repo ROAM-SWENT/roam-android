@@ -11,11 +11,15 @@ import com.github.roamswent.roam.model.profile.FriendActivity
 import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
+import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,22 +80,7 @@ class FriendProfileViewModel(
       _uiState.update { it.copy(isLoading = true, error = null) }
       try {
         val profile = checkNotNull(repository.getFriendProfile(friendUid)) { "Profile not found" }
-        var wishlistError: Exception? = null
-        val showcase =
-            profile.showcase.map { entry ->
-              if (wishlistRepository == null) {
-                entry
-              } else {
-                try {
-                  entry.copy(isWishlisted = wishlistRepository.isWishlisted(entry.wishlistKey))
-                } catch (exception: CancellationException) {
-                  throw exception
-                } catch (exception: Exception) {
-                  wishlistError = wishlistError ?: exception
-                  entry
-                }
-              }
-            }
+        val (showcase, wishlistError) = withWishlistState(profile.showcase)
         _uiState.update {
           FriendProfileUiState(
               profile = profile.copy(showcase = showcase),
@@ -105,6 +94,31 @@ class FriendProfileViewModel(
         _uiState.update { FriendProfileUiState(error = exception, activity = it.activity) }
       }
     }
+  }
+
+  /**
+   * Reads which [entries] are on the signed-in user's wishlist, all at once. An entry that could
+   * not be read is returned unchanged, with the first failure.
+   */
+  private suspend fun withWishlistState(
+      entries: List<FriendShowcaseEntry>
+  ): Pair<List<FriendShowcaseEntry>, Exception?> = coroutineScope {
+    val wishlist = wishlistRepository ?: return@coroutineScope entries to null
+    val results =
+        entries
+            .map { entry ->
+              async {
+                try {
+                  entry.copy(isWishlisted = wishlist.isWishlisted(entry.wishlistKey)) to null
+                } catch (exception: CancellationException) {
+                  throw exception
+                } catch (exception: Exception) {
+                  entry to exception
+                }
+              }
+            }
+            .awaitAll()
+    results.map { it.first } to results.firstNotNullOfOrNull { it.second }
   }
 
   /** Reloads only the friend's recent activity. */

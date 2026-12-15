@@ -178,7 +178,6 @@ class FriendProfileViewModelTest {
     assertEquals(null, viewModel.uiState.value.profile)
     assertEquals(null, viewModel.uiState.value.error)
     assertEquals(null, viewModel.uiState.value.wishlistError)
-    coVerify(exactly = 0) { wishlist.isWishlisted("second") }
 
     coEvery { wishlist.isWishlisted("first") } returns true
     viewModel.load()
@@ -187,6 +186,32 @@ class FriendProfileViewModelTest {
         listOf(true, false),
         viewModel.uiState.value.profile!!.showcase.map { it.isWishlisted },
     )
+  }
+
+  @Test
+  fun wishlistStateOfEveryEntryIsReadAtOnce() = runTest {
+    val entries =
+        listOf("first", "second", "third").map { FriendShowcaseEntry(it, it, "", wishlistKey = it) }
+    val started = mutableListOf<String>()
+    val answer = CompletableDeferred<Boolean>()
+    val wishlist = mockk<WishlistRepository>()
+    coEvery { wishlist.isWishlisted(any()) } coAnswers
+        {
+          started += firstArg<String>()
+          answer.await()
+        }
+    val viewModel =
+        createViewModel(
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
+            wishlist,
+        )
+
+    advanceUntilIdle()
+    assertEquals(listOf("first", "second", "third"), started)
+
+    answer.complete(true)
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
   }
 
   @Test
