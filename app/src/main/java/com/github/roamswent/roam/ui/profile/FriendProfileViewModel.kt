@@ -9,9 +9,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.profile.FriendActivity
 import com.github.roamswent.roam.model.profile.FriendActivityRepository
-import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
+import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import kotlinx.coroutines.CancellationException
@@ -26,26 +26,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** State of the recent activity section of a friend's profile. */
-sealed interface FriendActivityUiState {
-  /** The activity is being loaded. */
-  data object Loading : FriendActivityUiState
-
-  /** The activity could not be loaded. */
-  data object Error : FriendActivityUiState
-
-  /** The [activities] the user may see, newest first; empty when there are none. */
-  data class Loaded(val activities: List<FriendActivity>) : FriendActivityUiState
-}
-
-/** State used by the friend profile route. */
+/** State used by the friend profile route. Only [profile] holds back the rest of the screen. */
 data class FriendProfileUiState(
     val isLoading: Boolean = false,
-    val profile: FriendProfileData? = null,
+    val profile: PublicProfile? = null,
     val error: Exception? = null,
     val wishlistError: Exception? = null,
-    /** Loaded on its own, so a failure here leaves the rest of the profile visible. */
-    val activity: FriendActivityUiState = FriendActivityUiState.Loading,
+    /** Number of friends, or null while it is loading or when it could not be loaded. */
+    val friendCount: Int? = null,
+    val showcase: ProfileSectionState<List<FriendShowcaseEntry>> = ProfileSectionState.Loading,
+    val activity: ProfileSectionState<List<FriendActivity>> = ProfileSectionState.Loading,
 )
 
 /** Loads and maps the friend profile backend data for the friend profile screen. */
@@ -57,7 +47,9 @@ class FriendProfileViewModel(
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(FriendProfileUiState(isLoading = true))
   val uiState: StateFlow<FriendProfileUiState> = _uiState.asStateFlow()
-  private var loadJob: Job? = null
+  private var profileJob: Job? = null
+  private var friendCountJob: Job? = null
+  private var showcaseJob: Job? = null
   private var activityJob: Job? = null
   private val wishlistWrites = mutableMapOf<String, WishlistWrites>()
 
@@ -72,29 +64,71 @@ class FriendProfileViewModel(
     load()
   }
 
-  /** Reloads the friend's profile, accessible showcase and recent activity. */
+  /** Reloads every part of the friend's profile. Each one is shown as soon as it is there. */
   fun load() {
+    loadProfile()
+    loadFriendCount()
+    loadShowcase()
     loadActivity()
-    loadJob?.cancel()
-    loadJob = viewModelScope.launch {
-      _uiState.update { it.copy(isLoading = true, error = null) }
+  }
+
+  private fun loadProfile() {
+    profileJob?.cancel()
+    _uiState.update { it.copy(isLoading = true, error = null) }
+    profileJob = viewModelScope.launch {
       try {
-        val profile = checkNotNull(repository.getFriendProfile(friendUid)) { "Profile not found" }
-        val (showcase, wishlistError) = withWishlistState(profile.showcase)
-        _uiState.update {
-          FriendProfileUiState(
-              profile = profile.copy(showcase = showcase),
-              wishlistError = wishlistError,
-              activity = it.activity,
-          )
-        }
+        val profile = checkNotNull(repository.getProfile(friendUid)) { "Profile not found" }
+        _uiState.update { it.copy(isLoading = false, profile = profile) }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.update { FriendProfileUiState(error = exception, activity = it.activity) }
+        _uiState.update { it.copy(isLoading = false, profile = null, error = exception) }
       }
     }
   }
+
+  /** The count is secondary: a failure leaves it unknown instead of failing the profile. */
+  private fun loadFriendCount() {
+    friendCountJob?.cancel()
+    friendCountJob = viewModelScope.launch {
+      val count = loadSection { repository.getAcceptedFriendCount(friendUid) }
+      _uiState.update { it.copy(friendCount = (count as? ProfileSectionState.Loaded)?.value) }
+    }
+  }
+
+  /**
+   * Reloads only the friend's showcase. Entries are shown once their wishlist state is known: until
+   * then, a tap on the wishlist button could do the opposite of what the user wants.
+   */
+  fun loadShowcase() {
+    showcaseJob?.cancel()
+    _uiState.update { it.copy(showcase = ProfileSectionState.Loading, wishlistError = null) }
+    showcaseJob = viewModelScope.launch {
+      val showcase = loadSection { withWishlistState(repository.getShowcase(friendUid)) }
+      _uiState.update {
+        when (showcase) {
+          is ProfileSectionState.Loaded -> {
+            val (entries, wishlistError) = showcase.value
+            it.copy(
+                showcase = ProfileSectionState.Loaded(entries),
+                wishlistError = wishlistError,
+            )
+          }
+          else -> it.copy(showcase = ProfileSectionState.Error)
+        }
+      }
+    }
+  }
+
+  /** Runs [load] and turns its result into the state of a section. */
+  private suspend fun <T> loadSection(load: suspend () -> T): ProfileSectionState<T> =
+      try {
+        ProfileSectionState.Loaded(load())
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (_: Exception) {
+        ProfileSectionState.Error
+      }
 
   /**
    * Reads which [entries] are on the signed-in user's wishlist, all at once. An entry that could
@@ -124,16 +158,9 @@ class FriendProfileViewModel(
   /** Reloads only the friend's recent activity. */
   fun loadActivity() {
     activityJob?.cancel()
-    _uiState.update { it.copy(activity = FriendActivityUiState.Loading) }
+    _uiState.update { it.copy(activity = ProfileSectionState.Loading) }
     activityJob = viewModelScope.launch {
-      val activity =
-          try {
-            FriendActivityUiState.Loaded(activityRepository.getRecentActivity(friendUid))
-          } catch (exception: CancellationException) {
-            throw exception
-          } catch (_: Exception) {
-            FriendActivityUiState.Error
-          }
+      val activity = loadSection { activityRepository.getRecentActivity(friendUid) }
       _uiState.update { it.copy(activity = activity) }
     }
   }
@@ -146,7 +173,8 @@ class FriendProfileViewModel(
    * undispatched so leaving the screen right after the tap does not drop it.
    */
   fun toggleWishlist(entryId: String) {
-    val entry = _uiState.value.profile?.showcase?.firstOrNull { it.id == entryId } ?: return
+    val showcase = _uiState.value.showcase as? ProfileSectionState.Loaded ?: return
+    val entry = showcase.value.firstOrNull { it.id == entryId } ?: return
     val repository = wishlistRepository ?: return
     val key = entry.wishlistKey
     val wishlisted = !entry.isWishlisted
@@ -190,14 +218,13 @@ class FriendProfileViewModel(
   /** Shows every showcase entry of the monument [key] as [wishlisted]. */
   private fun showWishlisted(key: String, wishlisted: Boolean) {
     _uiState.update { state ->
-      val profile = state.profile ?: return@update state
+      val showcase = state.showcase as? ProfileSectionState.Loaded ?: return@update state
       state.copy(
-          profile =
-              profile.copy(
-                  showcase =
-                      profile.showcase.map {
-                        if (it.wishlistKey == key) it.copy(isWishlisted = wishlisted) else it
-                      }
+          showcase =
+              ProfileSectionState.Loaded(
+                  showcase.value.map {
+                    if (it.wishlistKey == key) it.copy(isWishlisted = wishlisted) else it
+                  }
               )
       )
     }

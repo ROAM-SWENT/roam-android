@@ -8,7 +8,6 @@ package com.github.roamswent.roam.ui.profile
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.profile.FriendActivity
 import com.github.roamswent.roam.model.profile.FriendActivityRepository
-import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -58,8 +57,9 @@ class FriendProfileViewModelTest {
 
     advanceUntilIdle()
 
-    assertEquals(data, viewModel.uiState.value.profile)
-    assertEquals(3, viewModel.uiState.value.profile?.acceptedFriendCount)
+    assertEquals(data.profile, viewModel.uiState.value.profile)
+    assertEquals(data.showcase, viewModel.showcase)
+    assertEquals(3, viewModel.uiState.value.friendCount)
     assertTrue(!viewModel.uiState.value.isLoading)
     assertEquals(null, viewModel.uiState.value.error)
   }
@@ -88,10 +88,10 @@ class FriendProfileViewModelTest {
   fun reloadCancelsInitialInFlightLoad() = runTest {
     val started = CompletableDeferred<Unit>()
     val cancelled = CompletableDeferred<Unit>()
-    val repository = mockk<FriendProfileRepository>()
+    val repository = mockk<FriendProfileRepository>(relaxed = true)
     var calls = 0
     val data = FriendProfileData(PublicProfile("friend-1", "Alice"))
-    coEvery { repository.getFriendProfile("friend-1") } coAnswers
+    coEvery { repository.getProfile("friend-1") } coAnswers
         {
           if (calls++ == 0) {
             started.complete(Unit)
@@ -101,7 +101,7 @@ class FriendProfileViewModelTest {
               cancelled.complete(Unit)
             }
           }
-          data
+          data.profile
         }
     val viewModel = createViewModel(repository)
     started.await()
@@ -110,7 +110,7 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     assertTrue(cancelled.isCompleted)
-    assertEquals(data, viewModel.uiState.value.profile)
+    assertEquals(data.profile, viewModel.uiState.value.profile)
   }
 
   @Test
@@ -153,7 +153,7 @@ class FriendProfileViewModelTest {
 
     advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(viewModel.showcase.single().isWishlisted)
   }
 
   @Test
@@ -174,8 +174,7 @@ class FriendProfileViewModelTest {
 
     advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.isLoading)
-    assertEquals(null, viewModel.uiState.value.profile)
+    assertEquals(ProfileSectionState.Loading, viewModel.uiState.value.showcase)
     assertEquals(null, viewModel.uiState.value.error)
     assertEquals(null, viewModel.uiState.value.wishlistError)
 
@@ -184,7 +183,7 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
     assertEquals(
         listOf(true, false),
-        viewModel.uiState.value.profile!!.showcase.map { it.isWishlisted },
+        viewModel.showcase.map { it.isWishlisted },
     )
   }
 
@@ -211,7 +210,7 @@ class FriendProfileViewModelTest {
 
     answer.complete(true)
     advanceUntilIdle()
-    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
+    assertTrue(viewModel.showcase.all { it.isWishlisted })
   }
 
   @Test
@@ -236,12 +235,11 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    val profile = checkNotNull(state.profile)
     assertTrue(!state.isLoading)
     assertEquals(null, state.error)
     assertEquals(firstError, state.wishlistError)
-    assertEquals(entries.take(2), profile.showcase.take(2))
-    assertTrue(profile.showcase.last().isWishlisted)
+    assertEquals(entries.take(2), viewModel.showcase.take(2))
+    assertTrue(viewModel.showcase.last().isWishlisted)
   }
 
   @Test
@@ -264,7 +262,7 @@ class FriendProfileViewModelTest {
     viewModel.toggleWishlist(entry.id)
     advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(viewModel.showcase.single().isWishlisted)
     assertEquals(entry.wishlistKey, wishlist.items.value.single().monumentKey)
     assertEquals("friend-1", wishlist.items.value.single().sourceOwnerUid)
   }
@@ -300,7 +298,7 @@ class FriendProfileViewModelTest {
     viewModel.toggleWishlist(entry.id)
     advanceUntilIdle()
 
-    assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(!viewModel.showcase.single().isWishlisted)
     assertTrue(wishlist.items.value.isEmpty())
   }
 
@@ -325,7 +323,7 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.wishlistError is IllegalStateException)
-    assertTrue(!viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(!viewModel.showcase.single().isWishlisted)
   }
 
   @Test
@@ -349,7 +347,7 @@ class FriendProfileViewModelTest {
     viewModel.toggleWishlist(entry.id)
 
     advanceUntilIdle()
-    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(viewModel.showcase.single().isWishlisted)
     assertEquals(null, viewModel.uiState.value.wishlistError)
     assertEquals(null, viewModel.uiState.value.error)
   }
@@ -399,7 +397,7 @@ class FriendProfileViewModelTest {
     viewModel.toggleWishlist(entry.id)
     advanceUntilIdle()
 
-    assertEquals(entry, viewModel.uiState.value.profile!!.showcase.single())
+    assertEquals(entry, viewModel.showcase.single())
   }
 
   @Test
@@ -435,15 +433,15 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     viewModel.toggleWishlist(entry.id)
-    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(viewModel.showcase.single().isWishlisted)
     viewModel.toggleWishlist(entry.id)
-    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertFalse(viewModel.showcase.single().isWishlisted)
     assertEquals(listOf("add", "remove"), writes)
 
     server.complete(Unit)
     advanceUntilIdle()
 
-    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertFalse(viewModel.showcase.single().isWishlisted)
     assertEquals(null, viewModel.uiState.value.wishlistError)
   }
 
@@ -473,11 +471,11 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     viewModel.toggleWishlist(entry.id)
-    assertTrue(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertTrue(viewModel.showcase.single().isWishlisted)
     rejection.complete(Unit)
     advanceUntilIdle()
 
-    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertFalse(viewModel.showcase.single().isWishlisted)
     assertSame(failure, viewModel.uiState.value.wishlistError)
   }
 
@@ -515,7 +513,7 @@ class FriendProfileViewModelTest {
     // The add fails, but the newer remove decides what is shown.
     addResult.complete(IllegalStateException("add rejected"))
     advanceUntilIdle()
-    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertFalse(viewModel.showcase.single().isWishlisted)
     assertEquals(null, viewModel.uiState.value.wishlistError)
 
     val removeFailure = IllegalStateException("remove rejected")
@@ -523,7 +521,7 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     // Neither write was stored, so the monument is still not on the wishlist.
-    assertFalse(viewModel.uiState.value.profile!!.showcase.single().isWishlisted)
+    assertFalse(viewModel.showcase.single().isWishlisted)
     assertSame(removeFailure, viewModel.uiState.value.wishlistError)
   }
 
@@ -555,7 +553,7 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
     releases.getValue("second").complete(Unit)
     advanceUntilIdle()
-    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
+    assertTrue(viewModel.showcase.all { it.isWishlisted })
 
     val failure = IllegalStateException("failed")
     val laterSuccess = CompletableDeferred<Unit>()
@@ -573,7 +571,7 @@ class FriendProfileViewModelTest {
     assertEquals(failure, viewModel.uiState.value.wishlistError)
     assertEquals(
         listOf(true, false),
-        viewModel.uiState.value.profile!!.showcase.map { it.isWishlisted },
+        viewModel.showcase.map { it.isWishlisted },
     )
   }
 
@@ -603,16 +601,16 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
     viewModel.toggleWishlist("first")
     started.await()
-    assertTrue(viewModel.uiState.value.profile!!.showcase.all { it.isWishlisted })
+    assertTrue(viewModel.showcase.all { it.isWishlisted })
     // The other entry of the same monument is shown saved, so its tap removes it.
     viewModel.toggleWishlist("second")
-    assertTrue(viewModel.uiState.value.profile!!.showcase.none { it.isWishlisted })
+    assertTrue(viewModel.showcase.none { it.isWishlisted })
     release.complete(Unit)
     advanceUntilIdle()
 
     coVerify(exactly = 1) { wishlist.addToWishlist(any()) }
     coVerify(exactly = 1) { wishlist.removeFromWishlist("Q243") }
-    assertTrue(viewModel.uiState.value.profile!!.showcase.none { it.isWishlisted })
+    assertTrue(viewModel.showcase.none { it.isWishlisted })
   }
 
   @Test
@@ -627,27 +625,27 @@ class FriendProfileViewModelTest {
               listOf(scan)
             },
         )
-    assertEquals(FriendActivityUiState.Loading, viewModel.uiState.value.activity)
+    assertEquals(ProfileSectionState.Loading, viewModel.uiState.value.activity)
 
     advanceUntilIdle()
 
     assertEquals(listOf("friend-1"), requested)
     assertTrue(viewModel.uiState.value.isLoading)
-    assertEquals(FriendActivityUiState.Loaded(listOf(scan)), viewModel.uiState.value.activity)
+    assertEquals(ProfileSectionState.Loaded(listOf(scan)), viewModel.uiState.value.activity)
   }
 
   @Test
   fun activityLoadedBeforeTheProfileIsKept() = runTest {
     val scan = FriendActivity.Scan("Louvre", 10L)
-    val profile = CompletableDeferred<FriendProfileData>()
+    val profile = CompletableDeferred<PublicProfile?>()
     val viewModel = createViewModel(pendingProfileRepository(profile), activity = { listOf(scan) })
     advanceUntilIdle()
 
-    profile.complete(FriendProfileData(PublicProfile("friend-1", "Alice")))
+    profile.complete(PublicProfile("friend-1", "Alice"))
     advanceUntilIdle()
 
-    assertEquals("Alice", viewModel.uiState.value.profile?.profile?.username)
-    assertEquals(FriendActivityUiState.Loaded(listOf(scan)), viewModel.uiState.value.activity)
+    assertEquals("Alice", viewModel.uiState.value.profile?.username)
+    assertEquals(ProfileSectionState.Loaded(listOf(scan)), viewModel.uiState.value.activity)
   }
 
   @Test
@@ -664,17 +662,20 @@ class FriendProfileViewModelTest {
         )
     advanceUntilIdle()
 
-    assertEquals(FriendActivityUiState.Error, viewModel.uiState.value.activity)
-    assertEquals(data, viewModel.uiState.value.profile)
+    assertEquals(ProfileSectionState.Error, viewModel.uiState.value.activity)
+    assertEquals(data.profile, viewModel.uiState.value.profile)
     assertEquals(null, viewModel.uiState.value.error)
 
     failure = null
     viewModel.loadActivity()
-    assertEquals(FriendActivityUiState.Loading, viewModel.uiState.value.activity)
-    assertEquals(data, viewModel.uiState.value.profile)
+    assertEquals(ProfileSectionState.Loading, viewModel.uiState.value.activity)
+    assertEquals(data.profile, viewModel.uiState.value.profile)
     advanceUntilIdle()
 
-    assertEquals(FriendActivityUiState.Loaded(emptyList()), viewModel.uiState.value.activity)
+    assertEquals(
+        ProfileSectionState.Loaded(emptyList<FriendActivity>()),
+        viewModel.uiState.value.activity,
+    )
   }
 
   @Test
@@ -695,14 +696,82 @@ class FriendProfileViewModelTest {
     advanceUntilIdle()
 
     assertEquals(2, calls)
-    assertEquals(FriendActivityUiState.Loaded(listOf(latest)), viewModel.uiState.value.activity)
+    assertEquals(ProfileSectionState.Loaded(listOf(latest)), viewModel.uiState.value.activity)
+  }
+
+  @Test
+  fun eachPartIsShownWithoutWaitingForTheSlowerOnes() = runTest {
+    val profile = PublicProfile("friend-1", "Alice")
+    val entry = FriendShowcaseEntry("guide-1", "Tower", "")
+    val showcase = CompletableDeferred<List<FriendShowcaseEntry>>()
+    val count = CompletableDeferred<Int>()
+    val repository = mockk<FriendProfileRepository>()
+    coEvery { repository.getProfile("friend-1") } returns profile
+    coEvery { repository.getShowcase("friend-1") } coAnswers { showcase.await() }
+    coEvery { repository.getAcceptedFriendCount("friend-1") } coAnswers { count.await() }
+    val viewModel = createViewModel(repository)
+
+    advanceUntilIdle()
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals(ProfileSectionState.Loading, viewModel.uiState.value.showcase)
+    assertEquals(null, viewModel.uiState.value.friendCount)
+
+    showcase.complete(listOf(entry))
+    advanceUntilIdle()
+    assertEquals(listOf(entry), viewModel.showcase)
+    assertEquals(null, viewModel.uiState.value.friendCount)
+
+    count.complete(5)
+    advanceUntilIdle()
+    assertEquals(5, viewModel.uiState.value.friendCount)
+  }
+
+  @Test
+  fun friendCountFailureLeavesOnlyTheCountUnknown() = runTest {
+    val profile = PublicProfile("friend-1", "Alice")
+    val repository = mockk<FriendProfileRepository>()
+    coEvery { repository.getProfile("friend-1") } returns profile
+    coEvery { repository.getShowcase("friend-1") } returns emptyList()
+    coEvery { repository.getAcceptedFriendCount("friend-1") } throws IllegalStateException("down")
+    val viewModel = createViewModel(repository)
+
+    advanceUntilIdle()
+
+    assertEquals(null, viewModel.uiState.value.friendCount)
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertEquals(null, viewModel.uiState.value.error)
+    assertTrue(viewModel.showcase.isEmpty())
+  }
+
+  @Test
+  fun showcaseFailureKeepsTheProfileAndCanBeRetried() = runTest {
+    val profile = PublicProfile("friend-1", "Alice")
+    val entry = FriendShowcaseEntry("guide-1", "Tower", "")
+    val repository = mockk<FriendProfileRepository>()
+    coEvery { repository.getProfile("friend-1") } returns profile
+    coEvery { repository.getAcceptedFriendCount("friend-1") } returns 2
+    coEvery { repository.getShowcase("friend-1") } throws
+        IllegalStateException("offline") andThen
+        listOf(entry)
+    val viewModel = createViewModel(repository)
+    advanceUntilIdle()
+    assertEquals(ProfileSectionState.Error, viewModel.uiState.value.showcase)
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertEquals(null, viewModel.uiState.value.error)
+
+    viewModel.loadShowcase()
+    assertEquals(ProfileSectionState.Loading, viewModel.uiState.value.showcase)
+    advanceUntilIdle()
+
+    assertEquals(listOf(entry), viewModel.showcase)
+    coVerify(exactly = 1) { repository.getProfile("friend-1") }
   }
 
   private fun pendingProfileRepository(
-      profile: CompletableDeferred<FriendProfileData> = CompletableDeferred()
-  ): FriendProfileRepository = mockk {
-    coEvery { getFriendProfile("friend-1") } coAnswers { profile.await() }
-  }
+      profile: CompletableDeferred<PublicProfile?> = CompletableDeferred()
+  ): FriendProfileRepository =
+      mockk(relaxed = true) { coEvery { getProfile("friend-1") } coAnswers { profile.await() } }
 
   private fun createViewModel(
       repository: FriendProfileRepository,
@@ -710,14 +779,27 @@ class FriendProfileViewModelTest {
       activity: FriendActivityRepository = FriendActivityRepository { emptyList() },
   ) = FriendProfileViewModel("friend-1", repository, activity, wishlist)
 
+  private val FriendProfileViewModel.showcase: List<FriendShowcaseEntry>
+    get() = (uiState.value.showcase as ProfileSectionState.Loaded<List<FriendShowcaseEntry>>).value
+
+  private data class FriendProfileData(
+      val profile: PublicProfile,
+      val showcase: List<FriendShowcaseEntry> = emptyList(),
+      val acceptedFriendCount: Int = 0,
+  )
+
   private class FakeRepository(
       private val data: FriendProfileData? = null,
       private val failure: Exception? = null,
   ) : FriendProfileRepository {
-    override suspend fun getFriendProfile(friendUid: String): FriendProfileData? {
+    override suspend fun getProfile(friendUid: String): PublicProfile? {
       failure?.let { throw it }
-      return data
+      return data?.profile
     }
+
+    override suspend fun getShowcase(friendUid: String) = data?.showcase.orEmpty()
+
+    override suspend fun getAcceptedFriendCount(friendUid: String) = data?.acceptedFriendCount ?: 0
 
     override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? = null
   }

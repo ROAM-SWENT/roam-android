@@ -667,4 +667,7 @@
     <string name="friend_profile_activity_empty_title">Aucune activité récente</string>
     <string name="friend_profile_activity_empty_subtitle">Les découvertes partagées et les succès apparaîtront ici.</string>
     <string name="friend_profile_activity_error">Impossible de charger l’activité récente. Veuillez réessayer.</string>
+    <string name="friend_profile_showcase_loading">Chargement de la vitrine…</string>
+    <string name="friend_profile_showcase_error">Impossible de charger la vitrine. Veuillez réessayer.</string>
+    <string name="friend_profile_stat_unknown">–</string>
 </resources>

@@ -60,6 +60,8 @@ import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.github.roamswent.roam.R
+import com.github.roamswent.roam.model.profile.FriendActivity
+import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.collection.formatDiscoveryDate
 import com.github.roamswent.roam.ui.components.ProfilePicture
@@ -81,7 +83,8 @@ data class FriendProfileLevel(
 data class FriendProfileStats(
     val monumentsScanned: Int = 0,
     val citiesVisited: Int = 0,
-    val friendsCount: Int = 0,
+    /** Number of friends, or null while it is unknown. */
+    val friendsCount: Int? = 0,
 )
 
 /** A selected monument displayed in a friend's profile showcase. */
@@ -122,6 +125,29 @@ data class FriendShowcaseItem(
   }
 }
 
+/** Maps a loaded showcase to the items the screen displays; the other states are unchanged. */
+internal fun ProfileSectionState<List<FriendShowcaseEntry>>.toItems():
+    ProfileSectionState<List<FriendShowcaseItem>> =
+    when (this) {
+      ProfileSectionState.Loading -> ProfileSectionState.Loading
+      ProfileSectionState.Error -> ProfileSectionState.Error
+      is ProfileSectionState.Loaded ->
+          ProfileSectionState.Loaded(
+              value.map { entry ->
+                FriendShowcaseItem(
+                    id = entry.id,
+                    title = entry.title,
+                    location = entry.location,
+                    discoveryDate = entry.discoveryDate,
+                    photoReference = entry.photoReference,
+                    photoBytes = entry.photoBytes,
+                    isWishlisted = entry.isWishlisted,
+                    isPrivate = entry.isPrivate,
+                )
+              }
+          )
+    }
+
 /**
  * Displays a friend's profile header, summary statistics, and selected discoveries.
  *
@@ -129,10 +155,11 @@ data class FriendShowcaseItem(
  * @param avatarBytes Optional profile picture bytes.
  * @param level Optional level information; no level text is shown when absent.
  * @param stats Statistics displayed in the three summary cards.
- * @param showcase Selected discoveries displayed in the monument showcase.
+ * @param showcase State of the monument showcase, loaded separately from the profile.
  * @param onReadGuide Called with a showcase item when its guide link is selected.
  * @param onWishlistClick Called with a showcase item when its wishlist button is selected.
  * @param onBackClick Called when the user requests to return to the friends screen.
+ * @param onRetryShowcase Called when the user asks to load the showcase again.
  * @param activity State of the recent activity section, loaded separately from the profile.
  * @param onRetryActivity Called when the user asks to load the recent activity again.
  * @param modifier Modifier applied to the screen container.
@@ -143,7 +170,8 @@ fun FriendProfileScreen(
     avatarBytes: ByteArray? = null,
     level: FriendProfileLevel? = null,
     stats: FriendProfileStats = FriendProfileStats(),
-    showcase: List<FriendShowcaseItem> = emptyList(),
+    showcase: ProfileSectionState<List<FriendShowcaseItem>> =
+        ProfileSectionState.Loaded(emptyList()),
     onReadGuide: (FriendShowcaseItem) -> Unit = {},
     onWishlistClick: (FriendShowcaseItem) -> Unit = {},
     onBackClick: () -> Unit,
@@ -151,7 +179,8 @@ fun FriendProfileScreen(
     errorMessage: String? = null,
     wishlistErrorMessage: String? = null,
     onRetry: () -> Unit = {},
-    activity: FriendActivityUiState = FriendActivityUiState.Loaded(emptyList()),
+    onRetryShowcase: () -> Unit = {},
+    activity: ProfileSectionState<List<FriendActivity>> = ProfileSectionState.Loaded(emptyList()),
     onRetryActivity: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -236,6 +265,7 @@ fun FriendProfileScreen(
             showcase = showcase,
             onReadGuide = onReadGuide,
             onWishlistClick = onWishlistClick,
+            onRetryShowcase = onRetryShowcase,
         )
         FriendRecentActivitySection(
             state = activity,
@@ -253,9 +283,10 @@ private fun ProfileContent(
     avatarBytes: ByteArray?,
     level: FriendProfileLevel?,
     stats: FriendProfileStats,
-    showcase: List<FriendShowcaseItem>,
+    showcase: ProfileSectionState<List<FriendShowcaseItem>>,
     onReadGuide: (FriendShowcaseItem) -> Unit,
     onWishlistClick: (FriendShowcaseItem) -> Unit,
+    onRetryShowcase: () -> Unit,
 ) {
   Card(
       modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_content },
@@ -337,6 +368,41 @@ private fun ProfileContent(
       color = MaterialTheme.secondaryText,
       modifier = Modifier.padding(top = 4.dp),
   )
+  when (showcase) {
+    ProfileSectionState.Loading ->
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(top = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+          RoamLoadingIndicator(
+              message = stringResource(R.string.friend_profile_showcase_loading),
+              testTag = C.Tag.friend_profile_showcase_loading,
+          )
+        }
+    ProfileSectionState.Error ->
+        Box(modifier = Modifier.padding(top = 12.dp)) {
+          ProfileErrorCard(
+              message = stringResource(R.string.friend_profile_showcase_error),
+              onRetry = onRetryShowcase,
+              tag = C.Tag.friend_profile_showcase_error,
+              retryTag = C.Tag.friend_profile_showcase_retry,
+          )
+        }
+    is ProfileSectionState.Loaded ->
+        ShowcaseEntries(
+            showcase.value,
+            onReadGuide = onReadGuide,
+            onWishlistClick = onWishlistClick,
+        )
+  }
+}
+
+@Composable
+private fun ShowcaseEntries(
+    showcase: List<FriendShowcaseItem>,
+    onReadGuide: (FriendShowcaseItem) -> Unit,
+    onWishlistClick: (FriendShowcaseItem) -> Unit,
+) {
   if (showcase.isEmpty()) {
     Column(
         modifier =
@@ -374,7 +440,7 @@ private fun ProfileContent(
 
 @Composable
 private fun FriendStatCard(
-    value: Int,
+    value: Int?,
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
@@ -400,7 +466,7 @@ private fun FriendStatCard(
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = value.toString(),
+            text = value?.toString() ?: stringResource(R.string.friend_profile_stat_unknown),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -577,15 +643,17 @@ internal fun FriendProfileScreenPreview() {
         level = FriendProfileLevel(number = 3, name = "Explorer"),
         stats = FriendProfileStats(monumentsScanned = 24, citiesVisited = 8, friendsCount = 12),
         showcase =
-            listOf(
-                FriendShowcaseItem(
-                    "eiffel",
-                    "Eiffel Tower",
-                    "Paris, France",
-                    isWishlisted = true,
-                ),
-                FriendShowcaseItem("colosseum", "Colosseum", "Rome, Italy"),
-                FriendShowcaseItem("big-ben", "Big Ben", "London, United Kingdom"),
+            ProfileSectionState.Loaded(
+                listOf(
+                    FriendShowcaseItem(
+                        "eiffel",
+                        "Eiffel Tower",
+                        "Paris, France",
+                        isWishlisted = true,
+                    ),
+                    FriendShowcaseItem("colosseum", "Colosseum", "Rome, Italy"),
+                    FriendShowcaseItem("big-ben", "Big Ben", "London, United Kingdom"),
+                )
             ),
         onBackClick = {},
     )

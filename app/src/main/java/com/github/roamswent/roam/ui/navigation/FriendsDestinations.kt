@@ -28,7 +28,7 @@ import com.github.roamswent.roam.ui.monumentDetail.SharedMonumentDetailRoute
 import com.github.roamswent.roam.ui.profile.FriendProfileScreen
 import com.github.roamswent.roam.ui.profile.FriendProfileStats
 import com.github.roamswent.roam.ui.profile.FriendProfileViewModel
-import com.github.roamswent.roam.ui.profile.FriendShowcaseItem
+import com.github.roamswent.roam.ui.profile.toItems
 
 internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNavigationDependencies) {
   with(dependencies) {
@@ -117,10 +117,10 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
           cameraAvailable = cameraAvailable,
       ) { innerPadding ->
         FriendProfileScreen(
-            friendName = friendProfileState.profile?.profile?.username ?: friendName,
+            friendName = friendProfileState.profile?.username ?: friendName,
             avatarBytes =
                 if (friendProfileState.profile != null) {
-                  friendProfileState.profile?.profile?.avatarBytes
+                  friendProfileState.profile?.avatarBytes
                 } else {
                   navController.previousBackStackEntry
                       ?.savedStateHandle
@@ -128,23 +128,11 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
                 },
             stats =
                 FriendProfileStats(
-                    monumentsScanned =
-                        friendProfileState.profile?.profile?.verifiedMonumentCount ?: 0,
-                    friendsCount = friendProfileState.profile?.acceptedFriendCount ?: 0,
+                    monumentsScanned = friendProfileState.profile?.verifiedMonumentCount ?: 0,
+                    friendsCount = friendProfileState.friendCount,
                 ),
             showcase =
-                friendProfileState.profile?.showcase.orEmpty().map { entry ->
-                  FriendShowcaseItem(
-                      id = entry.id,
-                      title = entry.title,
-                      location = entry.location,
-                      discoveryDate = entry.discoveryDate,
-                      photoReference = entry.photoReference,
-                      photoBytes = entry.photoBytes,
-                      isWishlisted = entry.isWishlisted,
-                      isPrivate = entry.isPrivate,
-                  )
-                },
+                remember(friendProfileState.showcase) { friendProfileState.showcase.toItems() },
             onReadGuide = { item ->
               navController.navigate(Routes.showcasedGuide(friendUid, item.id))
             },
@@ -159,6 +147,7 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
                 },
             onRetry = friendProfileViewModel::load,
             activity = friendProfileState.activity,
+            onRetryShowcase = friendProfileViewModel::loadShowcase,
             onRetryActivity = friendProfileViewModel::loadActivity,
             modifier =
                 Modifier.padding(

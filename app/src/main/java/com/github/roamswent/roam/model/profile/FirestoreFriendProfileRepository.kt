@@ -39,23 +39,13 @@ class FirestoreFriendProfileRepository(
     functions ?: FirebaseFunctions.getInstance(auth.app, FUNCTIONS_REGION)
   }
 
-  override suspend fun getFriendProfile(friendUid: String): FriendProfileData? {
-    requireCurrentUser()
-    require(friendUid.isNotBlank()) { "A friend user ID is required." }
-
-    val profile = publicProfileRepository.getProfile(friendUid) ?: return null
-    return coroutineScope {
-      val acceptedFriendCount = async { loadAcceptedFriendCount(friendUid) }
-      val showcase = async { loadShowcase(friendUid) }
-      FriendProfileData(
-          profile = profile,
-          showcase = showcase.await(),
-          acceptedFriendCount = acceptedFriendCount.await(),
-      )
-    }
+  override suspend fun getProfile(friendUid: String): PublicProfile? {
+    requireFriendRead(friendUid)
+    return publicProfileRepository.getProfile(friendUid)
   }
 
-  private suspend fun loadShowcase(friendUid: String): List<FriendShowcaseEntry> {
+  override suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry> {
+    requireFriendRead(friendUid)
     val selection =
         try {
           selectionDocument(friendUid).get().await()
@@ -169,7 +159,8 @@ class FirestoreFriendProfileRepository(
           .collection(SHOWCASE_COLLECTION)
           .document(SHOWCASE_DOCUMENT)
 
-  private suspend fun loadAcceptedFriendCount(friendUid: String): Int {
+  override suspend fun getAcceptedFriendCount(friendUid: String): Int {
+    requireFriendRead(friendUid)
     val result =
         try {
           functionsInstance
@@ -186,6 +177,11 @@ class FirestoreFriendProfileRepository(
       "Unexpected getAcceptedFriendCount response."
     }
     return count.toInt()
+  }
+
+  private fun requireFriendRead(friendUid: String) {
+    requireCurrentUser()
+    require(friendUid.isNotBlank()) { "A friend user ID is required." }
   }
 
   private fun requireCurrentUser() {

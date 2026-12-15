@@ -490,16 +490,26 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
-  fun missingProfileReturnsNullWithoutReadingShowcase() = runTest {
+  fun missingProfileReturnsNull() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
-    val document = mockk<DocumentReference>()
     coEvery { profileRepository.getProfile("friend-1") } returns null
 
-    assertNull(
-        repository(profileRepository = profileRepository, document = document)
-            .getFriendProfile("friend-1")
-    )
-    verify(exactly = 0) { document.get() }
+    assertNull(repository(profileRepository = profileRepository).getProfile("friend-1"))
+  }
+
+  @Test
+  fun everyReadRequiresAFriendUid() = runTest {
+    val repository = repository()
+    val reads =
+        listOf<suspend () -> Any?>(
+            { repository.getProfile(" ") },
+            { repository.getShowcase(" ") },
+            { repository.getAcceptedFriendCount(" ") },
+        )
+
+    reads.forEach { read ->
+      assertTrue(runCatching { read() }.exceptionOrNull() is IllegalArgumentException)
+    }
   }
 
   @Test
@@ -714,6 +724,16 @@ class FirestoreFriendProfileRepositoryTest {
     assertEquals(5, result.acceptedFriendCount)
     assertTrue(result.showcase.isEmpty())
   }
+
+  private data class LoadedProfile(
+      val profile: PublicProfile,
+      val showcase: List<FriendShowcaseEntry>,
+      val acceptedFriendCount: Int,
+  )
+
+  /** Loads every part of the profile, or null when there is no profile. */
+  private suspend fun FirestoreFriendProfileRepository.getFriendProfile(uid: String) =
+      getProfile(uid)?.let { LoadedProfile(it, getShowcase(uid), getAcceptedFriendCount(uid)) }
 
   private fun repository(
       profileRepository: PublicProfileRepository = mockk(),

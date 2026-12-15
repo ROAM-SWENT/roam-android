@@ -404,5 +404,8 @@ object C {
     const val friend_profile_activity_empty = "friend_profile_activity_empty"
     const val friend_profile_activity_error = "friend_profile_activity_error"
     const val friend_profile_activity_retry = "friend_profile_activity_retry"
+    const val friend_profile_showcase_loading = "friend_profile_showcase_loading"
+    const val friend_profile_showcase_error = "friend_profile_showcase_error"
+    const val friend_profile_showcase_retry = "friend_profile_showcase_retry"
   }
 }

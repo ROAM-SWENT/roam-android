@@ -38,7 +38,7 @@ class FriendRecentActivitySectionTest {
 
   @Test
   fun loadedActivitiesShowTheirTextAndDateInOrder() {
-    showSection(FriendActivityUiState.Loaded(activities))
+    showSection(ProfileSectionState.Loaded(activities))
 
     composeTestRule.onNodeWithText("Recent activity").assertIsDisplayed()
     assertRows("Shared Louvre", "Unlocked “First Discovery”", "Scanned Louvre")
@@ -48,7 +48,7 @@ class FriendRecentActivitySectionTest {
   @Test
   @Config(qualifiers = "fr")
   fun loadedActivitiesAreTranslatedIntoFrench() {
-    showSection(FriendActivityUiState.Loaded(activities))
+    showSection(ProfileSectionState.Loaded(activities))
 
     composeTestRule.onNodeWithText("Activité récente").assertIsDisplayed()
     assertRows("A partagé Louvre", "A débloqué « Première découverte »", "A scanné Louvre")
@@ -56,7 +56,7 @@ class FriendRecentActivitySectionTest {
 
   @Test
   fun noActivityShowsTheEmptyState() {
-    showSection(FriendActivityUiState.Loaded(emptyList()))
+    showSection(ProfileSectionState.Loaded(emptyList()))
 
     composeTestRule.onNodeWithText("No recent activity").assertIsDisplayed()
     assertOnlyState(C.Tag.friend_profile_activity_empty)
@@ -64,7 +64,7 @@ class FriendRecentActivitySectionTest {
 
   @Test
   fun loadingShowsTheIndicator() {
-    showSection(FriendActivityUiState.Loading)
+    showSection(ProfileSectionState.Loading)
 
     composeTestRule.onNodeWithText("Loading recent activity…").assertIsDisplayed()
     assertOnlyState(C.Tag.friend_profile_activity_loading)
@@ -73,7 +73,7 @@ class FriendRecentActivitySectionTest {
   @Test
   fun errorOffersRetry() {
     var retries = 0
-    showSection(FriendActivityUiState.Error, onRetry = { retries++ })
+    showSection(ProfileSectionState.Error, onRetry = { retries++ })
 
     composeTestRule
         .onNodeWithText("Couldn’t load the recent activity. Try again.")
@@ -93,7 +93,7 @@ class FriendRecentActivitySectionTest {
       SampleAppTheme {
         FriendProfileScreen(
             friendName = "Alice",
-            activity = FriendActivityUiState.Loaded(activities),
+            activity = ProfileSectionState.Loaded(activities),
             onBackClick = {},
         )
       }
@@ -131,7 +131,10 @@ class FriendRecentActivitySectionTest {
     }
   }
 
-  private fun showSection(state: FriendActivityUiState, onRetry: () -> Unit = {}) {
+  private fun showSection(
+      state: ProfileSectionState<List<FriendActivity>>,
+      onRetry: () -> Unit = {},
+  ) {
     composeTestRule.setContent {
       SampleAppTheme { FriendRecentActivitySection(state = state, onRetry = onRetry) }
     }

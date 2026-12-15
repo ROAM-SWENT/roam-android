@@ -658,4 +658,7 @@
     <string name="friend_profile_activity_empty_title">No recent activity</string>
     <string name="friend_profile_activity_empty_subtitle">Shared discoveries and achievements will appear here.</string>
     <string name="friend_profile_activity_error">Couldn’t load the recent activity. Try again.</string>
+    <string name="friend_profile_showcase_loading">Loading the showcase…</string>
+    <string name="friend_profile_showcase_error">Couldn’t load the showcase. Try again.</string>
+    <string name="friend_profile_stat_unknown">–</string>
 </resources>

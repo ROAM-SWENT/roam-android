@@ -54,21 +54,23 @@ data class FriendShowcaseEntry(
   }
 }
 
-/** Public profile data available to the signed-in viewer. */
-data class FriendProfileData(
-    val profile: PublicProfile,
-    val showcase: List<FriendShowcaseEntry> = emptyList(),
-    val acceptedFriendCount: Int = 0,
-)
-
-/** Loads the profile data that a signed-in user is allowed to see for a friend. */
+/**
+ * Loads the profile data that a signed-in user is allowed to see for a friend. Each part is loaded
+ * on its own, so a slow or failing one does not hold back the others.
+ */
 interface FriendProfileRepository {
+  /** Loads [friendUid]'s public profile, or null when they have none. */
+  suspend fun getProfile(friendUid: String): PublicProfile?
+
   /**
-   * Loads [friendUid]'s public profile and accessible showcase entries.
+   * Loads the showcase entries of [friendUid], empty when the signed-in user may not see them.
    *
-   * Showcase entries whose guide [friendUid] does not show remain visible as private entries.
+   * Entries whose guide [friendUid] does not show remain visible as private entries.
    */
-  suspend fun getFriendProfile(friendUid: String): FriendProfileData?
+  suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry>
+
+  /** Counts the accepted friends of [friendUid]. */
+  suspend fun getAcceptedFriendCount(friendUid: String): Int
 
   /**
    * Loads the guide [guideId] that [friendUid] shows in their showcase, whether or not it is shared
