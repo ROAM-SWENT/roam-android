@@ -3,8 +3,20 @@
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
-import { FieldValue, Firestore, getFirestore } from "firebase-admin/firestore";
+import {
+  FieldValue,
+  Firestore,
+  getFirestore,
+  QueryDocumentSnapshot,
+} from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import {
+  CityLookup,
+  coarsenCoordinates,
+  defaultCityLookup,
+  extractValidCoordinates,
+  resolveCityKey,
+} from "./city-resolver.js";
 
 /** Activity metric evaluated to determine whether an achievement is earned. */
 export type AchievementMetric =
@@ -32,6 +44,7 @@ export interface SavedGuideActivity {
   readonly confidence?: unknown;
   readonly discoveryDate?: unknown;
   readonly location?: unknown;
+  readonly resolvedCityKey?: unknown;
   readonly shareAudience?: unknown;
   readonly sharedWithUids?: unknown;
 }
@@ -57,7 +70,6 @@ export function isWarmUpRequest(data: unknown): boolean {
   return typeof data === "object" && data !== null && (data as { warmUp?: unknown }).warmUp === true;
 }
 
-const CITY_CELL_DEGREES = 0.2;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
@@ -81,33 +93,22 @@ function getAchievementDefinition(achievementId: string): AchievementDefinition 
 }
 
 /**
- * Counts distinct city-scale geographic cells (0.2-degree grid, ~22 km) represented by valid
- * `location: { latitude, longitude }` entries across the given guides. Missing, non-finite, or
- * out-of-range coordinates are ignored.
+ * Counts distinct non-empty canonical city keys (`resolvedCityKey`, trimmed and lowercased)
+ * across the given saved guides.
+ *
+ * @param guides Saved guide activity records to inspect.
+ * @returns Number of distinct canonical city keys.
  */
-export function countDistinctCityCells(guides: readonly SavedGuideActivity[]): number {
-  const cells = new Set<string>();
+export function countDistinctCityKeys(guides: readonly SavedGuideActivity[]): number {
+  const cities = new Set<string>();
   for (const guide of guides) {
-    const location = guide.location;
-    if (typeof location !== "object" || location === null) continue;
-    const { latitude, longitude } = location as GuideLocation;
-    if (
-      typeof latitude !== "number" ||
-      typeof longitude !== "number" ||
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude) ||
-      latitude < -90 ||
-      latitude > 90 ||
-      longitude < -180 ||
-      longitude > 180
-    ) {
-      continue;
+    if (typeof guide.resolvedCityKey !== "string") continue;
+    const normalized = guide.resolvedCityKey.trim().toLowerCase();
+    if (normalized.length > 0) {
+      cities.add(normalized);
     }
-    const latCell = Math.round(latitude / CITY_CELL_DEGREES);
-    const lngCell = Math.round(longitude / CITY_CELL_DEGREES);
-    cells.add(`${latCell},${lngCell}`);
   }
-  return cells.size;
+  return cities.size;
 }
 
 function hasValidDiscoveryDate(value: unknown): boolean {
@@ -187,7 +188,7 @@ export function computeActivityCounts(
   return {
     SAVED_SCANS: validGuides.length,
     UNIQUE_MONUMENTS: uniqueMonuments.size,
-    DISTINCT_CITIES: countDistinctCityCells(validGuides),
+    DISTINCT_CITIES: countDistinctCityKeys(validGuides),
     SHARED_MONUMENTS: validGuides.filter((guide) => isValidSharedGuide(guide, ownerUid)).length,
     ACCEPTED_FRIENDS: Number.isFinite(acceptedFriendCount) ? Math.max(0, acceptedFriendCount) : 0,
   };
@@ -203,14 +204,71 @@ export function isAchievementEarned(achievementId: string, counts: ActivityCount
   return counts[definition.metric] >= definition.target;
 }
 
+async function resolveMissingCityKeys(
+  docs: readonly QueryDocumentSnapshot[],
+  cityLookup: CityLookup,
+): Promise<SavedGuideActivity[]> {
+  const lookupCache = new Map<string, string | null>();
+  const resolvedGuides: SavedGuideActivity[] = [];
+  const backfillWrites: Promise<unknown>[] = [];
+
+  for (const doc of docs) {
+    const guide = doc.data() as SavedGuideActivity;
+    const hasResolvedKey =
+      typeof guide.resolvedCityKey === "string" && guide.resolvedCityKey.trim().length > 0;
+    if (!isValidSavedGuideActivity(guide) || hasResolvedKey) {
+      resolvedGuides.push(guide);
+      continue;
+    }
+
+    const validCoords = extractValidCoordinates(guide.location);
+    if (!validCoords) {
+      resolvedGuides.push(guide);
+      continue;
+    }
+
+    const coarsened = coarsenCoordinates(validCoords);
+    const cacheKey = `${coarsened.latitude},${coarsened.longitude}`;
+    let resolvedCityKey: string | null;
+    if (lookupCache.has(cacheKey)) {
+      resolvedCityKey = lookupCache.get(cacheKey) ?? null;
+    } else {
+      resolvedCityKey = await resolveCityKey(coarsened, cityLookup);
+      lookupCache.set(cacheKey, resolvedCityKey);
+    }
+
+    if (resolvedCityKey !== null) {
+      resolvedGuides.push({ ...guide, resolvedCityKey });
+      backfillWrites.push(doc.ref.update({ resolvedCityKey }).catch(() => undefined));
+    } else {
+      resolvedGuides.push(guide);
+    }
+  }
+
+  if (backfillWrites.length > 0) {
+    await Promise.all(backfillWrites);
+  }
+
+  return resolvedGuides;
+}
+
 /**
  * Verifies real Firestore activity for `uid` and idempotently unlocks `achievementId` under
- * `users/{uid}/achievements/{achievementId}` inside a transaction.
+ * `users/{uid}/achievements/{achievementId}` inside a transaction. For `DISTINCT_CITIES`, any
+ * valid guide missing `resolvedCityKey` is resolved on demand via `cityLookup` and best-effort
+ * backfilled onto its Firestore document.
+ *
+ * @param uid Authenticated user ID.
+ * @param achievementId Catalog ID of the achievement to unlock.
+ * @param db Firestore instance (defaults to the default app instance).
+ * @param cityLookup Reverse-geocoding lookup for backfilling missing city keys.
+ * @returns Unlock status (`"UNLOCKED"` or `"ALREADY_UNLOCKED"`).
  */
 export async function unlockAchievementForUser(
   uid: string,
   achievementId: string,
   db: Firestore = getFirestore(),
+  cityLookup: CityLookup = defaultCityLookup,
 ): Promise<UnlockAchievementResponse> {
   if (typeof uid !== "string" || !IDENTIFIER_PATTERN.test(uid)) {
     throw new HttpsError("invalid-argument", "Invalid user identifier.");
@@ -270,9 +328,9 @@ export async function unlockAchievementForUser(
         .collection("users")
         .doc(uid)
         .collection("savedGuides")
-        .select("monumentName", "confidence", "discoveryDate", "location")
+        .select("monumentName", "confidence", "discoveryDate", "location", "resolvedCityKey")
         .get();
-      guides = savedGuides.docs.map((doc) => doc.data() as SavedGuideActivity);
+      guides = await resolveMissingCityKeys(savedGuides.docs, cityLookup);
       break;
     }
     case "SAVED_SCANS":

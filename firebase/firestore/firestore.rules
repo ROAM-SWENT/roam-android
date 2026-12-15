@@ -557,6 +557,15 @@ service cloud.firestore {
         || (data.wikidataId is string && data.wikidataId.matches('^Q[1-9][0-9]*$'));
     }
 
+    // resolvedCityKey is owned exclusively by trusted server code (resolveGuideCity and
+    // unlockAchievement). Clients may never add, modify, or delete it.
+    function savedGuideResolvedCityKeyUnchanged() {
+      return request.resource.data.get('resolvedCityKey', null)
+          == resource.data.get('resolvedCityKey', null)
+        && ('resolvedCityKey' in request.resource.data)
+          == ('resolvedCityKey' in resource.data);
+    }
+
     match /users/{ownerUid}/savedGuides/{guideId} {
       allow get: if request.auth != null
         && (request.auth.uid == ownerUid || canReadSharedGuide(ownerUid));
@@ -565,16 +574,18 @@ service cloud.firestore {
       allow create: if request.auth != null
         && accountNotDeleting(ownerUid)
         && request.auth.uid == ownerUid
-        && validOptionalWikidataId(request.resource.data);
+        && validOptionalWikidataId(request.resource.data)
+        && !('resolvedCityKey' in request.resource.data);
       allow delete: if request.auth != null
         && accountNotDeleting(ownerUid)
         && request.auth.uid == ownerUid;
       // A recipient dismissal can only change dismissedByUids and sharedWithUids, so it can
-      // never add or change the QID.
+      // never add or change the QID or resolvedCityKey.
       allow update: if (request.auth != null
           && accountNotDeleting(ownerUid)
           && request.auth.uid == ownerUid
-          && validOptionalWikidataId(request.resource.data))
+          && validOptionalWikidataId(request.resource.data)
+          && savedGuideResolvedCityKeyUnchanged())
         || isValidRecipientDismissal(ownerUid);
     }
 
