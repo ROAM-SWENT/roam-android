@@ -19,6 +19,16 @@ fun interface CityResolver {
    * @return The set of distinct city identifiers found.
    */
   suspend fun resolveDistinctCities(guides: List<Guide>): Set<String>
+
+  /**
+   * Returns an upper bound on distinct cities when some guides have a location whose canonical city
+   * key is not yet available locally. Defaults to [resolvedCount].
+   *
+   * @param guides The user's saved guides to inspect.
+   * @param resolvedCount The count of already-resolved distinct cities.
+   * @return Upper bound used to decide whether to invoke server-side unlock verification.
+   */
+  fun potentialDistinctCities(guides: List<Guide>, resolvedCount: Int): Int = resolvedCount
 }
 
 /** Default [CityResolver] implementation that always returns an empty set. */
@@ -164,16 +174,23 @@ class DefaultAchievementEvaluator(
   override suspend fun warmUp() = achievementRepository.warmUp()
 
   override suspend fun getProgress(): List<AchievementProgress> {
-    val (snapshot, unlockedById) = loadEvaluationInputs()
-    return buildProgress(snapshot, unlockedById)
+    val inputs = loadEvaluationInputs()
+    return buildProgress(inputs.snapshot, inputs.unlockedById)
   }
 
   override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
-    val (snapshot, initialUnlockedById) = loadEvaluationInputs()
+    val inputs = loadEvaluationInputs()
+    val snapshot = inputs.snapshot
+    val initialUnlockedById = inputs.unlockedById
     val candidates =
         AchievementCatalog.all.filter { def ->
-          def.id !in initialUnlockedById &&
-              snapshot.countFor(def.condition.metric) >= def.condition.targetCount
+          val effectiveCount =
+              if (def.condition.metric == AchievementMetric.DISTINCT_CITIES) {
+                inputs.potentialDistinctCities
+              } else {
+                snapshot.countFor(def.condition.metric)
+              }
+          def.id !in initialUnlockedById && effectiveCount >= def.condition.targetCount
         }
     val newlyUnlocked = mutableListOf<AchievementDefinition>()
     val confirmedUnlockedIds = mutableSetOf<String>()
@@ -223,15 +240,26 @@ class DefaultAchievementEvaluator(
     )
   }
 
-  private suspend fun loadEvaluationInputs():
-      Pair<AchievementActivitySnapshot, Map<String, UnlockedAchievement>> {
+  private data class EvaluationInputs(
+      val snapshot: AchievementActivitySnapshot,
+      val unlockedById: Map<String, UnlockedAchievement>,
+      val potentialDistinctCities: Int,
+  )
+
+  private suspend fun loadEvaluationInputs(): EvaluationInputs {
     val guides = savedGuideRepository.getSavedGuides()
     val friends = friendRepository.getFriends()
     val cities = cityResolver.resolveDistinctCities(guides)
     val unlockedById =
         achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
     val snapshot = AchievementActivitySnapshot.from(guides, friends.size, cities)
-    return snapshot to unlockedById
+    val potentialDistinctCities =
+        cityResolver.potentialDistinctCities(guides, snapshot.distinctCities)
+    return EvaluationInputs(
+        snapshot = snapshot,
+        unlockedById = unlockedById,
+        potentialDistinctCities = potentialDistinctCities,
+    )
   }
 
   private fun buildProgress(
