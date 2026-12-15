@@ -448,10 +448,7 @@ fun ExploreScreen(
       GoogleMap(
           modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.explore_map },
           cameraPositionState = cameraPositionState,
-          contentPadding =
-              PaddingValues(
-                  top = if (isPreviewExpanded || isNearbyExpanded) 0.dp else mapTopPadding
-              ),
+          contentPadding = PaddingValues(top = if (isPreviewExpanded) 0.dp else mapTopPadding),
           properties =
               exploreMapProperties(
                   isOnline = isOnline,
@@ -578,7 +575,7 @@ fun ExploreScreen(
           )
         }
       }
-      if (!isPreviewExpanded && !isNearbyExpanded) {
+      if (!isPreviewExpanded) {
         Column(
             Modifier.align(Alignment.TopStart)
                 .heightIn(max = overlayHeight)
@@ -672,12 +669,12 @@ fun ExploreScreen(
       ) {
         Column(
             Modifier.align(Alignment.BottomCenter)
-                .then(
-                    if (isNearbyExpanded) Modifier.fillMaxHeight()
-                    else
-                        Modifier.heightIn(max = overlayHeight)
-                            .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE)
-                ),
+                .heightIn(
+                    max =
+                        if (showNearbyCard) (maxHeight - mapTopPadding).coerceAtLeast(0.dp)
+                        else overlayHeight
+                )
+                .padding(bottom = EXPLORE_CARD_DOCK_CLEARANCE),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           if (showNearbyCard) {
@@ -714,10 +711,11 @@ fun ExploreScreen(
                   nearbyCardHidden = true
                   nearbyCardExpanded = false
                 },
-                modifier = if (isNearbyExpanded) Modifier else Modifier.weight(1f, fill = false),
+                artwork = artwork,
+                modifier = Modifier.weight(1f, fill = false),
             )
           }
-          if (!isNearbyExpanded && showFriendsSummary) {
+          if (showFriendsSummary) {
             ExploreFriendSummary(
                 monumentCount = filtered.summaryMonumentCount,
                 onHide = { friendsCardHidden = true },
@@ -728,7 +726,7 @@ fun ExploreScreen(
                         .verticalScroll(rememberScrollState()),
             )
           }
-          if (!isNearbyExpanded && (restoreFriends || restoreNearby)) {
+          if (restoreFriends || restoreNearby) {
             Column(
                 Modifier.heightIn(max = overlayHeight)
                     .verticalScroll(rememberScrollState())

@@ -1,3 +1,4 @@
+<!-- Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com> -->
 <!-- Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com> -->
 <!-- Co-authored-by: Codex <codex@openai.com> -->
 <resources>
@@ -203,10 +204,24 @@
     <string name="explore_nearby_title">Near you</string>
     <string name="explore_nearby_refresh">Refresh nearby monuments</string>
     <string name="explore_nearby_collected">In your collection</string>
-    <string name="explore_nearby_not_scanned">Not scanned yet</string>
+    <string name="explore_nearby_discover">New to discover</string>
+    <string name="explore_nearby_liked">Liked · in your collection</string>
+    <string name="explore_nearby_shared">Shared with you by %1$s</string>
+    <string name="explore_nearby_scanned">Scanned by %1$s</string>
+    <string name="explore_nearby_range">Within %1$.0f km</string>
+    <string name="explore_nearby_metres">%1$d m</string>
+    <string name="explore_nearby_kilometres">%1$.1f km</string>
+    <string name="explore_nearby_empty_hint">Explore a bit further or come back later to find monuments to scan.</string>
+    <string name="explore_nearby_retry_hint">Check your connection and try again.</string>
+    <string name="explore_nearby_retry">Try again</string>
+    <string name="explore_nearby_unavailable">Nearby search unavailable</string>
+    <plurals name="explore_nearby_friends">
+        <item quantity="one">Scanned by %1$s and %2$d friend</item>
+        <item quantity="other">Scanned by %1$s and %2$d friends</item>
+    </plurals>
     <plurals name="explore_nearby_radius">
-        <item quantity="one">%1$d monument · %2$.0f km search radius</item>
-        <item quantity="other">%1$d monuments · %2$.0f km search radius</item>
+        <item quantity="one">%1$d monument within %2$.0f km</item>
+        <item quantity="other">%1$d monuments within %2$.0f km</item>
     </plurals>
     <string name="explore_nearby_loading">Finding nearby monuments…</string>
     <string name="explore_nearby_empty">No nearby monuments found</string>

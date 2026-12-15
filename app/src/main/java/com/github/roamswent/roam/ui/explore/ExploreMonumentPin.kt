@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 package com.github.roamswent.roam.ui.explore
 
@@ -126,5 +127,5 @@ internal fun ExploreMonument.matchesMapMonument(other: ExploreMonument): Boolean
         normalizedMapName(name) == normalizedMapName(other.name) &&
             coordinates.distanceTo(other.coordinates) <= SAME_MONUMENT_METRES
 
-private fun normalizedMapName(name: String): String =
+internal fun normalizedMapName(name: String): String =
     Normalizer.normalize(name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFC)

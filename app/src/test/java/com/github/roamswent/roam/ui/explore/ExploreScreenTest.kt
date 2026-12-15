@@ -9,6 +9,7 @@ package com.github.roamswent.roam.ui.explore
 
 import android.Manifest
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -40,11 +41,14 @@ import coil.Coil
 import coil.ImageLoader
 import coil.intercept.Interceptor
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.nearby.NearbyLandmark
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
+import com.github.roamswent.roam.model.profile.PublicProfile
 import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.permission.LocationPermissionController
 import com.github.roamswent.roam.ui.permission.LocationPermissionState
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
+import com.github.roamswent.roam.ui.theme.accentIcon
 import com.google.maps.android.compose.ComposeMapColorScheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -61,6 +65,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
@@ -478,6 +483,59 @@ class ExploreScreenTest {
 
     composeTestRule.onAllNodesWithTag(C.Tag.explore_map).assertCountEquals(1)
     composeTestRule.onAllNodesWithTag(C.Tag.explore_location_status).assertCountEquals(0)
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w480dp-h800dp")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun nearbyRowReplacesDiscoveryBadgeWithTwoCachedAvatarsAndLocalizedFriendCount() {
+    val tower = NearbyLandmark("Q243", "Tour Eiffel", Coordinates(48.85837, 2.29448))
+    val friends =
+        listOf("Alice", "Bob", "Camille").map { name ->
+          ExploreFriendMonuments(
+              name,
+              PublicProfile(name, name),
+              listOf(ExploreMonument(name, tower.name, tower.coordinates, wikidataId = tower.id)),
+          )
+        }
+    val colors = listOf(0xffbb4422.toInt(), 0xff227799.toInt(), 0xff8866bb.toInt())
+    val artwork: Map<String?, MarkerAvatarArtwork> =
+        friends
+            .mapIndexed { index, friend ->
+              val photo = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+              photo.eraseColor(colors[index])
+              friend.ownerUid to MarkerAvatarArtwork(photo, friend.ownerUid.take(1)) { null }
+            }
+            .toMap()
+    var scanners by mutableStateOf(emptyList<ExploreFriendMonuments>())
+    var accent = 0
+    composeTestRule.setContent {
+      SampleAppTheme(darkTheme = false, dynamicColor = false) {
+        accent = MaterialTheme.accentIcon.toArgb()
+        NearbyRecommendation(
+            ExploreNearbyEntry(tower, false, scanners = scanners),
+            distance = null,
+            artwork = artwork,
+            onClick = {},
+        )
+      }
+    }
+    val row = composeTestRule.onNodeWithText(tower.name)
+    fun renderedColors(): Set<Int> {
+      val image = row.captureToImage().asAndroidBitmap()
+      val pixels = IntArray(image.width * image.height)
+      image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+      return pixels.toSet()
+    }
+
+    composeTestRule.onNodeWithText("À découvrir").assertIsDisplayed()
+    assertTrue(accent in renderedColors())
+    composeTestRule.runOnIdle { scanners = friends }
+    composeTestRule.onNodeWithText("Scanné par Alice et 2 amis").assertIsDisplayed()
+    composeTestRule.onNodeWithText("À découvrir").assertDoesNotExist()
+    val displayed = renderedColors()
+    assertTrue(displayed.containsAll(colors.take(2)))
+    assertTrue(colors.last() !in displayed)
   }
 
   @Test

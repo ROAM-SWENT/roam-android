@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.explore
@@ -10,6 +11,7 @@ import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
+import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -92,6 +94,37 @@ class ExploreFriendMonumentsTest {
         verify(profiles).getProfile("alice")
         verify(profiles).getProfile("bob")
         verifyNoMoreInteractions(profiles)
+      }
+
+  @Test
+  fun changingOnlyTheShareAudienceUpdatesNearbyWithoutReloadingTheProfile() =
+      runTest(dispatcher) {
+        val direct =
+            first.copy(
+                shareSettings =
+                    first.shareSettings.copy(
+                        audience = ShareAudience.SELECTED_FRIENDS,
+                        sharedWithUids = setOf("viewer"),
+                    )
+            )
+        val sharing =
+            FakeMonumentSharingRepository(
+                mapOf("alice" to listOf(direct, second)),
+                currentUserId = "viewer",
+            )
+        setFriends("alice")
+        observe(sharing)
+
+        val before = viewModel.friendMonuments.value.friends.single()
+        assertEquals(setOf(first.id), before.directShareIds)
+        sharing.guidesByOwner.value = mapOf("alice" to listOf(first, second))
+        runCurrent()
+
+        assertEquals(
+            before.copy(directShareIds = emptySet()),
+            viewModel.friendMonuments.value.friends.single(),
+        )
+        verify(profiles).getProfile("alice")
       }
 
   @Test
