@@ -66,6 +66,7 @@ class FirestoreShowcaseRepositoryTest {
                             facts = emptyList(),
                             culture = "",
                             location = Coordinates(46.2, 6.1),
+                            discoveryDate = 1_791_806_400_000,
                         )
                     )
                 ),
@@ -82,6 +83,7 @@ class FirestoreShowcaseRepositoryTest {
                 name = "Tower",
                 location = "Geneva, Switzerland",
                 photoBytes = photo,
+                discoveryDate = 1_791_806_400_000,
             )
         ),
         repository.getAvailableMonuments(),
@@ -199,6 +201,7 @@ class FirestoreShowcaseRepositoryTest {
     assertEquals("first", metadata["id"])
     assertEquals("first", metadata["title"])
     assertEquals("", metadata["location"])
+    assertEquals(guide.discoveryDate, metadata["discoveryDate"])
     assertEquals("Q243", metadata["wikidataId"])
     val photo = (metadata["photo"] as Blob).toBytes()
     assertTrue(photo.size <= 200 * 1024)
@@ -208,7 +211,7 @@ class FirestoreShowcaseRepositoryTest {
   @Test
   fun oversizedWikidataIdIsNotPublishedInMetadata() = runTest {
     val document = configuredDocument()
-    val guide = guide("first", null).copy(wikidataId = "Q" + "1".repeat(261))
+    val guide = guide("first", null).copy(wikidataId = "Q" + "1".repeat(261), discoveryDate = null)
     val repository = repositoryFor(guides = listOf(guide), document = document)
     val payload = slot<Map<String, Any>>()
 
@@ -217,6 +220,7 @@ class FirestoreShowcaseRepositoryTest {
     verify { batch.set(document, capture(payload), any<SetOptions>()) }
     val metadata = (payload.captured["showcaseMetadata"] as List<*>).single() as Map<*, *>
     assertTrue("wikidataId" !in metadata)
+    assertTrue("discoveryDate" !in metadata)
   }
 
   @Test

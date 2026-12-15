@@ -22,6 +22,14 @@ class CollectionFormattingTest {
   }
 
   @Test
+  fun formatsDiscoveryDateUsingFrenchLocale() {
+    assertEquals(
+        "12 oct. 2026",
+        formatDiscoveryDate(1_791_806_400_000, ZoneOffset.UTC, Locale.FRENCH),
+    )
+  }
+
+  @Test
   fun formatsDiscoveryDateInTheGivenZone() {
     // 23:30 UTC on 11 Oct is already 12 Oct in Zurich.
     val lateEvening = 1_791_761_400_000L

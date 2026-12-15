@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.collection.formatDiscoveryDate
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -178,8 +179,9 @@ class FriendProfileScreenTest {
         FriendShowcaseItem(
             "eiffel",
             "Eiffel Tower",
-            "Paris, France",
+            " Paris, France, ",
             photoReference = "https://example.com/eiffel.jpg",
+            discoveryDate = 1_791_806_400_000,
         )
     var readItem: FriendShowcaseItem? = null
     var wishlistedItem: FriendShowcaseItem? = null
@@ -202,11 +204,30 @@ class FriendProfileScreenTest {
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_photo).assertIsDisplayed()
     composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
     composeTestRule.onNodeWithText("Paris, France").assertIsDisplayed()
+    composeTestRule.onNodeWithText(formatDiscoveryDate(1_791_806_400_000)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_wishlist_button).performClick()
 
     assertEquals(item, readItem)
     assertEquals(item, wishlistedItem)
+  }
+
+  @Test
+  fun hidesMissingShowcaseLocationAndScanDate() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase = listOf(FriendShowcaseItem("undated", "Unknown monument", " , ")),
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Unknown monument").assertIsDisplayed()
+    composeTestRule.onNodeWithText(" , ").assertDoesNotExist()
+    composeTestRule.onNodeWithText("null").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).assertIsDisplayed()
   }
 
   @Test
@@ -401,6 +422,8 @@ class FriendProfileScreenTest {
             isPrivate = true,
         )
     val equal = item.copy(photoBytes = byteArrayOf(1, 2))
+    val dated = item.copy(discoveryDate = 1L)
+    val sameDated = item.copy(discoveryDate = 1L)
     val different =
         listOf(
             item.copy(id = "other"),
@@ -412,6 +435,7 @@ class FriendProfileScreenTest {
             item.copy(photoBytes = byteArrayOf(1, 3)),
             item.copy(isWishlisted = false),
             item.copy(isPrivate = false),
+            item.copy(discoveryDate = 1L),
         )
 
     assertEquals(item, item)
@@ -419,6 +443,8 @@ class FriendProfileScreenTest {
     assertNotEquals(item, "not a showcase item")
     assertEquals(item, equal)
     assertEquals(item.hashCode(), equal.hashCode())
+    assertEquals(dated, sameDated)
+    assertEquals(dated.hashCode(), sameDated.hashCode())
     different.forEach {
       assertNotEquals(item, it)
       assertNotEquals(it, item)

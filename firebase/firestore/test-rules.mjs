@@ -294,10 +294,19 @@ await expectAllowed(
         id: "guide-one",
         title: "Guide one",
         location: "Paris, France",
+        discoveryDate: 1791806400000,
         photoReference: "thumb-1",
         photo: new Uint8Array([1, 2, 3]),
         wikidataId: "Q243",
       },
+    ]),
+  ]),
+);
+await expectDenied(
+  "showcase metadata rejects non-integer scan dates",
+  await commit(owner.token, [
+    showcaseWrite(owner.uid, ["guide-one"], [
+      { id: "guide-one", title: "Guide one", location: "", discoveryDate: "1791806400000" },
     ]),
   ]),
 );

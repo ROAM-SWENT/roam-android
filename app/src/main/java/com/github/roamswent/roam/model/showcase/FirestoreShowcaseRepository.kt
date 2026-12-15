@@ -62,6 +62,7 @@ class FirestoreShowcaseRepository(
                       WikidataId.parseOrNull(guide.wikidataId)?.takeIf {
                         it.length <= WishlistMonumentKey.MAX_KEY_LENGTH
                       },
+                  discoveryDate = guide.discoveryDate,
               )
             }
           }
@@ -92,6 +93,7 @@ class FirestoreShowcaseRepository(
                     put(METADATA_ID_FIELD, monument.id)
                     put(METADATA_TITLE_FIELD, monument.name)
                     put(METADATA_LOCATION_FIELD, monument.location)
+                    monument.discoveryDate?.let { put(METADATA_DISCOVERY_DATE_FIELD, it) }
                     monument.photoReference?.let { put(METADATA_PHOTO_REFERENCE_FIELD, it) }
                     monument.wikidataId?.let { put(METADATA_WIKIDATA_ID_FIELD, it) }
                     preparePhoto(monument.photoBytes)?.let {
@@ -151,6 +153,7 @@ class FirestoreShowcaseRepository(
     const val METADATA_ID_FIELD = "id"
     const val METADATA_TITLE_FIELD = "title"
     const val METADATA_LOCATION_FIELD = "location"
+    const val METADATA_DISCOVERY_DATE_FIELD = "discoveryDate"
     const val METADATA_PHOTO_REFERENCE_FIELD = "photoReference"
     const val METADATA_PHOTO_FIELD = "photo"
     const val METADATA_WIKIDATA_ID_FIELD = "wikidataId"

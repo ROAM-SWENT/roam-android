@@ -51,7 +51,7 @@ service cloud.firestore {
 
     function validShowcaseMetadataEntry(entry) {
       return entry is map
-        && entry.keys().hasOnly(['id', 'title', 'location', 'photoReference', 'photo', 'wikidataId'])
+        && entry.keys().hasOnly(['id', 'title', 'location', 'discoveryDate', 'photoReference', 'photo', 'wikidataId'])
         && entry.keys().hasAll(['id', 'title', 'location'])
         && entry.id is string
         && entry.id.size() >= 1
@@ -61,6 +61,7 @@ service cloud.firestore {
         && entry.title.size() <= 256
         && entry.location is string
         && entry.location.size() <= 256
+        && (!('discoveryDate' in entry) || entry.discoveryDate is int)
         && (!('photoReference' in entry)
           || (entry.photoReference is string && entry.photoReference.size() <= 2048))
         && (!('photo' in entry)

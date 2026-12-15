@@ -131,6 +131,7 @@ internal fun NavGraphBuilder.registerFriendsDestinations(dependencies: AppNaviga
                       id = entry.id,
                       title = entry.title,
                       location = entry.location,
+                      discoveryDate = entry.discoveryDate,
                       photoReference = entry.photoReference,
                       photoBytes = entry.photoBytes,
                       isWishlisted = entry.isWishlisted,
