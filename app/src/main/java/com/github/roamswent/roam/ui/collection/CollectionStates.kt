@@ -31,16 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.components.EmptyState
 import com.github.roamswent.roam.ui.components.RoamLoadingIndicator
-import com.github.roamswent.roam.ui.theme.CollectionPlaceholderIcon
 import com.github.roamswent.roam.ui.theme.LoadingErrorText
-import com.github.roamswent.roam.ui.theme.LoadingTextPrimary
-import com.github.roamswent.roam.ui.theme.LoadingTextSecondary
 import com.github.roamswent.roam.ui.theme.accentIcon
 import com.github.roamswent.roam.ui.theme.guideCalloutContainer
 import com.github.roamswent.roam.ui.theme.isDark
@@ -97,127 +94,47 @@ internal fun CollectionMessage(tag: String, content: @Composable () -> Unit) {
 
 @Composable
 internal fun CollectionEmpty(readOnly: Boolean = false) {
-  Icon(
-      imageVector = Icons.Filled.AccountBalance,
-      contentDescription = null,
-      tint =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else CollectionPlaceholderIcon,
-      modifier = Modifier.size(56.dp),
-  )
-  Text(
-      text =
+  EmptyState(
+      icon = Icons.Filled.AccountBalance,
+      title =
           stringResource(
               if (readOnly) R.string.friend_collection_empty_title
               else R.string.collection_empty_title
           ),
-      style = MaterialTheme.typography.titleSmall,
-      fontWeight = FontWeight.Bold,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onBackground else LoadingTextPrimary,
-      modifier = Modifier.padding(top = 16.dp),
-  )
-  Text(
-      text =
+      subtitle =
           stringResource(
               if (readOnly) R.string.friend_collection_empty_subtitle
               else R.string.collection_empty_subtitle
           ),
-      style = MaterialTheme.typography.bodySmall,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else LoadingTextSecondary,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 4.dp),
   )
 }
 
 @Composable
 internal fun FavoritesEmpty() {
-  Icon(
-      imageVector = Icons.Outlined.FavoriteBorder,
-      contentDescription = null,
-      tint =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else CollectionPlaceholderIcon,
-      modifier = Modifier.size(56.dp),
-  )
-  Text(
-      text = stringResource(R.string.collection_favorites_empty_title),
-      style = MaterialTheme.typography.titleSmall,
-      fontWeight = FontWeight.Bold,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onBackground else LoadingTextPrimary,
-      modifier = Modifier.padding(top = 16.dp),
-  )
-  Text(
-      text = stringResource(R.string.collection_favorites_empty_subtitle),
-      style = MaterialTheme.typography.bodySmall,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else LoadingTextSecondary,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 4.dp),
+  EmptyState(
+      icon = Icons.Outlined.FavoriteBorder,
+      title = stringResource(R.string.collection_favorites_empty_title),
+      subtitle = stringResource(R.string.collection_favorites_empty_subtitle),
   )
 }
 
 /** The empty wishlist: a bookmark, like the heart of the empty favourites, and a short hint. */
 @Composable
 internal fun WishlistEmpty() {
-  Icon(
-      imageVector = Icons.Outlined.BookmarkBorder,
-      contentDescription = null,
-      tint =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else CollectionPlaceholderIcon,
-      modifier = Modifier.size(56.dp).semantics { testTag = C.Tag.collection_wishlist_empty_icon },
-  )
-  Text(
-      text = stringResource(R.string.collection_wishlist_empty),
-      style = MaterialTheme.typography.titleSmall,
-      fontWeight = FontWeight.Bold,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onBackground else LoadingTextPrimary,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 16.dp),
-  )
-  Text(
-      text = stringResource(R.string.collection_wishlist_empty_subtitle),
-      style = MaterialTheme.typography.bodySmall,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else LoadingTextSecondary,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 4.dp),
+  EmptyState(
+      icon = Icons.Outlined.BookmarkBorder,
+      title = stringResource(R.string.collection_wishlist_empty),
+      subtitle = stringResource(R.string.collection_wishlist_empty_subtitle),
+      iconModifier = Modifier.semantics { testTag = C.Tag.collection_wishlist_empty_icon },
   )
 }
 
 @Composable
 internal fun CollectionSearchNoMatches() {
-  Icon(
-      imageVector = Icons.Default.Search,
-      contentDescription = null,
-      tint =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else CollectionPlaceholderIcon,
-      modifier = Modifier.size(56.dp),
-  )
-  Text(
-      text = stringResource(R.string.collection_search_no_matches_title),
-      style = MaterialTheme.typography.titleSmall,
-      fontWeight = FontWeight.Bold,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onBackground else LoadingTextPrimary,
-      modifier = Modifier.padding(top = 16.dp),
-  )
-  Text(
-      text = stringResource(R.string.collection_search_no_matches_subtitle),
-      style = MaterialTheme.typography.bodySmall,
-      color =
-          if (MaterialTheme.isDark) MaterialTheme.colorScheme.onSurfaceVariant
-          else LoadingTextSecondary,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 4.dp),
+  EmptyState(
+      icon = Icons.Default.Search,
+      title = stringResource(R.string.collection_search_no_matches_title),
+      subtitle = stringResource(R.string.collection_search_no_matches_subtitle),
   )
 }
 
