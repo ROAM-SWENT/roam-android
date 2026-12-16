@@ -179,8 +179,20 @@ class DefaultAchievementEvaluator(
   }
 
   override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
-    val inputs = loadEvaluationInputs()
-    val snapshot = inputs.snapshot
+    var inputs = loadEvaluationInputs()
+    if (inputs.potentialDistinctCities > inputs.snapshot.distinctCities) {
+      val backfilledCount =
+          try {
+            achievementRepository.backfillResolvedCityKeys()
+          } catch (cancellation: CancellationException) {
+            throw cancellation
+          } catch (_: Exception) {
+            0
+          }
+      if (backfilledCount > 0) {
+        inputs = reloadGuidesAndSnapshot(inputs)
+      }
+    }
     val initialUnlockedById = inputs.unlockedById
     val candidates =
         AchievementCatalog.all.filter { def ->
@@ -188,10 +200,13 @@ class DefaultAchievementEvaluator(
               if (def.condition.metric == AchievementMetric.DISTINCT_CITIES) {
                 inputs.potentialDistinctCities
               } else {
-                snapshot.countFor(def.condition.metric)
+                inputs.snapshot.countFor(def.condition.metric)
               }
           def.id !in initialUnlockedById && effectiveCount >= def.condition.targetCount
         }
+    val cities3AttemptedWithUnresolved =
+        inputs.potentialDistinctCities > inputs.snapshot.distinctCities &&
+            candidates.any { it.id == AchievementCatalog.ID_CITIES_3 }
     val newlyUnlocked = mutableListOf<AchievementDefinition>()
     val confirmedUnlockedIds = mutableSetOf<String>()
     var firstFailure: AchievementRepositoryException.FirestoreFailure? = null
@@ -234,9 +249,12 @@ class DefaultAchievementEvaluator(
           firstFailure != null -> throw firstFailure
           else -> initialUnlockedById
         }
+    if (cities3AttemptedWithUnresolved) {
+      inputs = reloadGuidesAndSnapshot(inputs)
+    }
     return AchievementEvaluationResult(
         newlyUnlocked = newlyUnlocked,
-        progress = buildProgress(snapshot, finalUnlockedById),
+        progress = buildProgress(inputs.snapshot, finalUnlockedById),
     )
   }
 
@@ -261,6 +279,24 @@ class DefaultAchievementEvaluator(
         potentialDistinctCities = potentialDistinctCities,
     )
   }
+
+  private suspend fun reloadGuidesAndSnapshot(previous: EvaluationInputs): EvaluationInputs =
+      try {
+        val guides = savedGuideRepository.getSavedGuides()
+        val cities = cityResolver.resolveDistinctCities(guides)
+        val snapshot =
+            AchievementActivitySnapshot.from(guides, previous.snapshot.acceptedFriends, cities)
+        val potentialDistinctCities =
+            cityResolver.potentialDistinctCities(guides, snapshot.distinctCities)
+        previous.copy(
+            snapshot = snapshot,
+            potentialDistinctCities = potentialDistinctCities,
+        )
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (_: Exception) {
+        previous
+      }
 
   private fun buildProgress(
       snapshot: AchievementActivitySnapshot,

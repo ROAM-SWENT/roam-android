@@ -63,8 +63,48 @@ class FirestoreAchievementRepository(
     }
 
     return withFirestoreErrors(achievementId = achievementId) {
-      try {
+      callWithTokenRefreshRetry(initiatingUid) {
         callUnlockAchievement(achievementId, initiatingUid)
+      }
+    }
+  }
+
+  /**
+   * Invokes the `backfillResolvedCityKeys` callable Cloud Function for the signed-in user so legacy
+   * or newly geolocated saved guides receive server-resolved `resolvedCityKey` values independent
+   * of achievement eligibility.
+   *
+   * @return The number of saved guides updated with a newly resolved city key, or `0` if none.
+   * @throws AchievementRepositoryException.UnauthenticatedUser if no valid signed-in user exists.
+   * @throws AchievementRepositoryException.FirestoreFailure if the Cloud Function call fails.
+   */
+  override suspend fun backfillResolvedCityKeys(): Int {
+    val initiatingUid = requireCurrentUid()
+    return withFirestoreErrors {
+      callWithTokenRefreshRetry(initiatingUid) {
+        val result =
+            functionsInstance
+                .getHttpsCallable(BACKFILL_RESOLVED_CITY_KEYS_FUNCTION)
+                .call(mapOf(EXPECTED_UID_FIELD to initiatingUid))
+                .await()
+        ((result.data as? Map<*, *>)?.get(RESOLVED_COUNT_FIELD) as? Number)
+            ?.toInt()
+            ?.coerceAtLeast(0) ?: 0
+      }
+    }
+  }
+
+  /**
+   * Executes a callable Cloud Function [call] for [initiatingUid], refreshing the ID token and
+   * retrying once when Firebase rejects the first attempt with `UNAUTHENTICATED` while the same
+   * user remains signed in.
+   */
+  private suspend fun <T> callWithTokenRefreshRetry(
+      initiatingUid: String,
+      call: suspend () -> T,
+  ): T =
+      try {
+        call()
       } catch (exception: FirebaseFunctionsException) {
         val user = auth.currentUser
         if (
@@ -82,10 +122,8 @@ class FirestoreAchievementRepository(
           throw exception
         }
         if (auth.currentUser?.uid != initiatingUid) throw exception
-        callUnlockAchievement(achievementId, initiatingUid)
+        call()
       }
-    }
-  }
 
   /**
    * Sends a warm-up request to the `unlockAchievement` Cloud Function, which only starts an
@@ -307,9 +345,11 @@ class FirestoreAchievementRepository(
     const val UNLOCKED_AT_FIELD = "unlockedAt"
     const val FUNCTIONS_REGION = "europe-west1"
     const val UNLOCK_ACHIEVEMENT_FUNCTION = "unlockAchievement"
+    const val BACKFILL_RESOLVED_CITY_KEYS_FUNCTION = "backfillResolvedCityKeys"
     const val ACHIEVEMENT_ID_FIELD = "achievementId"
     const val WARM_UP_FIELD = "warmUp"
     const val EXPECTED_UID_FIELD = "expectedUid"
+    const val RESOLVED_COUNT_FIELD = "resolvedCount"
     const val STATUS_FIELD = "status"
     const val STATUS_UNLOCKED = "UNLOCKED"
     const val STATUS_ALREADY_UNLOCKED = "ALREADY_UNLOCKED"
