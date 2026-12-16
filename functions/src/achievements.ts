@@ -435,6 +435,110 @@ export function assertExpectedUidMatches(uid: string, expectedUid: unknown): voi
   }
 }
 
+/** Result returned by {@link backfillResolvedCityKeysForUser} and {@link backfillResolvedCityKeys}. */
+export interface BackfillResolvedCityKeysResponse {
+  readonly resolvedCount: number;
+}
+
+const DEFAULT_BACKFILL_MAX_LOOKUPS = 10;
+
+/**
+ * Resolves and persists missing `resolvedCityKey` values for up to `maxLookups` geolocated saved
+ * guides belonging to `uid`, independent of achievement eligibility or unlock status. Stops early
+ * on a {@link TransientCityLookupError} so partial progress is preserved without failing the call.
+ *
+ * @param uid Authenticated user ID.
+ * @param db Firestore instance (defaults to the default app instance).
+ * @param cityLookup Reverse-geocoding lookup used on cache misses.
+ * @param maxLookups Maximum number of unresolved geolocated guides to process in one call.
+ * @returns Count of saved guides updated with a newly resolved city key.
+ */
+export async function backfillResolvedCityKeysForUser(
+  uid: string,
+  db: Firestore = getFirestore(),
+  cityLookup: CityLookup = defaultCityLookup,
+  maxLookups: number = DEFAULT_BACKFILL_MAX_LOOKUPS,
+): Promise<BackfillResolvedCityKeysResponse> {
+  if (typeof uid !== "string" || !IDENTIFIER_PATTERN.test(uid)) {
+    throw new HttpsError("invalid-argument", "Invalid user identifier.");
+  }
+
+  const lockSnap = await db.collection("accountDeletionLocks").doc(uid).get();
+  if (lockSnap.exists) {
+    throw new HttpsError("failed-precondition", "Account deletion is in progress.");
+  }
+
+  const savedGuides = await db
+    .collection("users")
+    .doc(uid)
+    .collection("savedGuides")
+    .select("location", "resolvedCityKey")
+    .get();
+
+  const lookupCache = new Map<string, string | null>();
+  let processed = 0;
+  let resolvedCount = 0;
+
+  for (const doc of savedGuides.docs) {
+    if (processed >= maxLookups) {
+      break;
+    }
+
+    const data = doc.data() as { location?: unknown; resolvedCityKey?: unknown };
+    const hasResolvedKey =
+      typeof data.resolvedCityKey === "string" && data.resolvedCityKey.trim().length > 0;
+    if (hasResolvedKey) {
+      continue;
+    }
+
+    const coords = extractValidCoordinates(data.location);
+    if (!coords) {
+      continue;
+    }
+
+    processed += 1;
+    let resolvedCityKey: string | null;
+    try {
+      resolvedCityKey = await resolveCityKeyWithCache(data.location, db, cityLookup, lookupCache);
+    } catch (error) {
+      if (error instanceof TransientCityLookupError) {
+        break;
+      }
+      throw error;
+    }
+
+    if (resolvedCityKey !== null) {
+      const updated = await persistResolvedCityKeyIfCoordsMatch(
+        doc.ref,
+        coords,
+        resolvedCityKey,
+        db,
+      ).catch(() => false);
+      if (updated) {
+        resolvedCount += 1;
+      }
+    }
+  }
+
+  return { resolvedCount };
+}
+
+/**
+ * Callable Cloud Function that backfills missing `resolvedCityKey` values on the authenticated
+ * caller's geolocated saved guides, independent of achievement eligibility.
+ */
+export const backfillResolvedCityKeys = onCall(
+  { region: "europe-west1" },
+  async (request): Promise<BackfillResolvedCityKeysResponse> => {
+    const uid = request.auth?.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Sign in to backfill resolved city keys.");
+    }
+    assertExpectedUidMatches(uid, request.data?.expectedUid);
+    return backfillResolvedCityKeysForUser(uid);
+  },
+);
+
 /**
  * Callable Cloud Function that verifies achievement requirements server-side before unlocking
  * an achievement for the authenticated caller. A warm-up request (`{ warmUp: true }`) only starts

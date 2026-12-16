@@ -27,7 +27,7 @@ import {
   selectedRecipients,
 } from "./monument-share-message.js";
 import { deleteAccount } from "./account-deletion.js";
-import { unlockAchievement } from "./achievements.js";
+import { backfillResolvedCityKeys, unlockAchievement } from "./achievements.js";
 import { getAcceptedFriendCount } from "./friend-count.js";
 import { onAchievementUnlocked, onMonumentDiscovered } from "./xp.js";
 
@@ -36,6 +36,7 @@ if (getApps().length === 0) initializeApp();
 const firestore = getFirestore();
 
 export {
+  backfillResolvedCityKeys,
   deleteAccount,
   getAcceptedFriendCount,
   onAchievementUnlocked,
