@@ -1,5 +1,6 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Mistral Vibe <noreply@mistral.ai>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.achievement
 
@@ -107,6 +108,15 @@ data class AchievementActivitySnapshot(
 }
 
 /**
+ * User activity a caller has already loaded, so that evaluating achievements does not read it
+ * again.
+ *
+ * @property guides The signed-in user's saved guides.
+ * @property acceptedFriendCount Number of accepted friendships.
+ */
+data class AchievementActivity(val guides: List<Guide>, val acceptedFriendCount: Int)
+
+/**
  * Outcome of evaluating all catalog achievements and persisting any newly satisfied unlocks.
  *
  * @property newlyUnlocked Catalog definitions that were newly unlocked during this evaluation.
@@ -127,12 +137,26 @@ interface AchievementEvaluator {
   suspend fun getProgress(): List<AchievementProgress>
 
   /**
+   * Same as [getProgress], from [activity] the caller has already loaded. By default [activity] is
+   * ignored and loaded again.
+   */
+  suspend fun getProgress(activity: AchievementActivity): List<AchievementProgress> = getProgress()
+
+  /**
    * Evaluates current activity, idempotently unlocks any newly satisfied achievements, and returns
    * both the newly unlocked definitions and the updated progress list.
    *
    * @return The [AchievementEvaluationResult] containing newly unlocked definitions and progress.
    */
   suspend fun evaluateAndUnlock(): AchievementEvaluationResult
+
+  /**
+   * Same as [evaluateAndUnlock], from [activity] the caller has already loaded. Guides are read
+   * again only when the server may have changed them meanwhile. By default [activity] is ignored
+   * and loaded again.
+   */
+  suspend fun evaluateAndUnlock(activity: AchievementActivity): AchievementEvaluationResult =
+      evaluateAndUnlock()
 
   /**
    * Prepares the next [evaluateAndUnlock] by starting what unlocks achievements, without evaluating
@@ -173,13 +197,20 @@ class DefaultAchievementEvaluator(
 
   override suspend fun warmUp() = achievementRepository.warmUp()
 
-  override suspend fun getProgress(): List<AchievementProgress> {
-    val inputs = loadEvaluationInputs()
+  override suspend fun getProgress(): List<AchievementProgress> = getProgress(loadActivity())
+
+  override suspend fun getProgress(activity: AchievementActivity): List<AchievementProgress> {
+    val inputs = loadEvaluationInputs(activity)
     return buildProgress(inputs.snapshot, inputs.unlockedById)
   }
 
-  override suspend fun evaluateAndUnlock(): AchievementEvaluationResult {
-    var inputs = loadEvaluationInputs()
+  override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
+      evaluateAndUnlock(loadActivity())
+
+  override suspend fun evaluateAndUnlock(
+      activity: AchievementActivity
+  ): AchievementEvaluationResult {
+    var inputs = loadEvaluationInputs(activity)
     if (inputs.potentialDistinctCities > inputs.snapshot.distinctCities) {
       val backfilledCount =
           try {
@@ -264,13 +295,18 @@ class DefaultAchievementEvaluator(
       val potentialDistinctCities: Int,
   )
 
-  private suspend fun loadEvaluationInputs(): EvaluationInputs {
-    val guides = savedGuideRepository.getSavedGuides()
-    val friends = friendRepository.getFriends()
+  private suspend fun loadActivity(): AchievementActivity =
+      AchievementActivity(
+          guides = savedGuideRepository.getSavedGuides(),
+          acceptedFriendCount = friendRepository.getFriends().size,
+      )
+
+  private suspend fun loadEvaluationInputs(activity: AchievementActivity): EvaluationInputs {
+    val guides = activity.guides
     val cities = cityResolver.resolveDistinctCities(guides)
     val unlockedById =
         achievementRepository.getUnlockedAchievements().associateBy { it.achievementId }
-    val snapshot = AchievementActivitySnapshot.from(guides, friends.size, cities)
+    val snapshot = AchievementActivitySnapshot.from(guides, activity.acceptedFriendCount, cities)
     val potentialDistinctCities =
         cityResolver.potentialDistinctCities(guides, snapshot.distinctCities)
     return EvaluationInputs(

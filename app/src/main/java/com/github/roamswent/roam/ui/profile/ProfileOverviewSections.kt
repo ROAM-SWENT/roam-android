@@ -103,18 +103,7 @@ fun ProfileOverviewStatsSection(
     }
     when {
       uiState.isLoading && !uiState.hasLoaded -> {
-        Card(
-            modifier = Modifier.fillMaxWidth().testTag(C.Tag.profile_overview_loading),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
-        ) {
-          Box(
-              modifier = Modifier.fillMaxWidth().padding(24.dp),
-              contentAlignment = Alignment.Center,
-          ) {
-            CircularProgressIndicator()
-          }
-        }
+        OverviewLoadingCard(Modifier.testTag(C.Tag.profile_overview_loading))
       }
       uiState.hasLoaded -> {
         ProfileStatsCard(stats = uiState.stats)
@@ -123,8 +112,27 @@ fun ProfileOverviewStatsSection(
   }
 }
 
+/** Card with a spinner, shown in place of an overview section that is still loading. */
+@Composable
+private fun OverviewLoadingCard(modifier: Modifier = Modifier) {
+  Card(
+      modifier = modifier.fillMaxWidth(),
+      shape = RoundedCornerShape(20.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
+  ) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+      CircularProgressIndicator()
+    }
+  }
+}
+
 /**
  * Renders the achievements preview slot on the Profile Overview tab once overview data has loaded.
+ * The achievements arrive after the stats: until then a loading card is shown, and if they could
+ * not be loaded the slot stays hidden, as the stats slot already shows the error and Retry.
  *
  * @param uiState Current [ProfileOverviewUiState].
  * @param onSeeAllClick Callback invoked when the user taps the achievements preview card.
@@ -136,14 +144,19 @@ fun ProfileOverviewAchievementsSection(
     onSeeAllClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  if (uiState.hasLoaded) {
-    AchievementsPreviewCard(
-        unlockedCount = uiState.unlockedCount,
-        totalCount = uiState.totalCount,
-        recentUnlocked = uiState.recentUnlockedAchievements,
-        onSeeAllClick = onSeeAllClick,
-        modifier = modifier,
-    )
+  val hasNoAchievements = uiState.achievements.isEmpty()
+  when {
+    !uiState.hasLoaded || (hasNoAchievements && uiState.hasError) -> Unit
+    hasNoAchievements && uiState.isLoading ->
+        OverviewLoadingCard(modifier.testTag(C.Tag.profile_achievements_loading))
+    else ->
+        AchievementsPreviewCard(
+            unlockedCount = uiState.unlockedCount,
+            totalCount = uiState.totalCount,
+            recentUnlocked = uiState.recentUnlockedAchievements,
+            onSeeAllClick = onSeeAllClick,
+            modifier = modifier,
+        )
   }
 }
 

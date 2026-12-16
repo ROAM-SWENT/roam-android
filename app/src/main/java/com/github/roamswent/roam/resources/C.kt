@@ -408,5 +408,6 @@ object C {
     const val friend_profile_showcase_loading = "friend_profile_showcase_loading"
     const val friend_profile_showcase_error = "friend_profile_showcase_error"
     const val friend_profile_showcase_retry = "friend_profile_showcase_retry"
+    const val profile_achievements_loading = "profile_achievements_loading"
   }
 }
