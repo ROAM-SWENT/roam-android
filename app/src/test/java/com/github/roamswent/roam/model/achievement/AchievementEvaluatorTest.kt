@@ -814,6 +814,7 @@ class AchievementEvaluatorTest {
 
     // Neither default touches anything the implementation provides.
     repository.warmUp()
+    assertEquals(0, repository.backfillResolvedCityKeys())
     evaluator.warmUp()
   }
 
@@ -1114,6 +1115,196 @@ class AchievementEvaluatorTest {
         }
     assertEquals(3, citiesProgress.currentCount)
   }
+
+  @Test
+  fun evaluateAndUnlock_backfillsUnresolvedCitiesBelowTargetAndWhenCities3AlreadyUnlocked() =
+      runTest {
+        val initialUnlocked =
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L))
+        val twoUnresolved =
+            listOf(
+                guide("g1", "Lausanne Cathedral", location = Coordinates(46.5226, 6.6356)),
+                guide("g2", "Morges Castle", location = Coordinates(46.5113, 6.4985)),
+            )
+        val twoResolved =
+            listOf(
+                guide("g1", "Lausanne Cathedral", resolvedCityKey = "lausanne|switzerland"),
+                guide("g2", "Morges Castle", resolvedCityKey = "morges|switzerland"),
+            )
+
+        // 1. Below target (< 3 cities): still backfills, reloads guides, updates progress to 2
+        val belowRepo = mockk<AchievementRepository>()
+        val belowGuides = mockk<SavedGuideRepository>()
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { belowGuides.getSavedGuides() } returnsMany listOf(twoUnresolved, twoResolved)
+        coEvery { friendRepo.getFriends() } returns emptyList()
+        coEvery { belowRepo.getUnlockedAchievements() } returns initialUnlocked
+        coEvery { belowRepo.backfillResolvedCityKeys() } returns 2
+
+        val belowResult =
+            DefaultAchievementEvaluator(belowRepo, belowGuides, friendRepo, ResolvedCityKeyResolver)
+                .evaluateAndUnlock()
+        val belowCities =
+            belowResult.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        assertEquals(2, belowCities.currentCount)
+        assertFalse(belowCities.isUnlocked)
+        coVerify(exactly = 1) { belowRepo.backfillResolvedCityKeys() }
+        coVerify(exactly = 2) { belowGuides.getSavedGuides() }
+        coVerify(exactly = 0) { belowRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) }
+
+        // 2. cities_3 already unlocked + 1 unresolved guide: still backfills & updates count
+        val threeResolved =
+            twoResolved + guide("g3", "Renens Town Hall", resolvedCityKey = "renens|switzerland")
+        val withExtraUnresolved =
+            threeResolved + guide("g4", "Eiffel Tower", location = Coordinates(48.8584, 2.2945))
+        val fourResolved =
+            threeResolved + guide("g4", "Eiffel Tower", resolvedCityKey = "paris|france")
+        val unlockedRepo = mockk<AchievementRepository>()
+        val unlockedGuides = mockk<SavedGuideRepository>()
+        coEvery { unlockedGuides.getSavedGuides() } returnsMany
+            listOf(withExtraUnresolved, fourResolved)
+        coEvery { unlockedRepo.getUnlockedAchievements() } returns
+            initialUnlocked + UnlockedAchievement(AchievementCatalog.ID_CITIES_3, 500L)
+        coEvery { unlockedRepo.backfillResolvedCityKeys() } returns 1
+
+        val unlockedResult =
+            DefaultAchievementEvaluator(
+                    unlockedRepo,
+                    unlockedGuides,
+                    friendRepo,
+                    ResolvedCityKeyResolver,
+                )
+                .evaluateAndUnlock()
+        val unlockedCities =
+            unlockedResult.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        assertEquals(4, unlockedCities.currentCount)
+        assertTrue(unlockedCities.isUnlocked)
+        coVerify(exactly = 1) { unlockedRepo.backfillResolvedCityKeys() }
+        coVerify(exactly = 2) { unlockedGuides.getSavedGuides() }
+        coVerify(exactly = 0) { unlockedRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) }
+      }
+
+  @Test
+  fun evaluateAndUnlock_reloadsGuidesAfterCities3UnlockFallbackAndPropagatesCancellation() =
+      runTest {
+        val initialUnlocked =
+            listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L))
+        val twoResolved =
+            listOf(
+                guide("g1", "Lausanne Cathedral", resolvedCityKey = "lausanne|switzerland"),
+                guide("g2", "Morges Castle", resolvedCityKey = "morges|switzerland"),
+            )
+        val withUnresolved =
+            twoResolved + guide("g3", "Renens Town Hall", location = Coordinates(46.5359, 6.5881))
+        val threeResolved =
+            twoResolved + guide("g3", "Renens Town Hall", resolvedCityKey = "renens|switzerland")
+        val friendRepo = mockk<FriendRepository>()
+        coEvery { friendRepo.getFriends() } returns emptyList()
+
+        // 1. Backfill throws non-cancellation error, unlock succeeds, post-unlock reload updates to
+        // 3
+        val reloadRepo = mockk<AchievementRepository>()
+        val reloadGuides = mockk<SavedGuideRepository>()
+        coEvery { reloadGuides.getSavedGuides() } returnsMany listOf(withUnresolved, threeResolved)
+        coEvery { reloadRepo.getUnlockedAchievements() } returnsMany
+            listOf(
+                initialUnlocked,
+                initialUnlocked + UnlockedAchievement(AchievementCatalog.ID_CITIES_3, 500L),
+            )
+        coEvery { reloadRepo.backfillResolvedCityKeys() } throws IllegalStateException("transient")
+        coEvery { reloadRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) } returns
+            UnlockAchievementResult.UNLOCKED
+
+        val reloadResult =
+            DefaultAchievementEvaluator(
+                    reloadRepo,
+                    reloadGuides,
+                    friendRepo,
+                    ResolvedCityKeyResolver,
+                )
+                .evaluateAndUnlock()
+        val reloadCities =
+            reloadResult.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        assertEquals(
+            listOf(AchievementCatalog.ID_CITIES_3),
+            reloadResult.newlyUnlocked.map { it.id },
+        )
+        assertEquals(3, reloadCities.currentCount)
+        assertTrue(reloadCities.isUnlocked)
+        coVerify(exactly = 2) { reloadGuides.getSavedGuides() }
+
+        // 2. Post-unlock reload failure falls back to previous snapshot (count=2) without failing
+        val fallbackRepo = mockk<AchievementRepository>()
+        val fallbackGuides = mockk<SavedGuideRepository>()
+        coEvery { fallbackGuides.getSavedGuides() } returns
+            withUnresolved andThenThrows
+            IllegalStateException("reload failed")
+        coEvery { fallbackRepo.getUnlockedAchievements() } returnsMany
+            listOf(
+                initialUnlocked,
+                initialUnlocked + UnlockedAchievement(AchievementCatalog.ID_CITIES_3, 500L),
+            )
+        coEvery { fallbackRepo.backfillResolvedCityKeys() } returns 0
+        coEvery { fallbackRepo.unlockAchievement(AchievementCatalog.ID_CITIES_3) } returns
+            UnlockAchievementResult.UNLOCKED
+
+        val fallbackResult =
+            DefaultAchievementEvaluator(
+                    fallbackRepo,
+                    fallbackGuides,
+                    friendRepo,
+                    ResolvedCityKeyResolver,
+                )
+                .evaluateAndUnlock()
+        val fallbackCities =
+            fallbackResult.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }
+        assertEquals(
+            listOf(AchievementCatalog.ID_CITIES_3),
+            fallbackResult.newlyUnlocked.map { it.id },
+        )
+        assertEquals(2, fallbackCities.currentCount)
+        assertTrue(fallbackCities.isUnlocked)
+
+        // 3. CancellationException from backfill or reload propagates untouched
+        val cancelBackfill = CancellationException("backfill cancelled")
+        val cancelRepo = mockk<AchievementRepository>()
+        val cancelGuides = mockk<SavedGuideRepository>()
+        coEvery { cancelGuides.getSavedGuides() } returns withUnresolved
+        coEvery { cancelRepo.getUnlockedAchievements() } returns initialUnlocked
+        coEvery { cancelRepo.backfillResolvedCityKeys() } throws cancelBackfill
+        val caughtBackfill =
+            try {
+              DefaultAchievementEvaluator(
+                      cancelRepo,
+                      cancelGuides,
+                      friendRepo,
+                      ResolvedCityKeyResolver,
+                  )
+                  .evaluateAndUnlock()
+              null
+            } catch (e: CancellationException) {
+              e
+            }
+        assertSame(cancelBackfill, caughtBackfill)
+
+        val cancelReload = CancellationException("reload cancelled")
+        coEvery { cancelRepo.backfillResolvedCityKeys() } returns 1
+        coEvery { cancelGuides.getSavedGuides() } returns withUnresolved andThenThrows cancelReload
+        val caughtReload =
+            try {
+              DefaultAchievementEvaluator(
+                      cancelRepo,
+                      cancelGuides,
+                      friendRepo,
+                      ResolvedCityKeyResolver,
+                  )
+                  .evaluateAndUnlock()
+              null
+            } catch (e: CancellationException) {
+              e
+            }
+        assertSame(cancelReload, caughtReload)
+      }
 
   private fun guide(
       id: String,
