@@ -11,6 +11,7 @@ import com.github.roamswent.roam.model.monument.WikidataId
 import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -18,6 +19,7 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
@@ -34,23 +36,27 @@ class FirestoreFriendProfileRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     functions: FirebaseFunctions? = null,
 ) : FriendProfileRepository {
+  private val cache = FriendProfileCache()
+
   private val functionsInstance by lazy {
     functions ?: FirebaseFunctions.getInstance(auth.app, FUNCTIONS_REGION)
   }
 
-  override suspend fun getFriendProfile(friendUid: String): FriendProfileData? {
-    requireCurrentUser()
-    require(friendUid.isNotBlank()) { "A friend user ID is required." }
+  override fun getCachedProfile(friendUid: String): CachedFriendProfile =
+      auth.currentUser?.let { cache.get(it.uid, friendUid) } ?: CachedFriendProfile()
 
-    val profile = publicProfileRepository.getProfile(friendUid) ?: return null
-    return coroutineScope {
-      val acceptedFriendCount = async { loadAcceptedFriendCount(friendUid) }
-      val showcase = async { loadShowcase(friendUid) }
-      FriendProfileData(
-          profile = profile,
-          showcase = showcase.await(),
-          acceptedFriendCount = acceptedFriendCount.await(),
-      )
+  override suspend fun getProfile(friendUid: String): PublicProfile? {
+    val viewerUid = requireFriendRead(friendUid)
+    return publicProfileRepository.getProfile(friendUid).also { profile ->
+      cache.update(viewerUid, friendUid) { it.copy(profile = profile) }
+    }
+  }
+
+  override suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry> {
+    val viewerUid = requireFriendRead(friendUid)
+    // A showcase the user may no longer see loads as empty, which also clears the one kept.
+    return loadShowcase(friendUid).also { showcase ->
+      cache.update(viewerUid, friendUid) { it.copy(showcase = showcase) }
     }
   }
 
@@ -71,37 +77,53 @@ class FirestoreFriendProfileRepository(
     val metadataById = selection.get(SHOWCASE_METADATA_FIELD).asMetadataById()
     val sharesGuides = selection.getBoolean(ShowcasedGuides.SHARE_GUIDES_FIELD) == true
 
-    return selectedIds.mapNotNull { guideId ->
-      val thumbnail = metadataById[guideId]
-      val guide =
-          if (sharesGuides) readShowcasedGuide(friendUid, guideId, thumbnail?.photoBytes) else null
-      if (guide != null) {
-        FriendShowcaseEntry(
-            id = guide.id,
-            title = guide.monumentName,
-            // The copy has no coordinates: the owner resolved the city when saving the showcase.
-            location = thumbnail?.location.orEmpty(),
-            discoveryDate = guide.discoveryDate ?: thumbnail?.discoveryDate,
-            photoReference = thumbnail?.photoReference,
-            photoBytes = thumbnail?.photoBytes,
-            wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
-        )
-      } else {
-        thumbnail?.let { metadata ->
-          FriendShowcaseEntry(
-              id = guideId,
-              title = metadata.title,
-              location = metadata.location,
-              discoveryDate = metadata.discoveryDate,
-              photoReference = metadata.photoReference,
-              photoBytes = metadata.photoBytes,
-              wishlistKey =
-                  metadata.wikidataId?.let(WishlistMonumentKey::fromWikidataId)
-                      ?: WishlistMonumentKey.forSharedGuide(friendUid, guideId),
-              isPrivate = true,
-          )
-        }
-      }
+    return coroutineScope {
+      selectedIds
+          .map { guideId ->
+            async { loadShowcaseEntry(friendUid, guideId, metadataById[guideId], sharesGuides) }
+          }
+          .awaitAll()
+          .filterNotNull()
+    }
+  }
+
+  /**
+   * Builds the showcase entry of [guideId] from its copy when the showcase [sharesGuides], else
+   * from its [metadata] alone. Returns null when there is neither.
+   */
+  private suspend fun loadShowcaseEntry(
+      friendUid: String,
+      guideId: String,
+      metadata: ShowcaseMetadata?,
+      sharesGuides: Boolean,
+  ): FriendShowcaseEntry? {
+    val guide =
+        if (sharesGuides) readShowcasedGuide(friendUid, guideId, metadata?.photoBytes) else null
+    if (guide != null) {
+      return FriendShowcaseEntry(
+          id = guide.id,
+          title = guide.monumentName,
+          // The copy has no coordinates: the owner resolved the city when saving the showcase.
+          location = metadata?.location.orEmpty(),
+          discoveryDate = guide.discoveryDate ?: metadata?.discoveryDate,
+          photoReference = metadata?.photoReference,
+          photoBytes = metadata?.photoBytes,
+          wishlistKey = WishlistMonumentKey.forSharedGuide(friendUid, guide),
+      )
+    }
+    return metadata?.let {
+      FriendShowcaseEntry(
+          id = guideId,
+          title = it.title,
+          location = it.location,
+          discoveryDate = it.discoveryDate,
+          photoReference = it.photoReference,
+          photoBytes = it.photoBytes,
+          wishlistKey =
+              it.wikidataId?.let(WishlistMonumentKey::fromWikidataId)
+                  ?: WishlistMonumentKey.forSharedGuide(friendUid, guideId),
+          isPrivate = true,
+      )
     }
   }
 
@@ -152,6 +174,13 @@ class FirestoreFriendProfileRepository(
           .collection(SHOWCASE_COLLECTION)
           .document(SHOWCASE_DOCUMENT)
 
+  override suspend fun getAcceptedFriendCount(friendUid: String): Int {
+    val viewerUid = requireFriendRead(friendUid)
+    return loadAcceptedFriendCount(friendUid).also { count ->
+      cache.update(viewerUid, friendUid) { it.copy(acceptedFriendCount = count) }
+    }
+  }
+
   private suspend fun loadAcceptedFriendCount(friendUid: String): Int {
     val result =
         try {
@@ -171,9 +200,15 @@ class FirestoreFriendProfileRepository(
     return count.toInt()
   }
 
-  private fun requireCurrentUser() {
-    checkNotNull(auth.currentUser) { "A signed-in user is required." }
+  /** Checks that [friendUid] can be read and returns the UID of the signed-in user. */
+  private fun requireFriendRead(friendUid: String): String {
+    val viewerUid = requireCurrentUser().uid
+    require(friendUid.isNotBlank()) { "A friend user ID is required." }
+    return viewerUid
   }
+
+  private fun requireCurrentUser(): FirebaseUser =
+      checkNotNull(auth.currentUser) { "A signed-in user is required." }
 
   private fun Any?.asStringList(): List<String> =
       (this as? List<*>)?.filterIsInstance<String>().orEmpty()

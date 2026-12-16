@@ -66,7 +66,6 @@ import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
-import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -1039,25 +1038,25 @@ private class InMemoryFriendProfileRepository(
     private val profiles: InMemoryPublicProfileRepository,
     private val wishlist: InMemoryWishlistRepository,
 ) : FriendProfileRepository {
-  override suspend fun getFriendProfile(friendUid: String): FriendProfileData? {
-    val profile = profiles.getProfile(friendUid) ?: return null
-    if (friendUid != TAYLOR_UID) return FriendProfileData(profile)
+  override suspend fun getProfile(friendUid: String): PublicProfile? =
+      profiles.getProfile(friendUid)
+
+  override suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry> {
+    if (friendUid != TAYLOR_UID) return emptyList()
     val key = WishlistMonumentKey.forSharedGuide(TAYLOR_UID, SAINTE_CHAPELLE)
-    return FriendProfileData(
-        profile = profile,
-        showcase =
-            listOf(
-                FriendShowcaseEntry(
-                    id = SAINTE_CHAPELLE.id,
-                    title = SAINTE_CHAPELLE.monumentName,
-                    location = "Paris, France",
-                    photoBytes = SAINTE_CHAPELLE.photoBytes,
-                    wishlistKey = key,
-                    isWishlisted = wishlist.isWishlisted(key),
-                )
-            ),
+    return listOf(
+        FriendShowcaseEntry(
+            id = SAINTE_CHAPELLE.id,
+            title = SAINTE_CHAPELLE.monumentName,
+            location = "Paris, France",
+            photoBytes = SAINTE_CHAPELLE.photoBytes,
+            wishlistKey = key,
+            isWishlisted = wishlist.isWishlisted(key),
+        )
     )
   }
+
+  override suspend fun getAcceptedFriendCount(friendUid: String): Int = 0
 
   override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? =
       SAINTE_CHAPELLE.takeIf {

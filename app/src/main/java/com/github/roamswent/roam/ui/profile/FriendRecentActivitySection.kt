@@ -55,7 +55,7 @@ import com.github.roamswent.roam.ui.theme.secondaryText
  */
 @Composable
 internal fun FriendRecentActivitySection(
-    state: FriendActivityUiState,
+    state: ProfileSectionState<List<FriendActivity>>,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -72,20 +72,20 @@ internal fun FriendRecentActivitySection(
         modifier = Modifier.fillMaxWidth(),
     )
     when (state) {
-      FriendActivityUiState.Loading ->
+      ProfileSectionState.Loading ->
           RoamLoadingIndicator(
               message = stringResource(R.string.friend_profile_activity_loading),
               testTag = C.Tag.friend_profile_activity_loading,
           )
-      FriendActivityUiState.Error ->
+      ProfileSectionState.Error ->
           ProfileErrorCard(
               message = stringResource(R.string.friend_profile_activity_error),
               onRetry = onRetry,
               tag = C.Tag.friend_profile_activity_error,
               retryTag = C.Tag.friend_profile_activity_retry,
           )
-      is FriendActivityUiState.Loaded ->
-          if (state.activities.isEmpty()) {
+      is ProfileSectionState.Loaded ->
+          if (state.value.isEmpty()) {
             EmptyState(
                 icon = Icons.Outlined.History,
                 title = stringResource(R.string.friend_profile_activity_empty_title),
@@ -96,7 +96,7 @@ internal fun FriendRecentActivitySection(
                     },
             )
           } else {
-            ActivityCard(state.activities)
+            ActivityCard(state.value)
           }
     }
   }
@@ -217,7 +217,7 @@ private fun RecentActivityPreview(darkTheme: Boolean) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
       listOf(
-              FriendActivityUiState.Loaded(
+              ProfileSectionState.Loaded(
                   listOf(
                       FriendActivity.Share("Eiffel Tower", 1_796_000_000_000L),
                       FriendActivity.AchievementUnlocked(
@@ -227,9 +227,9 @@ private fun RecentActivityPreview(darkTheme: Boolean) {
                       FriendActivity.Scan("Eiffel Tower", 1_795_900_000_000L),
                   )
               ),
-              FriendActivityUiState.Loaded(emptyList()),
-              FriendActivityUiState.Loading,
-              FriendActivityUiState.Error,
+              ProfileSectionState.Loaded(emptyList()),
+              ProfileSectionState.Loading,
+              ProfileSectionState.Error,
           )
           .forEach { FriendRecentActivitySection(state = it, onRetry = {}) }
     }

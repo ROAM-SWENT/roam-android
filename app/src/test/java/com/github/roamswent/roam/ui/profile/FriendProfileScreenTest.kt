@@ -189,7 +189,7 @@ class FriendProfileScreenTest {
       SampleAppTheme {
         FriendProfileScreen(
             friendName = "Alice",
-            showcase = listOf(item),
+            showcase = ProfileSectionState.Loaded(listOf(item)),
             onReadGuide = { readItem = it },
             onWishlistClick = { wishlistedItem = it },
             onBackClick = {},
@@ -218,7 +218,10 @@ class FriendProfileScreenTest {
       SampleAppTheme {
         FriendProfileScreen(
             friendName = "Alice",
-            showcase = listOf(FriendShowcaseItem("undated", "Unknown monument", " , ")),
+            showcase =
+                ProfileSectionState.Loaded(
+                    listOf(FriendShowcaseItem("undated", "Unknown monument", " , "))
+                ),
             onBackClick = {},
         )
       }
@@ -238,12 +241,14 @@ class FriendProfileScreenTest {
         FriendProfileScreen(
             friendName = "Alice",
             showcase =
-                listOf(
-                    FriendShowcaseItem(
-                        "guide",
-                        "Tower",
-                        "Geneva, Switzerland",
-                        photoBytes = validPngBytes(),
+                ProfileSectionState.Loaded(
+                    listOf(
+                        FriendShowcaseItem(
+                            "guide",
+                            "Tower",
+                            "Geneva, Switzerland",
+                            photoBytes = validPngBytes(),
+                        )
                     )
                 ),
             onBackClick = {},
@@ -271,19 +276,21 @@ class FriendProfileScreenTest {
         FriendProfileScreen(
             friendName = "Alice",
             showcase =
-                listOf(
-                    FriendShowcaseItem(
-                        "invalid",
-                        "Invalid",
-                        "Geneva, Switzerland",
-                        photoBytes = byteArrayOf(1, 2, 3),
-                    ),
-                    FriendShowcaseItem(
-                        "empty",
-                        "Empty",
-                        "Geneva, Switzerland",
-                        photoBytes = byteArrayOf(),
-                    ),
+                ProfileSectionState.Loaded(
+                    listOf(
+                        FriendShowcaseItem(
+                            "invalid",
+                            "Invalid",
+                            "Geneva, Switzerland",
+                            photoBytes = byteArrayOf(1, 2, 3),
+                        ),
+                        FriendShowcaseItem(
+                            "empty",
+                            "Empty",
+                            "Geneva, Switzerland",
+                            photoBytes = byteArrayOf(),
+                        ),
+                    )
                 ),
             onBackClick = {},
         )
@@ -308,12 +315,14 @@ class FriendProfileScreenTest {
         FriendProfileScreen(
             friendName = "Alice",
             showcase =
-                listOf(
-                    FriendShowcaseItem(
-                        "private-guide",
-                        "Statue of Liberty",
-                        "New York, United States",
-                        isPrivate = true,
+                ProfileSectionState.Loaded(
+                    listOf(
+                        FriendShowcaseItem(
+                            "private-guide",
+                            "Statue of Liberty",
+                            "New York, United States",
+                            isPrivate = true,
+                        )
                     )
                 ),
             onReadGuide = { error("Private guides must not be opened") },
@@ -379,13 +388,68 @@ class FriendProfileScreenTest {
   }
 
   @Test
+  fun unknownFriendCountShowsADash() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            stats = FriendProfileStats(monumentsScanned = 9, friendsCount = null),
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("9").assertIsDisplayed()
+    composeTestRule.onNodeWithText("–").assertIsDisplayed()
+  }
+
+  @Test
+  fun showcaseLoadingKeepsTheProfileVisible() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase = ProfileSectionState.Loading,
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_content).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_loading).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_empty).assertDoesNotExist()
+  }
+
+  @Test
+  fun showcaseErrorKeepsTheProfileVisibleAndOffersRetry() {
+    var retries = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase = ProfileSectionState.Error,
+            onRetryShowcase = { retries++ },
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_content).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_error).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_empty).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_retry).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
   fun wishlistErrorKeepsProfileAndShowcaseVisible() {
     composeTestRule.setContent {
       SampleAppTheme(darkTheme = true, dynamicColor = false) {
         FriendProfileScreen(
             friendName = "Alice",
             wishlistErrorMessage = "Could not update wishlist",
-            showcase = listOf(FriendShowcaseItem("guide", "Tower", "Paris")),
+            showcase =
+                ProfileSectionState.Loaded(listOf(FriendShowcaseItem("guide", "Tower", "Paris"))),
             onBackClick = {},
         )
       }
