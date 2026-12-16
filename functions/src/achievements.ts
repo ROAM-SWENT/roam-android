@@ -12,10 +12,12 @@ import {
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import {
   CityLookup,
-  coarsenCoordinates,
   defaultCityLookup,
   extractValidCoordinates,
-  resolveCityKey,
+  persistResolvedCityKeyIfCoordsMatch,
+  resolveCityKeyWithCache,
+  TransientCityLookupError,
+  ValidCoordinates,
 } from "./city-resolver.js";
 
 /** Activity metric evaluated to determine whether an achievement is earned. */
@@ -204,52 +206,90 @@ export function isAchievementEarned(achievementId: string, counts: ActivityCount
   return counts[definition.metric] >= definition.target;
 }
 
+interface ResolvedGuidesResult {
+  readonly guides: SavedGuideActivity[];
+  readonly hadTransientError: boolean;
+}
+
 async function resolveMissingCityKeys(
   docs: readonly QueryDocumentSnapshot[],
+  target: number,
+  db: Firestore,
   cityLookup: CityLookup,
-): Promise<SavedGuideActivity[]> {
+): Promise<ResolvedGuidesResult> {
   const lookupCache = new Map<string, string | null>();
   const resolvedGuides: SavedGuideActivity[] = [];
-  const backfillWrites: Promise<unknown>[] = [];
+  const distinctCities = new Set<string>();
+  const pending: Array<{
+    doc: QueryDocumentSnapshot;
+    guide: SavedGuideActivity;
+    coords: ValidCoordinates;
+  }> = [];
 
   for (const doc of docs) {
     const guide = doc.data() as SavedGuideActivity;
-    const hasResolvedKey =
-      typeof guide.resolvedCityKey === "string" && guide.resolvedCityKey.trim().length > 0;
-    if (!isValidSavedGuideActivity(guide) || hasResolvedKey) {
+    if (!isValidSavedGuideActivity(guide)) {
       resolvedGuides.push(guide);
       continue;
     }
 
-    const validCoords = extractValidCoordinates(guide.location);
-    if (!validCoords) {
+    const normalizedKey =
+      typeof guide.resolvedCityKey === "string" ? guide.resolvedCityKey.trim().toLowerCase() : "";
+    if (normalizedKey.length > 0) {
+      distinctCities.add(normalizedKey);
       resolvedGuides.push(guide);
       continue;
     }
 
-    const coarsened = coarsenCoordinates(validCoords);
-    const cacheKey = `${coarsened.latitude},${coarsened.longitude}`;
+    const coords = extractValidCoordinates(guide.location);
+    if (!coords) {
+      resolvedGuides.push(guide);
+      continue;
+    }
+
+    pending.push({ doc, guide, coords });
+  }
+
+  if (distinctCities.size >= target) {
+    return { guides: resolvedGuides, hadTransientError: false };
+  }
+
+  let hadTransientError = false;
+  const backfillWrites: Promise<unknown>[] = [];
+
+  for (const { doc, guide, coords } of pending) {
+    if (distinctCities.size >= target) {
+      break;
+    }
+
     let resolvedCityKey: string | null;
-    if (lookupCache.has(cacheKey)) {
-      resolvedCityKey = lookupCache.get(cacheKey) ?? null;
-    } else {
-      resolvedCityKey = await resolveCityKey(coarsened, cityLookup);
-      lookupCache.set(cacheKey, resolvedCityKey);
+    try {
+      resolvedCityKey = await resolveCityKeyWithCache(guide.location, db, cityLookup, lookupCache);
+    } catch (error) {
+      if (error instanceof TransientCityLookupError) {
+        hadTransientError = true;
+        resolvedGuides.push(guide);
+        continue;
+      }
+      throw error;
     }
 
     if (resolvedCityKey !== null) {
+      distinctCities.add(resolvedCityKey.trim().toLowerCase());
       resolvedGuides.push({ ...guide, resolvedCityKey });
-      backfillWrites.push(doc.ref.update({ resolvedCityKey }).catch(() => undefined));
+      backfillWrites.push(
+        persistResolvedCityKeyIfCoordsMatch(doc.ref, coords, resolvedCityKey, db).catch(() => {}),
+      );
     } else {
       resolvedGuides.push(guide);
     }
   }
 
   if (backfillWrites.length > 0) {
-    await Promise.all(backfillWrites);
+    await Promise.allSettled(backfillWrites);
   }
 
-  return resolvedGuides;
+  return { guides: resolvedGuides, hadTransientError };
 }
 
 /**
@@ -299,6 +339,7 @@ export async function unlockAchievementForUser(
 
   let guides: SavedGuideActivity[] = [];
   let acceptedFriendCount = 0;
+  let hadTransientError = false;
 
   switch (definition.metric) {
     case "ACCEPTED_FRIENDS": {
@@ -330,7 +371,14 @@ export async function unlockAchievementForUser(
         .collection("savedGuides")
         .select("monumentName", "confidence", "discoveryDate", "location", "resolvedCityKey")
         .get();
-      guides = await resolveMissingCityKeys(savedGuides.docs, cityLookup);
+      const resolved = await resolveMissingCityKeys(
+        savedGuides.docs,
+        definition.target,
+        db,
+        cityLookup,
+      );
+      guides = resolved.guides;
+      hadTransientError = resolved.hadTransientError;
       break;
     }
     case "SAVED_SCANS":
@@ -348,6 +396,12 @@ export async function unlockAchievementForUser(
 
   const counts = computeActivityCounts(guides, acceptedFriendCount, uid);
   if (!isAchievementEarned(achievementId, counts)) {
+    if (hadTransientError) {
+      throw new HttpsError(
+        "unavailable",
+        "City resolution is temporarily unavailable. Please try again.",
+      );
+    }
     throw new HttpsError("failed-precondition", "Achievement requirements not met.");
   }
 

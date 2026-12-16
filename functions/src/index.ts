@@ -13,7 +13,9 @@ import {
   CityLookup,
   defaultCityLookup,
   extractValidCoordinates,
-  resolveCityKey,
+  persistResolvedCityKeyIfCoordsMatch,
+  resolveCityKeyWithCache,
+  TransientCityLookupError,
 } from "./city-resolver.js";
 import {
   friendRequestMessageData,
@@ -190,19 +192,32 @@ export async function processGuideCityWrite(
 
   if (afterCoords === null) {
     if (after.resolvedCityKey !== undefined) {
-      await guideRef.update({ resolvedCityKey: FieldValue.delete() });
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(guideRef);
+        if (!snap.exists) {
+          return;
+        }
+        if (extractValidCoordinates(snap.get("location")) !== null) {
+          return;
+        }
+        if (snap.get("resolvedCityKey") !== undefined) {
+          tx.update(guideRef, { resolvedCityKey: FieldValue.delete() });
+        }
+      });
     }
     return;
   }
 
-  const resolvedCityKey = await resolveCityKey(after.location, cityLookup);
-  if (resolvedCityKey !== null) {
-    if (resolvedCityKey !== after.resolvedCityKey) {
-      await guideRef.update({ resolvedCityKey });
+  let resolvedCityKey: string | null;
+  try {
+    resolvedCityKey = await resolveCityKeyWithCache(after.location, db, cityLookup);
+  } catch (error) {
+    if (error instanceof TransientCityLookupError) {
+      return;
     }
-  } else if (after.resolvedCityKey !== undefined) {
-    await guideRef.update({ resolvedCityKey: FieldValue.delete() });
+    throw error;
   }
+  await persistResolvedCityKeyIfCoordsMatch(guideRef, afterCoords, resolvedCityKey, db);
 }
 
 /**
