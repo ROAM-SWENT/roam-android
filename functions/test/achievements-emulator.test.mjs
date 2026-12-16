@@ -8,9 +8,13 @@ import test, { beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
-import { unlockAchievement, unlockAchievementForUser } from "../lib/achievements.js";
+import {
+  backfillResolvedCityKeysForUser,
+  unlockAchievement,
+  unlockAchievementForUser,
+} from "../lib/achievements.js";
 import { TransientCityLookupError } from "../lib/city-resolver.js";
-import { processGuideCityWrite } from "../lib/index.js";
+import { backfillResolvedCityKeys, processGuideCityWrite } from "../lib/index.js";
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-roam-functions";
 const app = getApps()[0] ?? initializeApp({ projectId });
@@ -580,4 +584,78 @@ test("processGuideCityWrite blocks stale writes on concurrent location races and
     throw new TransientCityLookupError("timeout");
   });
   assert.equal((await preserveRef.get()).get("resolvedCityKey"), "lausanne|switzerland");
+});
+
+test("backfillResolvedCityKeysForUser validates guards, backfills below target, caps maxLookups, and breaks on transient errors", async () => {
+  assert.equal(typeof backfillResolvedCityKeys, "function");
+  await expectHttpsError(backfillResolvedCityKeysForUser("bad/uid", firestore), "invalid-argument");
+
+  const lockedUid = `bf-lock-${randomUUID()}`;
+  await firestore.collection("accountDeletionLocks").doc(lockedUid).set({ createdAt: new Date() });
+  await expectHttpsError(
+    backfillResolvedCityKeysForUser(lockedUid, firestore),
+    "failed-precondition",
+  );
+
+  // Backfills 2 unresolved guides (< 3 cities) while skipping already-resolved and locationless guides.
+  const uid = `bf-${randomUUID()}`;
+  await seedSavedGuides(uid, [
+    makeValidGuide({ monumentName: "A", location: loc(46.5197, 6.6323) }),
+    makeValidGuide({ monumentName: "B", location: loc(46.5113, 6.4985) }),
+    makeValidGuide({ monumentName: "C", location: loc(48.8584, 2.2945), resolvedCityKey: "paris|france" }),
+    makeValidGuide({ monumentName: "D" }),
+  ]);
+  const { lookup: twoLookup, calls: twoCalls } = makeStubCityLookup({
+    "46.52,6.632": { city: "Lausanne", country: "Switzerland" },
+    "46.511,6.499": { city: "Morges", country: "Switzerland" },
+  });
+  assert.deepEqual(
+    await backfillResolvedCityKeysForUser(uid, firestore, twoLookup),
+    { resolvedCount: 2 },
+  );
+  assert.equal(twoCalls.length, 2);
+  const snap = await firestore.collection("users").doc(uid).collection("savedGuides").get();
+  assert.deepEqual(
+    Object.fromEntries(snap.docs.map((d) => [d.id, d.get("resolvedCityKey")])),
+    { "guide-0": "lausanne|switzerland", "guide-1": "morges|switzerland", "guide-2": "paris|france", "guide-3": undefined },
+  );
+
+  // Respects maxLookups cap (3 unresolved guides with maxLookups=2 stops at 2).
+  await clearCityGeocodeCache();
+  const capUid = `bf-cap-${randomUUID()}`;
+  await seedSavedGuides(capUid, [
+    makeValidGuide({ monumentName: "A", location: loc(46.52, 6.632) }),
+    makeValidGuide({ monumentName: "B", location: loc(48.858, 2.295) }),
+    makeValidGuide({ monumentName: "C", location: loc(41.89, 12.492) }),
+  ]);
+  const { lookup: capLookup, calls: capCalls } = makeStubCityLookup({
+    "46.52,6.632": { city: "Lausanne", country: "Switzerland" },
+    "48.858,2.295": { city: "Paris", country: "France" },
+    "41.89,12.492": { city: "Rome", country: "Italy" },
+  });
+  assert.deepEqual(
+    await backfillResolvedCityKeysForUser(capUid, firestore, capLookup, 2),
+    { resolvedCount: 2 },
+  );
+  assert.equal(capCalls.length, 2);
+
+  // Breaks early on TransientCityLookupError and returns partial resolvedCount without throwing.
+  await clearCityGeocodeCache();
+  const errUid = `bf-err-${randomUUID()}`;
+  await seedSavedGuides(errUid, [
+    makeValidGuide({ monumentName: "A", location: loc(46.52, 6.632) }),
+    makeValidGuide({ monumentName: "B", location: loc(48.858, 2.295) }),
+    makeValidGuide({ monumentName: "C", location: loc(41.89, 12.492) }),
+  ]);
+  let errCalls = 0;
+  const partialLookup = async () => {
+    errCalls += 1;
+    if (errCalls === 1) return { city: "Lausanne", country: "Switzerland" };
+    throw new TransientCityLookupError("HTTP 503");
+  };
+  assert.deepEqual(
+    await backfillResolvedCityKeysForUser(errUid, firestore, partialLookup),
+    { resolvedCount: 1 },
+  );
+  assert.equal(errCalls, 2);
 });
