@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 import java.io.FileInputStream
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
@@ -278,6 +279,11 @@ val prefetchRobolectricJars by
     }
 
 tasks.withType<Test> {
+  // Every test class shares one JVM, and the Robolectric and Compose tests retain about 500 MB by
+  // the end of the run. Gradle's default 512 MB made tests that allocate large bitmaps fail at
+  // random with OutOfMemoryError.
+  maxHeapSize = "2g"
+
   // Configure Jacoco for each tests
   configure<JacocoTaskExtension> {
     isIncludeNoLocationClasses = true
