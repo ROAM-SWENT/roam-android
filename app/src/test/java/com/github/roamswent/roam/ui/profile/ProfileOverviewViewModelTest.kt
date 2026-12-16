@@ -184,7 +184,11 @@ class ProfileOverviewViewModelTest {
   fun loadShowcase_reusesLoadedGuidesWithoutResolvingLocations() =
       runTest(dispatcher) {
         val photo = byteArrayOf(1, 2, 3)
-        val guides = listOf(guide("m1", "Chillon Castle").copy(photoBytes = photo))
+        val guides =
+            listOf(
+                guide("m1", "Chillon Castle")
+                    .copy(photoBytes = photo, discoveryDate = 1_791_806_400_000)
+            )
         val savedGuideRepository = mockSavedGuideRepository(guides)
         val showcaseRepository = mockk<ShowcaseRepository>()
         coEvery { showcaseRepository.getSelectedMonumentIds() } returns listOf("m1")
@@ -198,7 +202,14 @@ class ProfileOverviewViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf(ShowcaseMonument("m1", "Chillon Castle", photoBytes = photo)),
+            listOf(
+                ShowcaseMonument(
+                    "m1",
+                    "Chillon Castle",
+                    photoBytes = photo,
+                    discoveryDate = 1_791_806_400_000,
+                )
+            ),
             viewModel.uiState.value.showcase,
         )
         // The guides of the stats are reused: no second read, no reverse geocoding.

@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
@@ -40,6 +41,11 @@ import com.github.roamswent.roam.ui.theme.CollectionPlaceholderIcon
 import com.github.roamswent.roam.ui.theme.isDark
 import com.github.roamswent.roam.ui.theme.photoPlaceholder
 import java.security.MessageDigest
+
+private val GuideCardCornerRadius = 16.dp
+internal val GuideCardShape = RoundedCornerShape(GuideCardCornerRadius)
+private val GuidePhotoShape =
+    RoundedCornerShape(topStart = GuideCardCornerRadius, topEnd = GuideCardCornerRadius)
 
 @Composable
 internal fun WishlistPhoto(monument: WishlistMonument) {
@@ -87,7 +93,7 @@ internal fun WishlistPhoto(monument: WishlistMonument) {
  */
 @Composable
 internal fun GuidePhoto(guide: Guide) {
-  val photoModifier = Modifier.fillMaxWidth().aspectRatio(1f)
+  val photoModifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(GuidePhotoShape)
   if (guide.photoBytes.isEmpty()) {
     PhotoPlaceholder(photoModifier, C.Tag.collection_card_photo_placeholder)
     return

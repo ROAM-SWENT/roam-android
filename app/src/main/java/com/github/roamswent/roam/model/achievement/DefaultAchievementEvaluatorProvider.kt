@@ -14,13 +14,14 @@ import com.github.roamswent.roam.model.guide.SavedGuideRepository
  * @param savedGuideRepository Optional pre-built [SavedGuideRepository] to reuse.
  * @param friendRepository Optional pre-built [FriendRepository] to reuse.
  * @param achievementRepository Optional pre-built [AchievementRepository] to reuse.
- * @param cityResolver Strategy resolving distinct cities from saved guides.
+ * @param cityResolver Strategy resolving distinct cities from saved guides (defaults to
+ *   [ResolvedCityKeyResolver]).
  */
 class DefaultAchievementEvaluatorProvider(
     private val savedGuideRepository: SavedGuideRepository? = null,
     private val friendRepository: FriendRepository? = null,
     private val achievementRepository: AchievementRepository? = null,
-    private val cityResolver: CityResolver = NoOpCityResolver,
+    private val cityResolver: CityResolver = ResolvedCityKeyResolver,
 ) : AchievementEvaluatorProvider {
 
   private val instance: AchievementEvaluator by lazy {

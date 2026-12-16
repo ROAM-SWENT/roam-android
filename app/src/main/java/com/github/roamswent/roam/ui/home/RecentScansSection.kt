@@ -1,4 +1,5 @@
 /*
+ * Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.collection.GuideCardShape
 import com.github.roamswent.roam.ui.collection.GuidePhoto
 import com.github.roamswent.roam.ui.collection.formatDiscoveryDate
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
@@ -118,7 +120,7 @@ private fun RecentScansGrid(guides: List<Guide>, onGuideClick: (String) -> Unit)
 private fun RecentScanCard(guide: Guide, onClick: () -> Unit, modifier: Modifier) {
   Card(
       onClick = onClick,
-      shape = RoundedCornerShape(16.dp),
+      shape = GuideCardShape,
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
       modifier = modifier.testTag(C.Tag.home_recent_scan_card),
   ) {

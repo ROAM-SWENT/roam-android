@@ -39,9 +39,7 @@ class ExploreViewModelTest {
           provider,
           FakeSavedGuideRepository(),
           FakeOfflineBaseMapRepository(),
-          friendRepository = mock(),
-          publicProfileRepository = mock(),
-          monumentSharingRepository = mock(),
+          friendMonumentsSource = ExploreFriendMonumentsSource(mock(), mock(), mock()),
       )
 
   @Before
@@ -53,6 +51,65 @@ class ExploreViewModelTest {
   fun resetMainDispatcher() {
     Dispatchers.resetMain()
   }
+
+  @Test
+  fun reopeningWithPermissionRefreshesLocationWithoutClearingThePreviousFix() =
+      runTest(dispatcher) {
+        val previous = Coordinates(46.52, 6.63)
+        val updated = Coordinates(46.53, 6.64)
+        val refresh = CompletableDeferred<Coordinates?>()
+        var requests = 0
+        val viewModel =
+            createViewModel(
+                object : LocationProvider {
+                  override suspend fun currentCoordinates(): Coordinates? =
+                      if (++requests == 1) previous else refresh.await()
+                }
+            )
+
+        viewModel.onPermissionStateChanged(true, LocationPermissionDecision.GRANTED)
+        runCurrent()
+        viewModel.refreshLocationOnEntry()
+        viewModel.refreshLocationOnEntry()
+        runCurrent()
+
+        assertEquals(2, requests)
+        assertEquals(ExploreUiState.LocationAvailable(previous), viewModel.uiState.value)
+        refresh.complete(updated)
+        runCurrent()
+        assertEquals(ExploreUiState.LocationAvailable(updated), viewModel.uiState.value)
+      }
+
+  @Test
+  fun failedEntryRefreshKeepsThePreviousFixAndAllowsAnotherRefresh() =
+      runTest(dispatcher) {
+        val previous = Coordinates(46.52, 6.63)
+        val updated = Coordinates(46.53, 6.64)
+        var requests = 0
+        val viewModel =
+            createViewModel(
+                object : LocationProvider {
+                  override suspend fun currentCoordinates(): Coordinates =
+                      when (++requests) {
+                        1 -> previous
+                        2 -> throw IllegalStateException("Location service unavailable")
+                        else -> updated
+                      }
+                }
+            )
+        viewModel.onPermissionStateChanged(true, LocationPermissionDecision.GRANTED)
+        runCurrent()
+
+        viewModel.refreshLocationOnEntry()
+        runCurrent()
+        assertEquals(2, requests)
+        assertEquals(ExploreUiState.LocationAvailable(previous), viewModel.uiState.value)
+
+        viewModel.refreshLocationOnEntry()
+        runCurrent()
+        assertEquals(3, requests)
+        assertEquals(ExploreUiState.LocationAvailable(updated), viewModel.uiState.value)
+      }
 
   /** Verifies that the initial state requires location permission that has not been requested. */
   @Test

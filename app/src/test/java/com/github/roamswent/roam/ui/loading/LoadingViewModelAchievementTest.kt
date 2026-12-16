@@ -23,6 +23,7 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardEntry
 import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.leaderboard.MonumentKey
 import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
+import com.github.roamswent.roam.model.location.Coordinates
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -60,6 +61,7 @@ class LoadingViewModelAchievementTest {
       requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_DISCOVERY))
   private val firstShare =
       requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_FIRST_SHARE))
+  private val cities3 = requireNotNull(AchievementCatalog.findById(AchievementCatalog.ID_CITIES_3))
 
   @Before
   fun setUp() {
@@ -232,6 +234,60 @@ class LoadingViewModelAchievementTest {
         assertEquals(listOf(firstDiscovery, firstShare), viewModel.newlyUnlockedAchievements.value)
       }
 
+  @Test
+  fun setShownInExplore_optInTriggersEvaluatorAndSurfacesUnlocksWhileOptOutSkipsEvaluation() =
+      runTest(dispatcher) {
+        val near = Coordinates(41.8902, 12.4922)
+        coEvery { guideRepository.guideFor(request) } returns
+            sampleMonumentGuide(location = near, monumentLocation = near)
+        coEvery { achievementEvaluator.evaluateAndUnlock() } returnsMany
+            listOf(
+                AchievementEvaluationResult(listOf(firstDiscovery), emptyList()),
+                AchievementEvaluationResult(listOf(cities3), emptyList()),
+            )
+        val viewModel = createViewModel(achievementEvaluator = achievementEvaluator)
+        advanceUntilIdle()
+
+        viewModel.setShownInExplore(true)
+        advanceUntilIdle()
+        assertEquals(listOf(firstDiscovery, cities3), viewModel.newlyUnlockedAchievements.value)
+        coVerify(exactly = 2) { achievementEvaluator.evaluateAndUnlock() }
+
+        viewModel.setShownInExplore(false)
+        advanceUntilIdle()
+        coVerify(exactly = 2) { achievementEvaluator.evaluateAndUnlock() }
+      }
+
+  @Test
+  fun setShownInExplore_supersededOptInDoesNotTriggerEvaluator() =
+      runTest(dispatcher) {
+        val near = Coordinates(41.8902, 12.4922)
+        val optInDeferred = CompletableDeferred<Unit>()
+        val savedGuides = mockk<SavedGuideRepository>()
+        coEvery { savedGuides.addGuide(any()) } answers { firstArg() }
+        coEvery { savedGuides.setLocation(GUIDE_ID, near) } coAnswers { optInDeferred.await() }
+        coEvery { savedGuides.setLocation(GUIDE_ID, null) } returns Unit
+        coEvery { guideRepository.guideFor(request) } returns
+            sampleMonumentGuide(location = near, monumentLocation = near)
+        coEvery { achievementEvaluator.evaluateAndUnlock() } returns
+            AchievementEvaluationResult(emptyList(), emptyList())
+
+        val viewModel =
+            createViewModel(
+                savedGuideRepository = savedGuides,
+                achievementEvaluator = achievementEvaluator,
+            )
+        advanceUntilIdle()
+        coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+
+        viewModel.setShownInExplore(true)
+        viewModel.setShownInExplore(false)
+        optInDeferred.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { achievementEvaluator.evaluateAndUnlock() }
+      }
+
   private fun createViewModel(
       savedGuideRepository: SavedGuideRepository = FakeSavedGuideRepository(),
       achievementEvaluator: AchievementEvaluator? = null,
@@ -251,7 +307,10 @@ class LoadingViewModelAchievementTest {
           )
           .also { it.startDiscovery() }
 
-  private fun sampleMonumentGuide() =
+  private fun sampleMonumentGuide(
+      location: Coordinates? = null,
+      monumentLocation: Coordinates? = null,
+  ) =
       MonumentGuide(
           monumentName = "The Colosseum",
           confidence = 0.98,
@@ -260,6 +319,8 @@ class LoadingViewModelAchievementTest {
           culture = "Symbol of Rome.",
           language = "en",
           photo = ImagePayload(byteArrayOf(9, 8, 7), "image/jpeg"),
+          location = location,
+          monumentLocation = monumentLocation,
       )
 
   private class NoOpInterestsRepository : UserInterestsRepository {

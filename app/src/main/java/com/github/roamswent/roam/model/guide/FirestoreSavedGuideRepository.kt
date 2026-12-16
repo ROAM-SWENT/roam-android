@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 3.8 Flash <noreply@google.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
 
@@ -209,6 +210,7 @@ internal object GuideFirestoreMapper {
   const val SHARING_ELIGIBILITY_FIELD = "sharingEligibility"
   const val WIKIDATA_ID_FIELD = "wikidataId"
   const val LANGUAGE_FIELD = "language"
+  const val RESOLVED_CITY_KEY_FIELD = "resolvedCityKey"
 
   fun locationFields(location: Coordinates): Map<String, Double> =
       mapOf("latitude" to location.latitude, "longitude" to location.longitude)
@@ -241,6 +243,8 @@ internal object GuideFirestoreMapper {
     if (guide.shareSettings.dismissedByUids.isNotEmpty()) {
       put(DISMISSED_BY_UIDS_FIELD, guide.shareSettings.dismissedByUids.sorted())
     }
+    // RESOLVED_CITY_KEY_FIELD is intentionally omitted: it is server-owned and rejected by
+    // Firestore security rules on client writes.
   }
 
   /**
@@ -304,6 +308,9 @@ internal object GuideFirestoreMapper {
         wikidataId = WikidataId.parseOrNull(fields[WIKIDATA_ID_FIELD]),
         // A missing, blank or non-string language on a legacy document is read as null.
         language = (fields[LANGUAGE_FIELD] as? String)?.trim()?.takeIf { it.isNotEmpty() },
+        // Server-owned canonical city key; missing, blank or non-string values read as null.
+        resolvedCityKey =
+            (fields[RESOLVED_CITY_KEY_FIELD] as? String)?.trim()?.takeIf { it.isNotEmpty() },
     )
   }
 

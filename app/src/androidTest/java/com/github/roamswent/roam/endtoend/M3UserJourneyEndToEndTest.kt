@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
@@ -65,7 +66,6 @@ import com.github.roamswent.roam.model.leaderboard.VerifiedMonumentResult
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
-import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.PublicProfile
@@ -82,6 +82,7 @@ import com.github.roamswent.roam.resources.C
 import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.explore.ExploreFilteredMap
 import com.github.roamswent.roam.ui.explore.ExploreViewModel
+import com.github.roamswent.roam.ui.explore.exploreViewModelKey
 import com.github.roamswent.roam.ui.navigation.Routes
 import com.github.roamswent.roam.ui.onboarding.OnboardingPage
 import com.github.roamswent.roam.ui.profile.ProfileOverviewViewModel
@@ -584,8 +585,11 @@ class M3UserJourneyEndToEndTest : RoamEndToEndTest() {
   private fun pinnedMonumentNames(): Set<String> {
     lateinit var map: ExploreFilteredMap
     composeTestRule.runOnIdle {
-      val explore = checkNotNull(appNavController.currentBackStackEntry)
-      map = ViewModelProvider(explore)[ExploreViewModel::class.java].filteredMap.value
+      val home = appNavController.getBackStackEntry(Routes.Home)
+      map =
+          ViewModelProvider(home)[exploreViewModelKey(null), ExploreViewModel::class.java]
+              .filteredMap
+              .value
     }
     return buildSet {
       map.personal.forEach { add(it.name) }
@@ -1034,25 +1038,25 @@ private class InMemoryFriendProfileRepository(
     private val profiles: InMemoryPublicProfileRepository,
     private val wishlist: InMemoryWishlistRepository,
 ) : FriendProfileRepository {
-  override suspend fun getFriendProfile(friendUid: String): FriendProfileData? {
-    val profile = profiles.getProfile(friendUid) ?: return null
-    if (friendUid != TAYLOR_UID) return FriendProfileData(profile)
+  override suspend fun getProfile(friendUid: String): PublicProfile? =
+      profiles.getProfile(friendUid)
+
+  override suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry> {
+    if (friendUid != TAYLOR_UID) return emptyList()
     val key = WishlistMonumentKey.forSharedGuide(TAYLOR_UID, SAINTE_CHAPELLE)
-    return FriendProfileData(
-        profile = profile,
-        showcase =
-            listOf(
-                FriendShowcaseEntry(
-                    id = SAINTE_CHAPELLE.id,
-                    title = SAINTE_CHAPELLE.monumentName,
-                    location = "Paris, France",
-                    photoBytes = SAINTE_CHAPELLE.photoBytes,
-                    wishlistKey = key,
-                    isWishlisted = wishlist.isWishlisted(key),
-                )
-            ),
+    return listOf(
+        FriendShowcaseEntry(
+            id = SAINTE_CHAPELLE.id,
+            title = SAINTE_CHAPELLE.monumentName,
+            location = "Paris, France",
+            photoBytes = SAINTE_CHAPELLE.photoBytes,
+            wishlistKey = key,
+            isWishlisted = wishlist.isWishlisted(key),
+        )
     )
   }
+
+  override suspend fun getAcceptedFriendCount(friendUid: String): Int = 0
 
   override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? =
       SAINTE_CHAPELLE.takeIf {

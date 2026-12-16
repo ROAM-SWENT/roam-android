@@ -110,7 +110,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.roamswent.roam.R
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
-import com.github.roamswent.roam.model.achievement.LocationNameCityResolver
 import com.github.roamswent.roam.model.achievement.SharedPreferencesPendingAchievementEvaluationStore
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
 import com.github.roamswent.roam.model.ai.ImagePreparer
@@ -247,10 +246,6 @@ fun SettingsScreen(
                     DefaultAchievementEvaluatorProvider(
                             savedGuideRepository = savedGuideRepository,
                             friendRepository = friendRepository,
-                            cityResolver =
-                                LocationNameCityResolver(
-                                    AndroidLocationNameResolver(context.applicationContext)
-                                ),
                         )
                         .asLazyEvaluator(),
                 savedGuideRepository = savedGuideRepository,

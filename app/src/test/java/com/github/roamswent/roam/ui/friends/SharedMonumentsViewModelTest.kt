@@ -25,11 +25,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -444,16 +447,57 @@ class SharedMonumentsViewModelTest {
       }
 
   @Test
-  fun keepsWorkingWhenTheWishlistCannotBeObserved() =
+  fun keepsWorkingWhileWishlistObservationRecovers() =
       runTest(dispatcher) {
+        var subscriptions = 0
         coEvery { wishlist.observeWishlist() } returns
-            flow { throw IllegalStateException("denied") }
+            flow {
+              subscriptions++
+              if (subscriptions == 1) throw IllegalStateException("denied")
+              emit(emptyList())
+              awaitCancellation()
+            }
         val viewModel = viewModel()
 
-        advanceUntilIdle()
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
 
+        assertEquals(2, subscriptions)
         assertEquals(3, viewModel.uiState.value.cards.size)
         assertFalse(viewModel.uiState.value.cards.any { it.isWishlisted })
+      }
+
+  @Test
+  fun retriesWishlistObservationAfterItsListenerFails() =
+      runTest(dispatcher) {
+        val item =
+            WishlistItem(
+                WishlistMonumentKey.forSharedGuide("ada", guide("a2", 300)),
+                "ada",
+                "a2",
+                "Monument a2",
+                42L,
+            )
+        var subscriptions = 0
+        coEvery { wishlist.observeWishlist() } returns
+            flow {
+              subscriptions++
+              if (subscriptions == 1) throw IllegalStateException("listener failed")
+              emit(listOf(item))
+              awaitCancellation()
+            }
+        val viewModel = viewModel()
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.wishlistError)
+        assertFalse(viewModel.uiState.value.cards.first { it.guideId == "a2" }.isWishlisted)
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(2, subscriptions)
+        assertFalse(viewModel.uiState.value.wishlistError)
+        assertTrue(viewModel.uiState.value.cards.first { it.guideId == "a2" }.isWishlisted)
       }
 
   @Test
@@ -479,6 +523,41 @@ class SharedMonumentsViewModelTest {
       }
 
   @Test
+  fun twoWishlistTapsWhileTheFirstWriteIsPendingToggleBackOff() =
+      runTest(dispatcher) {
+        val addGate = CompletableDeferred<Unit>()
+        coEvery { wishlist.addToWishlist(any()) } coAnswers
+            {
+              val item = firstArg<WishlistItem>()
+              addGate.await()
+              wishlistItems.value =
+                  wishlistItems.value.filterNot { it.monumentKey == item.monumentKey } + item
+              item
+            }
+        coEvery { wishlist.removeFromWishlist(any()) } coAnswers
+            {
+              val key = firstArg<String>()
+              wishlistItems.value = wishlistItems.value.filterNot { it.monumentKey == key }
+            }
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        val card = viewModel.uiState.value.cards.first { it.guideId == "a2" }
+
+        viewModel.toggleWishlist(card)
+        runCurrent()
+        viewModel.toggleWishlist(card)
+        runCurrent()
+        addGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.cards.first { it.guideId == "a2" }.isWishlisted)
+        coVerify(exactly = 1) { wishlist.addToWishlist(any()) }
+        coVerify(exactly = 1) {
+          wishlist.removeFromWishlist(WishlistMonumentKey.forSharedGuide("ada", guide("a2", 300)))
+        }
+      }
+
+  @Test
   fun togglingRemovesAWishlistedMonument() =
       runTest(dispatcher) {
         val key = WishlistMonumentKey.fromCoordinates(Coordinates(48.8, 2.3))
@@ -490,6 +569,70 @@ class SharedMonumentsViewModelTest {
         advanceUntilIdle()
 
         coVerify { wishlist.removeFromWishlist(key) }
+      }
+
+  private fun shareTheSameMonumentFromBothFriends() {
+    shareFrom("ada", guide("a1", 100).copy(wikidataId = "Q243"))
+    shareFrom(
+        "grace",
+        guide("g1", 200, Coordinates(48.85, 2.29)).copy(wikidataId = "Q243"),
+        guide("g2", 300).copy(wikidataId = "Q19675"),
+    )
+  }
+
+  @Test
+  fun anotherFriendsGuideOfASavedMonumentIsShownAsSaved() =
+      runTest(dispatcher) {
+        shareTheSameMonumentFromBothFriends()
+        wishlistItems.value = listOf(WishlistItem("Q243", "ada", "a1", "Monument", 1L))
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(
+            mapOf("ada/a1" to true, "grace/g1" to true, "grace/g2" to false),
+            viewModel.uiState.value.cards.associate { it.id to it.isWishlisted },
+        )
+      }
+
+  @Test
+  fun togglingAnotherFriendsGuideOfASavedMonumentRemovesOnlyThatMonument() =
+      runTest(dispatcher) {
+        shareTheSameMonumentFromBothFriends()
+        wishlistItems.value =
+            listOf(
+                WishlistItem("Q243", "ada", "a1", "Monument", 1L),
+                WishlistItem("Q19675", "carol", "c1", "Other", 1L),
+            )
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first { it.id == "grace/g1" })
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { wishlist.removeFromWishlist("Q243") }
+        coVerify(exactly = 0) { wishlist.removeFromWishlist("Q19675") }
+        coVerify(exactly = 0) { wishlist.addToWishlist(any()) }
+      }
+
+  @Test
+  fun guidesWithoutWikidataIdKeepTheirOwnWishlistState() =
+      runTest(dispatcher) {
+        val adaKey = WishlistMonumentKey.forSharedGuide("ada", "a1")
+        wishlistItems.value = listOf(WishlistItem(adaKey, "ada", "a1", "Monument", 1L))
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        val added = slot<WishlistItem>()
+        coEvery { wishlist.addToWishlist(capture(added)) } answers { firstArg() }
+
+        assertEquals(
+            mapOf("ada/a1" to true, "ada/a2" to false, "grace/g1" to false),
+            viewModel.uiState.value.cards.associate { it.id to it.isWishlisted },
+        )
+        viewModel.toggleWishlist(viewModel.uiState.value.cards.first { it.id == "grace/g1" })
+        advanceUntilIdle()
+
+        assertEquals(WishlistMonumentKey.forSharedGuide("grace", "g1"), added.captured.monumentKey)
+        coVerify(exactly = 0) { wishlist.removeFromWishlist(any()) }
       }
 
   @Test

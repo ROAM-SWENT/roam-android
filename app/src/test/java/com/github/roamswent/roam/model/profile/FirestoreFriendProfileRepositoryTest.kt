@@ -9,6 +9,8 @@ import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.showcase.ShowcasedGuides
 import com.github.roamswent.roam.model.wishlist.WishlistMonumentKey
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -27,6 +29,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -85,6 +90,8 @@ class FirestoreFriendProfileRepositoryTest {
             isPrivate = true,
         )
     val equal = entry.copy(photoBytes = byteArrayOf(1, 2))
+    val dated = entry.copy(discoveryDate = 1L)
+    val sameDated = entry.copy(discoveryDate = 1L)
     val different =
         listOf(
             entry.copy(id = "other"),
@@ -97,6 +104,7 @@ class FirestoreFriendProfileRepositoryTest {
             entry.copy(wishlistKey = "Q1"),
             entry.copy(isWishlisted = false),
             entry.copy(isPrivate = false),
+            entry.copy(discoveryDate = 1L),
         )
 
     assertEquals(entry, entry)
@@ -104,6 +112,8 @@ class FirestoreFriendProfileRepositoryTest {
     assertNotEquals(entry, "not a showcase entry")
     assertEquals(entry, equal)
     assertEquals(entry.hashCode(), equal.hashCode())
+    assertEquals(dated, sameDated)
+    assertEquals(dated.hashCode(), sameDated.hashCode())
     different.forEach {
       assertNotEquals(entry, it)
       assertNotEquals(it, entry)
@@ -267,7 +277,9 @@ class FirestoreFriendProfileRepositoryTest {
     val profileRepository = mockk<PublicProfileRepository>()
     val document = mockk<DocumentReference>()
     val snapshot = mockk<DocumentSnapshot>()
-    val guide = guide("guide-1")
+    val guide = guide("guide-1").copy(discoveryDate = 1_791_806_400_000)
+    val undatedGuide = guide.copy(id = "guide-2", discoveryDate = null)
+    val legacyUndatedGuide = guide.copy(id = "guide-3", discoveryDate = null)
     coEvery { profileRepository.getProfile("friend-1") } returns
         PublicProfile("friend-1", "Alice", verifiedMonumentCount = 7)
     every { document.get() } returns Tasks.forResult(snapshot)
@@ -279,8 +291,15 @@ class FirestoreFriendProfileRepositoryTest {
                 "id" to "guide-1",
                 "title" to "Tower",
                 "location" to "Geneva, Switzerland",
+                "discoveryDate" to 1_791_806_400_000,
                 "photoReference" to "photo-reference",
                 "photo" to Blob.fromBytes(THUMBNAIL),
+            ),
+            mapOf(
+                "id" to "guide-2",
+                "title" to "Undated in copy",
+                "location" to "Paris, France",
+                "discoveryDate" to 1_700_000_000_000,
             ),
         )
 
@@ -288,7 +307,7 @@ class FirestoreFriendProfileRepositoryTest {
         repository(
             profileRepository = profileRepository,
             document = document,
-            copies = listOf(guide, guide.copy(id = "guide-3")),
+            copies = listOf(guide, undatedGuide, legacyUndatedGuide),
         )
 
     val result = checkNotNull(repository.getFriendProfile("friend-1"))
@@ -300,22 +319,59 @@ class FirestoreFriendProfileRepositoryTest {
                 "guide-1",
                 "Tower",
                 "Geneva, Switzerland",
+                discoveryDate = 1_791_806_400_000,
                 photoReference = "photo-reference",
                 photoBytes = THUMBNAIL,
                 wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", guide),
             ),
             // The copy has no coordinates, and the city comes only from the metadata.
             FriendShowcaseEntry(
+                "guide-2",
+                "Tower",
+                "Paris, France",
+                discoveryDate = 1_700_000_000_000,
+                wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", undatedGuide),
+            ),
+            FriendShowcaseEntry(
                 "guide-3",
                 "Tower",
                 "",
-                wishlistKey =
-                    WishlistMonumentKey.forSharedGuide("friend-1", guide.copy(id = "guide-3")),
+                wishlistKey = WishlistMonumentKey.forSharedGuide("friend-1", legacyUndatedGuide),
             ),
         ),
         result.showcase,
     )
     verify(exactly = 1) { document.get() }
+  }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun readsEveryShowcasedGuideAtOnceAndKeepsTheirOrder() = runTest {
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns PublicProfile("friend-1", "Alice")
+    val ids = listOf("guide-1", "guide-2", "guide-3")
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns ids
+    every { snapshot.getBoolean("shareGuides") } returns true
+    every { snapshot.get("showcaseMetadata") } returns emptyList<Map<String, Any>>()
+    val reads = linkedMapOf<DocumentSnapshot, TaskCompletionSource<DocumentSnapshot>>()
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            document = mockk { every { get() } returns Tasks.forResult(snapshot) },
+            copies = ids.map(::guide),
+            readCopy = { copy ->
+              TaskCompletionSource<DocumentSnapshot>().also { reads[copy] = it }.task
+            },
+        )
+
+    val result = async { repository.getFriendProfile("friend-1") }
+    runCurrent()
+    assertEquals(ids, reads.keys.map { it.id })
+
+    // The answers arrive in the reverse order.
+    reads.entries.reversed().forEach { (copy, read) -> read.setResult(copy) }
+    assertEquals(ids, checkNotNull(result.await()).showcase.map { it.id })
   }
 
   @Test
@@ -328,7 +384,14 @@ class FirestoreFriendProfileRepositoryTest {
     every { snapshot.get("showcase") } returns listOf("guide-1")
     every { snapshot.getBoolean("shareGuides") } returns null
     every { snapshot.get("showcaseMetadata") } returns
-        listOf(mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva"))
+        listOf(
+            mapOf(
+                "id" to "guide-1",
+                "title" to "Tower",
+                "location" to "Geneva",
+                "discoveryDate" to 1_791_806_400_000,
+            )
+        )
 
     val result =
         checkNotNull(
@@ -341,6 +404,7 @@ class FirestoreFriendProfileRepositoryTest {
         )
 
     assertTrue(result.showcase.single().isPrivate)
+    assertEquals(1_791_806_400_000, result.showcase.single().discoveryDate)
     // A leftover copy is never read while the showcase does not share its guides.
     verify(exactly = 0) { document.collection("guides") }
   }
@@ -426,16 +490,26 @@ class FirestoreFriendProfileRepositoryTest {
   }
 
   @Test
-  fun missingProfileReturnsNullWithoutReadingShowcase() = runTest {
+  fun missingProfileReturnsNull() = runTest {
     val profileRepository = mockk<PublicProfileRepository>()
-    val document = mockk<DocumentReference>()
     coEvery { profileRepository.getProfile("friend-1") } returns null
 
-    assertNull(
-        repository(profileRepository = profileRepository, document = document)
-            .getFriendProfile("friend-1")
-    )
-    verify(exactly = 0) { document.get() }
+    assertNull(repository(profileRepository = profileRepository).getProfile("friend-1"))
+  }
+
+  @Test
+  fun everyReadRequiresAFriendUid() = runTest {
+    val repository = repository()
+    val reads =
+        listOf<suspend () -> Any?>(
+            { repository.getProfile(" ") },
+            { repository.getShowcase(" ") },
+            { repository.getAcceptedFriendCount(" ") },
+        )
+
+    reads.forEach { read ->
+      assertTrue(runCatching { read() }.exceptionOrNull() is IllegalArgumentException)
+    }
   }
 
   @Test
@@ -651,6 +725,76 @@ class FirestoreFriendProfileRepositoryTest {
     assertTrue(result.showcase.isEmpty())
   }
 
+  @Test
+  fun keepsWhatWasLoadedForTheUserWhoLoadedItOnly() = runTest {
+    val profile = PublicProfile("friend-1", "Alice")
+    val profileRepository = mockk<PublicProfileRepository>()
+    coEvery { profileRepository.getProfile("friend-1") } returns profile
+    val user = mockk<FirebaseUser>()
+    val auth = mockk<FirebaseAuth>()
+    every { auth.currentUser } returns user
+    every { user.uid } returns "viewer-1"
+    val repository =
+        repository(
+            profileRepository = profileRepository,
+            auth = auth,
+            functions = friendCountFunctions(count = 5),
+        )
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-1"))
+
+    repository.getFriendProfile("friend-1")
+
+    assertEquals(
+        CachedFriendProfile(profile, showcase = emptyList(), acceptedFriendCount = 5),
+        repository.getCachedProfile("friend-1"),
+    )
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-2"))
+
+    every { user.uid } returns "viewer-2"
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-1"))
+
+    every { auth.currentUser } returns null
+    assertEquals(CachedFriendProfile(), repository.getCachedProfile("friend-1"))
+  }
+
+  @Test
+  fun losingAccessToTheShowcaseClearsTheOneKept() = runTest {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.get("showcase") } returns listOf("guide-1")
+    every { snapshot.getBoolean("shareGuides") } returns false
+    every { snapshot.get("showcaseMetadata") } returns
+        listOf(mapOf("id" to "guide-1", "title" to "Tower", "location" to "Geneva"))
+    val document = mockk<DocumentReference>()
+    every { document.get() } returns Tasks.forResult(snapshot)
+    val repository = repository(document = document)
+    repository.getShowcase("friend-1")
+    assertEquals("Tower", repository.getCachedProfile("friend-1").showcase?.single()?.title)
+
+    every { document.get() } returns
+        Tasks.forException(
+            FirebaseFirestoreException(
+                "Denied",
+                FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            )
+        )
+    repository.getShowcase("friend-1")
+
+    assertEquals(
+        emptyList<FriendShowcaseEntry>(),
+        repository.getCachedProfile("friend-1").showcase,
+    )
+  }
+
+  private data class LoadedProfile(
+      val profile: PublicProfile,
+      val showcase: List<FriendShowcaseEntry>,
+      val acceptedFriendCount: Int,
+  )
+
+  /** Loads every part of the profile, or null when there is no profile. */
+  private suspend fun FirestoreFriendProfileRepository.getFriendProfile(uid: String) =
+      getProfile(uid)?.let { LoadedProfile(it, getShowcase(uid), getAcceptedFriendCount(uid)) }
+
   private fun repository(
       profileRepository: PublicProfileRepository = mockk(),
       document: DocumentReference = emptySelectionDocument(),
@@ -658,6 +802,7 @@ class FirestoreFriendProfileRepositoryTest {
       copyFailure: FirebaseFirestoreException.Code? = null,
       auth: FirebaseAuth = authenticatedAuth(),
       functions: FirebaseFunctions = friendCountFunctions(),
+      readCopy: (DocumentSnapshot) -> Task<DocumentSnapshot> = { Tasks.forResult(it) },
   ): FirestoreFriendProfileRepository {
     val firestore = mockk<FirebaseFirestore>()
     val collection = mockk<CollectionReference>()
@@ -678,7 +823,7 @@ class FirestoreFriendProfileRepositoryTest {
               copies.find { it.id == id }?.let { ShowcasedGuides.toFields(it) }
           val result =
               copyFailure?.let { Tasks.forException(FirebaseFirestoreException("Refused", it)) }
-                  ?: Tasks.forResult(copy)
+                  ?: readCopy(copy)
           mockk<DocumentReference> { every { get() } returns result }
         }
     return FirestoreFriendProfileRepository(
@@ -733,6 +878,7 @@ class FirestoreFriendProfileRepositoryTest {
     val auth = mockk<FirebaseAuth>()
     val user = mockk<FirebaseUser>()
     every { auth.currentUser } returns user
+    every { user.uid } returns "viewer-1"
     return auth
   }
 

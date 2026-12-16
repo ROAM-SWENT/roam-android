@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Mistral Vibe <vibe@mistral.ai>
@@ -322,3 +323,11 @@ private const val ACTIVITY_LEVEL_COUNT = 5
 /** Subtle divider color between achievement header and rows. */
 val MaterialTheme.achievementDivider: Color
   @Composable get() = if (isDark) colorScheme.outlineVariant.copy(alpha = 0.5f) else DockOutline
+
+/** Maintains teal contrast against the elevated dark Explore card. */
+internal val MaterialTheme.nearbyStatusText: Color
+  @Composable get() = if (isDark) lerp(accentIcon, colorScheme.onSurface, 0.5f) else guideEyebrow
+
+/** Distinguishes Nearby badges and the retry action from the card surface in both themes. */
+internal val MaterialTheme.nearbyBadgeContainer: Color
+  @Composable get() = if (isDark) colorScheme.surfaceContainer else softAccentContainer

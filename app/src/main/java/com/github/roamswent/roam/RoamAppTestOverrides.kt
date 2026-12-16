@@ -1,5 +1,6 @@
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
  */
 
 package com.github.roamswent.roam
@@ -15,6 +16,7 @@ import com.github.roamswent.roam.model.leaderboard.LeaderboardRepository
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.notification.NotificationInstallationRepository
+import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.ProfileRepository
 import com.github.roamswent.roam.model.profile.PublicProfileRepository
@@ -52,4 +54,5 @@ internal data class RoamAppTestOverrides(
     val achievementEvaluator: AchievementEvaluator? = null,
     val friendWishlistRepository: FriendWishlistRepository? = null,
     val showcaseRepository: ShowcaseRepository? = null,
+    val friendActivityRepository: FriendActivityRepository? = null,
 )

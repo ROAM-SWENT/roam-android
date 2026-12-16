@@ -1,13 +1,22 @@
 // Co-authored-by: Codex <codex@openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+ * Co-authored-by: Gemini 4 Neon <noreply@google.com>
  */
 
 import { getApps, initializeApp } from "firebase-admin/app";
-import { getFirestore, Firestore } from "firebase-admin/firestore";
+import { FieldValue, Firestore, getFirestore } from "firebase-admin/firestore";
 import { getMessaging, MulticastMessage } from "firebase-admin/messaging";
 import { logger } from "firebase-functions";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
+import {
+  CityLookup,
+  defaultCityLookup,
+  extractValidCoordinates,
+  persistResolvedCityKeyIfCoordsMatch,
+  resolveCityKeyWithCache,
+  TransientCityLookupError,
+} from "./city-resolver.js";
 import {
   friendRequestMessageData,
   isPendingFriendRequest,
@@ -18,7 +27,7 @@ import {
   selectedRecipients,
 } from "./monument-share-message.js";
 import { deleteAccount } from "./account-deletion.js";
-import { unlockAchievement } from "./achievements.js";
+import { backfillResolvedCityKeys, unlockAchievement } from "./achievements.js";
 import { getAcceptedFriendCount } from "./friend-count.js";
 import { onAchievementUnlocked, onMonumentDiscovered } from "./xp.js";
 
@@ -27,6 +36,7 @@ if (getApps().length === 0) initializeApp();
 const firestore = getFirestore();
 
 export {
+  backfillResolvedCityKeys,
   deleteAccount,
   getAcceptedFriendCount,
   onAchievementUnlocked,
@@ -116,6 +126,100 @@ export const sendMonumentShareNotification = onDocumentWritten(
     );
   },
 );
+
+/**
+ * Firestore trigger that resolves and maintains the server-owned `resolvedCityKey` field
+ * whenever a saved guide document is created or updated.
+ */
+export const resolveGuideCity = onDocumentWritten(
+  "users/{ownerUid}/savedGuides/{guideId}",
+  async (event) => {
+    await processGuideCityWrite(
+      event.params.ownerUid,
+      event.params.guideId,
+      event.data?.before.data() as Record<string, unknown> | undefined,
+      event.data?.after.data() as Record<string, unknown> | undefined,
+      firestore,
+    );
+  },
+);
+
+/**
+ * Resolves and persists `resolvedCityKey` on a saved guide when its location is created or
+ * updated, or clears `resolvedCityKey` when valid coordinates are removed. Returns early when the
+ * document is deleted or coordinates and `resolvedCityKey` are already settled to prevent
+ * infinite trigger loops.
+ *
+ * @param ownerUid Owner UID of the saved guide.
+ * @param guideId Document ID of the saved guide.
+ * @param before Document data prior to the write, or `undefined` on creation.
+ * @param after Document data after the write, or `undefined` on deletion.
+ * @param db Firestore instance used to update `resolvedCityKey`.
+ * @param cityLookup Optional reverse-geocoding lookup (defaults to {@link defaultCityLookup}).
+ */
+export async function processGuideCityWrite(
+  ownerUid: string,
+  guideId: string,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  db: Firestore,
+  cityLookup: CityLookup = defaultCityLookup,
+): Promise<void> {
+  if (!after) return;
+
+  const beforeCoords = extractValidCoordinates(before?.location);
+  const afterCoords = extractValidCoordinates(after.location);
+  const hasResolvedKey =
+    typeof after.resolvedCityKey === "string" && after.resolvedCityKey.trim().length > 0;
+
+  if (beforeCoords === null && afterCoords === null && after.resolvedCityKey === undefined) {
+    return;
+  }
+
+  const coordsUnchanged =
+    beforeCoords !== null &&
+    afterCoords !== null &&
+    beforeCoords.latitude === afterCoords.latitude &&
+    beforeCoords.longitude === afterCoords.longitude;
+  if (coordsUnchanged && hasResolvedKey) {
+    return;
+  }
+
+  const guideRef = db
+    .collection("users")
+    .doc(ownerUid)
+    .collection("savedGuides")
+    .doc(guideId);
+
+  if (afterCoords === null) {
+    if (after.resolvedCityKey !== undefined) {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(guideRef);
+        if (!snap.exists) {
+          return;
+        }
+        if (extractValidCoordinates(snap.get("location")) !== null) {
+          return;
+        }
+        if (snap.get("resolvedCityKey") !== undefined) {
+          tx.update(guideRef, { resolvedCityKey: FieldValue.delete() });
+        }
+      });
+    }
+    return;
+  }
+
+  let resolvedCityKey: string | null;
+  try {
+    resolvedCityKey = await resolveCityKeyWithCache(after.location, db, cityLookup);
+  } catch (error) {
+    if (error instanceof TransientCityLookupError) {
+      return;
+    }
+    throw error;
+  }
+  await persistResolvedCityKeyIfCoordsMatch(guideRef, afterCoords, resolvedCityKey, db);
+}
 
 /**
  * Notifies newly added recipients of a saved guide share. The before and after values are the

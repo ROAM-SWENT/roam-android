@@ -22,6 +22,8 @@ data class FriendShowcaseEntry(
     val wishlistKey: String = "",
     val isWishlisted: Boolean = false,
     val isPrivate: Boolean = false,
+    /** Scan time as Unix epoch milliseconds; null when the scan date is unavailable. */
+    val discoveryDate: Long? = null,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -34,7 +36,8 @@ data class FriendShowcaseEntry(
             ?: (other.photoBytes == null)) &&
         wishlistKey == other.wishlistKey &&
         isWishlisted == other.isWishlisted &&
-        isPrivate == other.isPrivate
+        isPrivate == other.isPrivate &&
+        discoveryDate == other.discoveryDate
   }
 
   override fun hashCode(): Int {
@@ -46,25 +49,34 @@ data class FriendShowcaseEntry(
     result = 31 * result + wishlistKey.hashCode()
     result = 31 * result + isWishlisted.hashCode()
     result = 31 * result + isPrivate.hashCode()
+    result = 31 * result + (discoveryDate?.hashCode() ?: 0)
     return result
   }
 }
 
-/** Public profile data available to the signed-in viewer. */
-data class FriendProfileData(
-    val profile: PublicProfile,
-    val showcase: List<FriendShowcaseEntry> = emptyList(),
-    val acceptedFriendCount: Int = 0,
-)
-
-/** Loads the profile data that a signed-in user is allowed to see for a friend. */
+/**
+ * Loads the profile data that a signed-in user is allowed to see for a friend. Each part is loaded
+ * on its own, so a slow or failing one does not hold back the others.
+ */
 interface FriendProfileRepository {
   /**
-   * Loads [friendUid]'s public profile and accessible showcase entries.
-   *
-   * Showcase entries whose guide [friendUid] does not show remain visible as private entries.
+   * Returns at once what the signed-in user last loaded of [friendUid]'s profile since the app
+   * started. It may be out of date, so it must only be shown until the fresh parts are loaded.
    */
-  suspend fun getFriendProfile(friendUid: String): FriendProfileData?
+  fun getCachedProfile(friendUid: String): CachedFriendProfile = CachedFriendProfile()
+
+  /** Loads [friendUid]'s public profile, or null when they have none. */
+  suspend fun getProfile(friendUid: String): PublicProfile?
+
+  /**
+   * Loads the showcase entries of [friendUid], empty when the signed-in user may not see them.
+   *
+   * Entries whose guide [friendUid] does not show remain visible as private entries.
+   */
+  suspend fun getShowcase(friendUid: String): List<FriendShowcaseEntry>
+
+  /** Counts the accepted friends of [friendUid]. */
+  suspend fun getAcceptedFriendCount(friendUid: String): Int
 
   /**
    * Loads the guide [guideId] that [friendUid] shows in their showcase, whether or not it is shared

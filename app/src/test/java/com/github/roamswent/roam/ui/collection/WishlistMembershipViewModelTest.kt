@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.collection
 
 import com.github.roamswent.roam.model.guide.Guide
@@ -52,6 +53,67 @@ class WishlistMembershipViewModelTest {
   @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
   @After fun tearDown() = Dispatchers.resetMain()
+
+  private val aliceEiffel = guide.copy(id = "alice-eiffel", wikidataId = "Q243")
+  private val bobEiffel =
+      guide.copy(id = "bob-eiffel", wikidataId = "Q243", location = Coordinates(48.85, 2.29))
+  private val savedFromAlice = WishlistItem("Q243", "alice", "alice-eiffel", "Eiffel Tower", 1)
+  private val otherMonument = WishlistItem("Q19675", "carol", "louvre", "Louvre", 1)
+
+  @Test
+  fun guidesOfTheSameMonumentFromDifferentFriendsShareTheWishlistState() =
+      runTest(dispatcher) {
+        repository.items.value = listOf(savedFromAlice)
+        val viewModel = createViewModel(repository)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isGuideWishlisted("alice", aliceEiffel))
+        assertTrue(state.isGuideWishlisted("bob", bobEiffel))
+        assertFalse(state.isGuideWishlisted("bob", bobEiffel.copy(wikidataId = "Q90")))
+      }
+
+  @Test
+  fun togglingAnotherFriendsGuideOfASavedMonumentRemovesOnlyThatMonument() =
+      runTest(dispatcher) {
+        repository.items.value = listOf(savedFromAlice, otherMonument)
+        val viewModel = createViewModel(repository)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+
+        viewModel.toggleGuide("bob", bobEiffel)
+        advanceUntilIdle()
+
+        assertEquals(listOf(otherMonument), repository.items.value)
+        val state = viewModel.uiState.value
+        assertFalse(state.isGuideWishlisted("alice", aliceEiffel))
+        assertFalse(state.isGuideWishlisted("bob", bobEiffel))
+      }
+
+  @Test
+  fun guidesWithoutWikidataIdKeepTheirOwnWishlistState() =
+      runTest(dispatcher) {
+        val aliceGuide = guide.copy(id = "alice-guide")
+        val bobGuide = guide.copy(id = "bob-guide")
+        val aliceKey = WishlistMonumentKey.forSharedGuide("alice", aliceGuide)
+        val savedAlice = WishlistItem(aliceKey, "alice", "alice-guide", "Louvre", 1)
+        repository.items.value = listOf(savedAlice)
+        val viewModel = createViewModel(repository)
+        viewModel.loadWishlistEntries()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isGuideWishlisted("bob", bobGuide))
+
+        viewModel.toggleGuide("bob", bobGuide)
+        advanceUntilIdle()
+
+        assertEquals(
+            setOf(aliceKey, WishlistMonumentKey.forSharedGuide("bob", bobGuide)),
+            repository.items.value.map { it.monumentKey }.toSet(),
+        )
+        assertTrue(viewModel.uiState.value.isGuideWishlisted("alice", aliceGuide))
+        assertTrue(viewModel.uiState.value.isGuideWishlisted("bob", bobGuide))
+      }
 
   @Test
   fun entriesOnlyModeReportsLoadErrorAndRetriesInTheSameMode() =

@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
@@ -111,6 +112,9 @@ object C {
     const val offline_action_dialog = "offline_action_dialog"
     const val offline_action_dialog_dismiss = "offline_action_dialog_dismiss"
     const val explore_map = "explore_map"
+    const val explore_nearby_sheet = "explore_nearby_sheet"
+    const val explore_nearby_loading = "explore_nearby_loading"
+    const val explore_nearby_refresh = "explore_nearby_refresh"
     const val explore_nearby_marker = "explore_nearby_marker"
     const val explore_nearby_preview = "explore_nearby_preview"
     const val explore_nearby_close = "explore_nearby_close"
@@ -394,5 +398,14 @@ object C {
     const val xp_level_card_error = "xp_level_card_error"
     const val xp_level_card_retry = "xp_level_card_retry"
     const val settings_sign_out_progress = "settings_sign_out_progress"
+    const val friend_profile_activity = "friend_profile_activity"
+    const val friend_profile_activity_row = "friend_profile_activity_row"
+    const val friend_profile_activity_loading = "friend_profile_activity_loading"
+    const val friend_profile_activity_empty = "friend_profile_activity_empty"
+    const val friend_profile_activity_error = "friend_profile_activity_error"
+    const val friend_profile_activity_retry = "friend_profile_activity_retry"
+    const val friend_profile_showcase_loading = "friend_profile_showcase_loading"
+    const val friend_profile_showcase_error = "friend_profile_showcase_error"
+    const val friend_profile_showcase_retry = "friend_profile_showcase_retry"
   }
 }

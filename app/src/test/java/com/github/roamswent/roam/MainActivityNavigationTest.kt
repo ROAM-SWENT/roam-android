@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -73,6 +74,7 @@ import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.friend.Friendship
 import com.github.roamswent.roam.model.guide.FakeMonumentSharingRepository
 import com.github.roamswent.roam.model.guide.FakeSavedGuideRepository
+import com.github.roamswent.roam.model.guide.FirestoreSavedGuideRepository
 import com.github.roamswent.roam.model.guide.Guide
 import com.github.roamswent.roam.model.guide.MonumentShareSettings
 import com.github.roamswent.roam.model.guide.MonumentSharingRepository
@@ -86,8 +88,10 @@ import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
+import com.github.roamswent.roam.model.profile.CachedFriendProfile
 import com.github.roamswent.roam.model.profile.FirestoreFriendProfileRepository
-import com.github.roamswent.roam.model.profile.FriendProfileData
+import com.github.roamswent.roam.model.profile.FriendActivity
+import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
 import com.github.roamswent.roam.model.profile.ProfileRepository
@@ -109,7 +113,12 @@ import com.github.roamswent.roam.ui.authentication.SignInViewModel
 import com.github.roamswent.roam.ui.collection.FakeWishlistRepository
 import com.github.roamswent.roam.ui.explore.ExploreBitmapDescriptorShadow
 import com.github.roamswent.roam.ui.explore.ExploreCameraUpdateShadow
+import com.github.roamswent.roam.ui.explore.ExploreFilter
+import com.github.roamswent.roam.ui.explore.ExploreFilterPreferences
+import com.github.roamswent.roam.ui.explore.ExploreFilterSelection
 import com.github.roamswent.roam.ui.explore.ExploreMapViewShadow
+import com.github.roamswent.roam.ui.explore.ExploreViewModel
+import com.github.roamswent.roam.ui.explore.exploreViewModelKey
 import com.github.roamswent.roam.ui.home.HomeViewModel
 import com.github.roamswent.roam.ui.home.RefreshProfileOnResume
 import com.github.roamswent.roam.ui.navigation.Routes
@@ -159,6 +168,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -218,6 +228,118 @@ class MainActivityNavigationTest {
         .edit()
         .clear()
         .commit()
+  }
+
+  @Test
+  @Config(shadows = [ExploreMapViewShadow::class, ExploreCameraUpdateShadow::class])
+  fun signedInHomeWarmsExploreOnceAndSwitchingAccountsUsesSeparateState() {
+    val first = testUser(uid = "explorer-a")
+    val second = testUser(uid = "explorer-b")
+    val authState = MutableStateFlow(AuthUIState(user = first))
+    val authViewModel = mock<SignInViewModel>()
+    whenever(authViewModel.uiState).thenReturn(authState)
+    val recent = MutableSharedFlow<List<Guide>>(replay = 1)
+    val firstGuides = MutableSharedFlow<List<Guide>>(replay = 1)
+    val secondGuides = MutableStateFlow<List<Guide>>(emptyList())
+    val guide =
+        Guide(
+            id = "eiffel",
+            photoBytes = ByteArray(0),
+            monumentName = "Eiffel Tower",
+            confidence = 0.9,
+            history = "",
+            facts = emptyList(),
+            culture = "",
+            location = Coordinates(48.85826, 2.29450),
+        )
+    assertTrue(firstGuides.tryEmit(listOf(guide)))
+    val map = mock<GoogleMap>()
+    whenever(map.uiSettings).thenReturn(mock<UiSettings>())
+    whenever(map.addMarker(any())).thenReturn(mock<Marker>())
+    whenever(map.addPolygon(any())).thenReturn(mock<com.google.android.gms.maps.model.Polygon>())
+    ExploreMapViewShadow.map = map
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val preferences = context.getSharedPreferences("explore_filters", Context.MODE_PRIVATE)
+    val mine = ExploreFilterSelection(setOf(ExploreFilter.MINE))
+    ExploreFilterPreferences(preferences, first.uid).save(mine)
+    lateinit var navController: NavHostController
+    fun exploreModel(uid: String): ExploreViewModel =
+        ViewModelProvider(navController.getBackStackEntry(Routes.Home))[
+            exploreViewModelKey(uid), ExploreViewModel::class.java]
+
+    val firestore = mockk<FirebaseFirestore>(relaxed = true)
+    val auth = mockk<FirebaseAuth>(relaxed = true)
+    every { auth.currentUser } returns null
+    mockkObject(RoamFirestore)
+    mockkStatic(FirebaseAuth::class)
+    mockkConstructor(FirestoreSavedGuideRepository::class, FirestoreWishlistRepository::class)
+    try {
+      every { RoamFirestore.instance } returns firestore
+      every { FirebaseAuth.getInstance() } returns auth
+      every { anyConstructed<FirestoreSavedGuideRepository>().observeRecentGuides(any()) } returns
+          recent
+      every { anyConstructed<FirestoreSavedGuideRepository>().observeSavedGuides() } answers
+          {
+            if (authState.value.user?.uid == first.uid) firstGuides else secondGuides
+          }
+      every { anyConstructed<FirestoreWishlistRepository>().observeWishlist() } returns
+          MutableStateFlow(emptyList())
+
+      composeTestRule.activity.setContent {
+        val controller = rememberNavController()
+        SideEffect { navController = controller }
+        SampleAppTheme { RoamApp(authViewModel, navController = controller) }
+      }
+      waitAndAssertDisplayed(C.Tag.sign_in_screen_container)
+      composeTestRule.runOnIdle { navController.navigate(Routes.Home) }
+      waitAndAssertDisplayed(C.Tag.home_loading_indicator)
+      assertEquals(0, firstGuides.subscriptionCount.value)
+      assertTrue(recent.tryEmit(emptyList()))
+      waitAndAssertDisplayed(C.Tag.home_screen_container)
+      composeTestRule.waitUntil(5_000) { firstGuides.subscriptionCount.value == 1 }
+      val warmed = composeTestRule.runOnIdle { exploreModel(first.uid) }
+      composeTestRule.waitUntil(5_000) {
+        warmed.monuments.value.singleOrNull()?.guideId == guide.id
+      }
+      assertEquals(mine, warmed.filteredMap.value.selection)
+
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
+      waitAndAssertDisplayed(C.Tag.explore_screen_container)
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_home).performClick()
+      waitAndAssertDisplayed(C.Tag.home_screen_container)
+      composeTestRule.onNodeWithTag(C.Tag.dock_tab_explore).performClick()
+      waitAndAssertDisplayed(C.Tag.explore_screen_container)
+      composeTestRule.runOnIdle {
+        assertSame(warmed, exploreModel(first.uid))
+        assertEquals(listOf(guide.id), warmed.monuments.value.map { it.guideId })
+      }
+      composeTestRule.waitUntil(5_000) {
+        warmed.filteredMap.value.personal.singleOrNull()?.guideId == guide.id
+      }
+      assertEquals(1, firstGuides.subscriptionCount.value)
+
+      val secondGuide = guide.copy(id = "new-account-guide", monumentName = "Other museum")
+      composeTestRule.runOnIdle {
+        secondGuides.value = listOf(secondGuide)
+        authState.value = AuthUIState(user = second)
+      }
+      composeTestRule.waitUntil(5_000) { secondGuides.subscriptionCount.value == 1 }
+      val switched = composeTestRule.runOnIdle { exploreModel(second.uid) }
+      assertNotSame(warmed, switched)
+      assertEquals(ExploreFilterSelection(), switched.filteredMap.value.selection)
+      composeTestRule.waitUntil(
+          conditionDescription = "the new account displays its own saved guide",
+          timeoutMillis = 5_000,
+      ) {
+        switched.filteredMap.value.personal.singleOrNull()?.guideId == secondGuide.id
+      }
+      assertEquals(listOf(guide.id), warmed.monuments.value.map { it.guideId })
+    } finally {
+      unmockkConstructor(FirestoreWishlistRepository::class)
+      unmockkConstructor(FirestoreSavedGuideRepository::class)
+      unmockkStatic(FirebaseAuth::class)
+      unmockkObject(RoamFirestore)
+    }
   }
 
   /** A new account sees onboarding after registering its username; skipping it opens Home. */
@@ -2779,24 +2901,19 @@ class MainActivityNavigationTest {
         friendRepository = friendRepository,
         friendProfileRepository =
             object : FriendProfileRepository {
-              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
-                  FriendProfileData(
-                      profile =
-                          PublicProfile(
-                              uid = friendUid,
-                              username = "Alice",
-                              verifiedMonumentCount = 9,
-                          ),
-                      acceptedFriendCount = 5,
-                      showcase =
-                          listOf(
-                              FriendShowcaseEntry(
-                                  id = "shared-guide",
-                                  title = "Louvre",
-                                  location = "Paris, France",
-                              )
-                          ),
+              override suspend fun getProfile(friendUid: String) =
+                  PublicProfile(uid = friendUid, username = "Alice", verifiedMonumentCount = 9)
+
+              override suspend fun getShowcase(friendUid: String) =
+                  listOf(
+                      FriendShowcaseEntry(
+                          id = "shared-guide",
+                          title = "Louvre",
+                          location = "Paris, France",
+                      )
                   )
+
+              override suspend fun getAcceptedFriendCount(friendUid: String) = 5
 
               override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide =
                   Guide(
@@ -2848,21 +2965,17 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val firestore = mockk<FirebaseFirestore>(relaxed = true)
     val auth = mockk<FirebaseAuth>(relaxed = true)
-    val friendProfile =
-        FriendProfileData(
-            profile = PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9),
-            showcase =
-                listOf(
-                    FriendShowcaseEntry(
-                        id = "private-guide",
-                        title = "Louvre",
-                        location = "Paris, France",
-                        photoReference = "photo-reference",
-                        photoBytes = byteArrayOf(1, 2, 3),
-                        isWishlisted = true,
-                        isPrivate = true,
-                    )
-                ),
+    val showcase =
+        listOf(
+            FriendShowcaseEntry(
+                id = "private-guide",
+                title = "Louvre",
+                location = "Paris, France",
+                photoReference = "photo-reference",
+                photoBytes = byteArrayOf(1, 2, 3),
+                isWishlisted = true,
+                isPrivate = true,
+            )
         )
     mockkObject(RoamFirestore)
     mockkStatic(FirebaseAuth::class)
@@ -2877,8 +2990,14 @@ class MainActivityNavigationTest {
       every { RoamFirestore.instance } returns firestore
       every { FirebaseAuth.getInstance() } returns auth
       coEvery {
-        anyConstructed<FirestoreFriendProfileRepository>().getFriendProfile("friend-uid")
-      } returns friendProfile
+        anyConstructed<FirestoreFriendProfileRepository>().getProfile("friend-uid")
+      } returns PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9)
+      coEvery {
+        anyConstructed<FirestoreFriendProfileRepository>().getShowcase("friend-uid")
+      } returns showcase
+      coEvery {
+        anyConstructed<FirestoreFriendProfileRepository>().getAcceptedFriendCount("friend-uid")
+      } returns 5
       coEvery { anyConstructed<FirestoreWishlistRepository>().isWishlisted(any()) } returns true
       renderApp(
           MutableStateFlow(AuthUIState(user = testUser())),
@@ -2924,9 +3043,13 @@ class MainActivityNavigationTest {
       every { RoamFirestore.instance } returns firestore
       every { FirebaseAuth.getInstance() } returns auth
       every { auth.currentUser } returns null
+      coEvery { anyConstructed<FirestoreFriendProfileRepository>().getShowcase(any()) } returns
+          emptyList()
       coEvery {
-        anyConstructed<FirestoreFriendProfileRepository>().getFriendProfile("friend-uid")
-      } throws IllegalStateException("profile load failed")
+        anyConstructed<FirestoreFriendProfileRepository>().getAcceptedFriendCount(any())
+      } returns 0
+      coEvery { anyConstructed<FirestoreFriendProfileRepository>().getProfile("friend-uid") } throws
+          IllegalStateException("profile load failed")
       coEvery {
         anyConstructed<FirestoreFriendProfileRepository>().getShowcasedGuide(any(), any())
       } returns null
@@ -2976,18 +3099,18 @@ class MainActivityNavigationTest {
     locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
     val friendProfileRepository = mockk<FriendProfileRepository>()
     val wishlistRepository = mockk<WishlistRepository>()
-    coEvery { friendProfileRepository.getFriendProfile("friend-uid") } returns
-        FriendProfileData(
-            profile = PublicProfile("friend-uid", "Alice"),
-            showcase =
-                listOf(
-                    FriendShowcaseEntry(
-                        id = "guide-1",
-                        title = "Louvre",
-                        location = "Paris, France",
-                        wishlistKey = "friend-uid:guide-1",
-                    )
-                ),
+    every { friendProfileRepository.getCachedProfile("friend-uid") } returns CachedFriendProfile()
+    coEvery { friendProfileRepository.getProfile("friend-uid") } returns
+        PublicProfile("friend-uid", "Alice")
+    coEvery { friendProfileRepository.getAcceptedFriendCount("friend-uid") } returns 0
+    coEvery { friendProfileRepository.getShowcase("friend-uid") } returns
+        listOf(
+            FriendShowcaseEntry(
+                id = "guide-1",
+                title = "Louvre",
+                location = "Paris, France",
+                wishlistKey = "friend-uid:guide-1",
+            )
         )
     coEvery { wishlistRepository.isWishlisted(any()) } returns false
     coEvery { wishlistRepository.addToWishlist(any()) } throws
@@ -3017,6 +3140,53 @@ class MainActivityNavigationTest {
         .assertIsDisplayed()
   }
 
+  @Test
+  fun friendProfileShowsRecentActivityAfterRetry() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendProfileRepository = mockk<FriendProfileRepository>()
+    every { friendProfileRepository.getCachedProfile("friend-uid") } returns CachedFriendProfile()
+    coEvery { friendProfileRepository.getProfile("friend-uid") } returns
+        PublicProfile("friend-uid", "Alice")
+    coEvery { friendProfileRepository.getAcceptedFriendCount("friend-uid") } returns 0
+    coEvery { friendProfileRepository.getShowcase("friend-uid") } returns emptyList()
+    val friendActivityRepository = mockk<FriendActivityRepository>()
+    coEvery { friendActivityRepository.getRecentActivity("friend-uid") } throws
+        IllegalStateException("offline") andThen
+        listOf(FriendActivity.Scan("Louvre", 10L))
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        onNavControllerReady = { navController[0] = it },
+        friendProfileRepository = friendProfileRepository,
+        friendActivityRepository = friendActivityRepository,
+        wishlistRepository = mockk(relaxed = true),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.runOnIdle {
+      checkNotNull(navController[0]).navigate(Routes.friendProfile("friend-uid", "Alice"))
+    }
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_activity_retry)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.friend_profile_activity_retry)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_activity_row)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("Scanned Louvre").performScrollTo().assertIsDisplayed()
+  }
+
   /**
    * Issue #394: the friend profile route reads the avatar passed through the navigation saved state
    * only while the friend profile is still loading. Once the loaded profile has no avatar bytes,
@@ -3030,7 +3200,7 @@ class MainActivityNavigationTest {
     coEvery { friendRepository.getIncomingRequests() } returns emptyList()
     coEvery { friendRepository.getOutgoingRequests() } returns emptyList()
     coEvery { friendRepository.getBlockedUids() } returns emptySet()
-    val friendProfileData = CompletableDeferred<FriendProfileData>()
+    val friendProfile = CompletableDeferred<PublicProfile>()
     renderApp(
         MutableStateFlow(AuthUIState(user = testUser())),
         publicProfileRepositoryOverride =
@@ -3048,8 +3218,11 @@ class MainActivityNavigationTest {
         friendRepository = friendRepository,
         friendProfileRepository =
             object : FriendProfileRepository {
-              override suspend fun getFriendProfile(friendUid: String): FriendProfileData =
-                  friendProfileData.await()
+              override suspend fun getProfile(friendUid: String) = friendProfile.await()
+
+              override suspend fun getShowcase(friendUid: String) = emptyList<FriendShowcaseEntry>()
+
+              override suspend fun getAcceptedFriendCount(friendUid: String) = 0
 
               override suspend fun getShowcasedGuide(friendUid: String, guideId: String): Guide? =
                   null
@@ -3073,12 +3246,7 @@ class MainActivityNavigationTest {
           .isNotEmpty()
     }
 
-    friendProfileData.complete(
-        FriendProfileData(
-            profile = PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9),
-            showcase = emptyList(),
-        )
-    )
+    friendProfile.complete(PublicProfile("friend-uid", "Alice", verifiedMonumentCount = 9))
 
     // The loaded profile has no avatar bytes, so the initial must replace the stale saved-state
     // avatar instead of the pre-fix fallback to the bytes passed from the friends list.
@@ -3630,6 +3798,7 @@ class MainActivityNavigationTest {
       monumentSharingRepository: MonumentSharingRepository? = null,
       friendRepository: FriendRepository? = null,
       friendProfileRepository: FriendProfileRepository? = null,
+      friendActivityRepository: FriendActivityRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       showcaseRepository: ShowcaseRepository? = null,
@@ -3693,6 +3862,7 @@ class MainActivityNavigationTest {
                           monumentSharingRepository = monumentSharingRepository,
                           friendRepository = friends,
                           friendProfileRepository = friendProfileRepository,
+                          friendActivityRepository = friendActivityRepository,
                           showcaseRepository = showcaseRepository,
                           wishlistRepository = wishlistRepository,
                           authRepository = fakeAuthRepository(authState),

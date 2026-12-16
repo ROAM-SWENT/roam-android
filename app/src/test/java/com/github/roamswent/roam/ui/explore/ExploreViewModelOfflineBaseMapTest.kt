@@ -54,9 +54,7 @@ class ExploreViewModelOfflineBaseMapTest {
               },
           savedGuideRepository = FakeSavedGuideRepository(),
           offlineBaseMapRepository = repository,
-          friendRepository = mock(),
-          publicProfileRepository = mock(),
-          monumentSharingRepository = mock(),
+          friendMonumentsSource = ExploreFriendMonumentsSource(mock(), mock(), mock()),
       )
 
   @Test

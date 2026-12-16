@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 /*
  * Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
  * Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,9 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.basemap.BaseMapPolygon
 import com.github.roamswent.roam.model.basemap.OfflineBaseMapRepository
-import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.Guide
-import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
@@ -22,7 +21,6 @@ import com.github.roamswent.roam.model.nearby.NearbyLandmarkException
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
-import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
@@ -42,6 +40,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -52,6 +51,11 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Identifies the Explore state for an account within the Home navigation entry. */
+internal fun exploreViewModelKey(accountUid: String?): String = "explore:$accountUid"
 
 internal enum class ExploreWishlistStatus {
   LOADING,
@@ -86,6 +90,8 @@ data class ExploreFriendMonuments(
     val profile: PublicProfile?,
     val monuments: List<ExploreMonument>,
     val scanDates: Map<String, Long> = emptyMap(),
+    /** Explicit recipient selections, distinct from audience-wide friend scans. */
+    val directShareIds: Set<String> = emptySet(),
 )
 
 /**
@@ -94,21 +100,25 @@ data class ExploreFriendMonuments(
  * them while offline through [offlineBaseMap], and real-world landmarks around the user through
  * [nearbyLandmarks].
  *
+ * @param friendMonumentsSource Source of the friends' pins in [friendMonuments].
  * @param nearbyLandmarkRepository Source of [nearbyLandmarks]; when null, they stay
  *   [NearbyLandmarksState.Idle].
+ * @param filterStore Restores the filter selection when Explore opens and saves every change; when
+ *   null, Explore opens with the default selection and changes are not kept.
  */
-class ExploreViewModel(
+class ExploreViewModel
+internal constructor(
     private val locationProvider: LocationProvider,
     savedGuideRepository: SavedGuideRepository,
     private val offlineBaseMapRepository: OfflineBaseMapRepository,
-    friendRepository: FriendRepository,
-    private val publicProfileRepository: PublicProfileRepository,
-    private val monumentSharingRepository: MonumentSharingRepository,
+    friendMonumentsSource: ExploreFriendMonumentsSource,
     private val wishlistRepository: WishlistRepository? = null,
     private val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
-    initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
-    private val saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
+    private val filterStore: ExploreFilterStore? = null,
 ) : ViewModel() {
+  /** Personal pins and filtering are computed in the same context as the friends' pins. */
+  private val mapComputationContext = friendMonumentsSource.mapComputationContext
+
   private val _uiState =
       MutableStateFlow<ExploreUiState>(
           ExploreUiState.PermissionRequired(LocationPermissionDecision.NOT_ASKED)
@@ -119,8 +129,7 @@ class ExploreViewModel(
 
   /**
    * True once the saved monuments have been read (from the local cache when offline), or once
-   * reading ended or failed. Lets the UI wait for them before framing the map, instead of showing
-   * the world view for a moment and then jumping to the monuments.
+   * reading ended or failed. The map can initialize while this snapshot is pending.
    */
   val monumentsLoaded: StateFlow<Boolean> = _monumentsLoaded.asStateFlow()
 
@@ -151,66 +160,29 @@ class ExploreViewModel(
   val monuments: StateFlow<List<ExploreMonument>> =
       savedGuides
           .filterNotNull()
-          .map { it.toExploreMonuments() }
+          .map { withContext(mapComputationContext) { it.toExploreMonuments() } }
           .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-  /** Reloads when observation resumes and keeps previous pins until a new snapshot arrives. */
-  internal val friendMonuments: StateFlow<ExploreFriendsState> =
-      observeFriends(friendRepository)
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
+  /** Warms the existing personal snapshot after Home finishes loading. */
+  internal suspend fun prefetchPersonalMonuments() {
+    if (monumentsLoaded.value) return
+    withTimeoutOrNull(PREFETCH_TIMEOUT_MILLIS) {
+      combine(monuments, monumentsLoaded) { _, loaded -> loaded }.first { it }
+    }
+  }
 
-  /** Combines live shares for the current friends and reports partial load failures. */
-  private fun observeFriends(friendRepository: FriendRepository): Flow<ExploreFriendsState> = flow {
+  /** Reloads when observation resumes and keeps previous pins until a new snapshot arrives. */
+  internal val friendMonuments: StateFlow<ExploreFriendsState> = flow {
     emit(friendMonuments.value.copy(status = ExploreFriendsStatus.LOADING))
-    val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
-    if (friendUids.isNotEmpty()) {
-      emitAll(
-          combine(friendUids.map(::observeFriendMonuments)) { friends ->
-            ExploreFriendsState(
-                friends =
-                    friends.mapNotNull { it.getOrNull() }.filter { it.monuments.isNotEmpty() },
-                status =
-                    if (friends.any { it.isFailure }) ExploreFriendsStatus.FAILED
-                    else ExploreFriendsStatus.LOADED,
-            )
-          }
-      )
-    } else emit(ExploreFriendsState(status = ExploreFriendsStatus.LOADED))
+    emitAll(friendMonumentsSource.observe())
   }
       .catch { exception ->
         if (exception is CancellationException) throw exception
         Log.w(TAG, "Failed to load friends for Explore", exception)
         emit(friendMonuments.value.copy(status = ExploreFriendsStatus.FAILED))
       }
-
-  /** Observes one owner's guides and loads their profile after the first mappable share. */
-  private fun observeFriendMonuments(ownerUid: String): Flow<Result<ExploreFriendMonuments>> =
-      flow {
-        var profile: PublicProfile? = null
-        var profileLoaded = false
-        monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
-          val monuments = guides.toExploreMonuments()
-          val scanDates = buildMap {
-            for (guide in guides) {
-              val date = guide.discoveryDate
-              if (guide.location != null && date != null) put(guide.id, date)
-            }
-          }
-          emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
-          if (!profileLoaded && monuments.isNotEmpty()) {
-            profileLoaded = true
-            profile = loadFriendProfile(ownerUid)
-            emit(Result.success(ExploreFriendMonuments(ownerUid, profile, monuments, scanDates)))
-          }
-        }
-      }
-      .onEmpty { error("Shared guides completed without a snapshot") }
-      .catch { exception ->
-        if (exception is CancellationException) throw exception
-        Log.w(TAG, "Failed to observe shared monuments from $ownerUid", exception)
-        emit(Result.failure(exception))
-      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
 
   /** Saved if [key] or any of the [alternateKeys] (e.g. legacy coordinate keys) is wishlisted. */
   internal suspend fun checkWishlist(
@@ -218,10 +190,18 @@ class ExploreViewModel(
       alternateKeys: Set<String> = emptySet(),
   ): ExploreWishlistStatus {
     val repository = wishlistRepository ?: return ExploreWishlistStatus.UNAVAILABLE
+    val wasSaved = _wishlistWrites.value[key] == ExploreWishlistWriteStatus.SAVED
     return try {
-      if ((setOf(key) + alternateKeys).any { repository.isWishlisted(it) })
-          ExploreWishlistStatus.SAVED
-      else ExploreWishlistStatus.NOT_SAVED
+      if ((setOf(key) + alternateKeys).any { repository.isWishlisted(it) }) {
+        ExploreWishlistStatus.SAVED
+      } else {
+        if (wasSaved) {
+          _wishlistWrites.update { writes ->
+            if (writes[key] == ExploreWishlistWriteStatus.SAVED) writes - key else writes
+          }
+        }
+        ExploreWishlistStatus.NOT_SAVED
+      }
     } catch (exception: CancellationException) {
       throw exception
     } catch (exception: Exception) {
@@ -291,16 +271,6 @@ class ExploreViewModel(
       } catch (exception: Exception) {
         Log.w(TAG, "Failed to load friend wishlist information", exception)
         emptyList()
-      }
-
-  private suspend fun loadFriendProfile(ownerUid: String): PublicProfile? =
-      try {
-        publicProfileRepository.getProfile(ownerUid)
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        Log.w(TAG, "Failed to load Explore avatar for $ownerUid", exception)
-        null
       }
 
   private val _offlineBaseMap = MutableStateFlow<List<BaseMapPolygon>>(emptyList())
@@ -383,6 +353,8 @@ class ExploreViewModel(
               NearbyLandmarksState.Idle,
           )
 
+  private val initialFilterSelection = filterStore?.load() ?: ExploreFilterSelection()
+
   private val filterSelection = MutableStateFlow(initialFilterSelection)
 
   /** Checks only the selected guide and reports confirmed deletion or revoked access. */
@@ -421,14 +393,16 @@ class ExploreViewModel(
               wishlistItems,
           ) { selection, guides, friends, nearby, wishlist ->
             val filtered =
-                filterExploreMap(
-                    selection,
-                    guides.orEmpty(),
-                    friends.friends,
-                    nearby,
-                    friends.status,
-                    wishlist,
-                )
+                withContext(mapComputationContext) {
+                  filterExploreMap(
+                      selection,
+                      guides.orEmpty(),
+                      friends.friends,
+                      nearby,
+                      friends.status,
+                      wishlist,
+                  )
+                }
             // Prune unavailable friends only after receiving a complete snapshot.
             if (filtered.selection != selection && filterSelection.value == selection) {
               updateFilters(filtered.selection)
@@ -460,7 +434,7 @@ class ExploreViewModel(
   private fun updateFilters(selection: ExploreFilterSelection) {
     if (filterSelection.value == selection) return
     filterSelection.value = selection
-    saveFilterSelection(selection)
+    filterStore?.save(selection)
   }
 
   /** Searches the nearby landmarks again after [NearbyLandmarksState.Failed]; otherwise no-op. */
@@ -563,15 +537,33 @@ class ExploreViewModel(
     if (permissionGranted) loadLocation()
   }
 
-  private fun loadLocation() {
+  /** Refreshes a retained location on entry while keeping the last usable fix visible. */
+  internal fun refreshLocationOnEntry() {
+    if (permissionGranted && locationRequest?.isActive != true) {
+      loadLocation(keepPreviousFix = true)
+    }
+  }
+
+  private fun loadLocation(keepPreviousFix: Boolean = false) {
     val generation = ++requestGeneration
     locationRequest?.cancel()
-    _uiState.value = ExploreUiState.Loading
+    val previousFix =
+        (_uiState.value as? ExploreUiState.LocationAvailable).takeIf { keepPreviousFix }
+    if (previousFix == null) _uiState.value = ExploreUiState.Loading
     locationRequest = viewModelScope.launch {
-      val coordinates = locationProvider.currentCoordinates()
+      val coordinates =
+          try {
+            locationProvider.currentCoordinates()
+          } catch (exception: CancellationException) {
+            throw exception
+          } catch (exception: Exception) {
+            Log.w(TAG, "Failed to load Explore location", exception)
+            null
+          }
       if (permissionGranted && generation == requestGeneration) {
         _uiState.value =
             coordinates?.let { ExploreUiState.LocationAvailable(it) }
+                ?: previousFix
                 ?: ExploreUiState.LocationUnavailable
       }
     }
@@ -579,6 +571,8 @@ class ExploreViewModel(
 
   private companion object {
     const val TAG = "ExploreViewModel"
+
+    const val PREFETCH_TIMEOUT_MILLIS = 3_000L
 
     /** Keeps observing across short interruptions such as configuration changes. */
     const val STOP_TIMEOUT_MILLIS = 5_000L

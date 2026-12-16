@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Gemini 4 Neon <noreply@google.com>
 package com.github.roamswent.roam.model.guide
 
 import com.github.roamswent.roam.model.location.Coordinates
@@ -30,6 +31,8 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -571,6 +574,48 @@ class FirestoreSavedGuideRepositoryTest {
 
     assertEquals(false, fields.containsKey("location"))
     assertEquals(false, fields.containsKey("discoveryDate"))
+  }
+
+  @Test
+  fun mapperParsesResolvedCityKeyAndOmitsItOnWrite() {
+    val serialized =
+        GuideFirestoreMapper.toFields(guide.copy(resolvedCityKey = "lausanne|switzerland"))
+    assertFalse(serialized.containsKey(GuideFirestoreMapper.RESOLVED_CITY_KEY_FIELD))
+
+    val baseFields = GuideFirestoreMapper.toFields(guide)
+    assertNull(GuideFirestoreMapper.fromFields(guide.id, baseFields).resolvedCityKey)
+
+    val cases =
+        listOf(
+            "lausanne|switzerland" to "lausanne|switzerland",
+            "  paris|france  " to "paris|france",
+            "" to null,
+            "   " to null,
+            123 to null,
+        )
+    for ((raw, expected) in cases) {
+      val parsed =
+          GuideFirestoreMapper.fromFields(
+              guide.id,
+              baseFields + (GuideFirestoreMapper.RESOLVED_CITY_KEY_FIELD to raw),
+          )
+      assertEquals(expected, parsed.resolvedCityKey)
+    }
+  }
+
+  @Test
+  fun guideEqualityAndHashCodeIncludeResolvedCityKey() {
+    val lausanneA = guide.copy(resolvedCityKey = "lausanne|switzerland")
+    val lausanneB = guide.copy(resolvedCityKey = "lausanne|switzerland")
+    val paris = guide.copy(resolvedCityKey = "paris|france")
+    val unresolved = guide.copy(resolvedCityKey = null)
+
+    assertEquals(lausanneA, lausanneB)
+    assertEquals(lausanneA.hashCode(), lausanneB.hashCode())
+    assertNotEquals(lausanneA, paris)
+    assertNotEquals(lausanneA, unresolved)
+    assertEquals(unresolved, guide)
+    assertEquals(unresolved.hashCode(), guide.hashCode())
   }
 
   @Test

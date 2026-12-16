@@ -1,27 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Google Antigravity <noreply@google.com> -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="1024"
     android:viewportHeight="1024">
-  <group android:scaleX="0.61"
-      android:scaleY="0.61"
-      android:translateX="199.68"
-      android:translateY="199.68">
-    <path
-        android:pathData="M232,0L792,0A232,232 0,0 1,1024 232L1024,792A232,232 0,0 1,792 1024L232,1024A232,232 0,0 1,0 792L0,232A232,232 0,0 1,232 0z">
-      <aapt:attr name="android:fillColor">
-        <gradient
-            android:startX="-0"
-            android:startY="0"
-            android:endX="1024"
-            android:endY="1024"
-            android:type="linear">
-          <item android:offset="0" android:color="#FF1E5A4F"/>
-          <item android:offset="1" android:color="#FF0B2B26"/>
-        </gradient>
-      </aapt:attr>
-    </path>
+  <group android:scaleX="0.85"
+      android:scaleY="0.85"
+      android:translateX="76.8"
+      android:translateY="76.8">
     <path
         android:pathData="M739.6,461.2L605,735L470.4,461.2A150,150 0,1 1,739.6 461.2Z">
       <aapt:attr name="android:fillColor">

@@ -23,13 +23,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * State of the screen listing the monuments shared with the user.
@@ -43,7 +49,7 @@ import kotlinx.coroutines.launch
  * @property error Failure to load the shared monuments, cleared by the next load.
  * @property partialLoadError Whether the last load skipped a friend whose shares could not be read,
  *   until [SharedMonumentsViewModel.clearPartialLoadError] or the next load.
- * @property wishlistError Whether the last wishlist change failed, until [clearWishlistError].
+ * @property wishlistError Whether a wishlist write failed or its live observation is unavailable.
  */
 data class SharedMonumentsUiState(
     val cards: List<SharedMonumentCardState> = emptyList(),
@@ -92,32 +98,39 @@ internal class SharedMonumentsViewModel(
 
   private class LoadedEntries(val entries: List<SharedEntry>, val hasSkippedFriends: Boolean)
 
+  private data class WishlistToggleKey(
+      val monumentKey: String?,
+      val sourceGuide: Pair<String, String>?,
+  )
+
   private val _uiState = MutableStateFlow(SharedMonumentsUiState())
   val uiState: StateFlow<SharedMonumentsUiState> = _uiState.asStateFlow()
 
   private var entries: List<SharedEntry> = emptyList()
-  private var wishlistByGuide: Map<Pair<String, String>, List<WishlistItem>> = emptyMap()
+  private var wishlist: List<WishlistItem> = emptyList()
+  private val pendingWishlistStates = mutableMapOf<WishlistToggleKey, Boolean>()
+  private val wishlistMutationMutex = Mutex()
   private val localities = mutableMapOf<Pair<String, Coordinates>, MonumentLocality>()
   private var pageIndex = 0
   private var error: Exception? = null
   private var partialLoadError = false
   private var isLoading = true
   private var isRefreshing = false
-  private var wishlistError = false
+  private var wishlistMutationError = false
+  private var wishlistObservationFailed = false
+  private var wishlistObservationErrorDismissed = false
   private var loadJob: Job? = null
   private var localityJob: Job? = null
 
   init {
     require(pageSize > 0) { "pageSize must be positive" }
     viewModelScope.launch {
-      wishlistRepository
-          .observeWishlist()
-          // Without the wishlist, cards simply show no monument as saved.
-          .catch {}
-          .collect { items ->
-            wishlistByGuide = items.groupBy { it.sourceOwnerUid to it.sourceGuideId }
-            publish()
-          }
+      observeWishlistWithRetry().collect { items ->
+        wishlist = items
+        wishlistObservationFailed = false
+        wishlistObservationErrorDismissed = false
+        publish()
+      }
     }
     load(isRefresh = false)
   }
@@ -166,35 +179,61 @@ internal class SharedMonumentsViewModel(
   /** Adds the monument of [card] to the wishlist, or removes it when already there. */
   fun toggleWishlist(card: SharedMonumentCardState) {
     val entry = entries.firstOrNull { it.id == card.id } ?: return
+    val toggleKey = wishlistToggleKey(entry)
+    val isWishlisted = pendingWishlistStates[toggleKey] ?: savedWishlistEntries(entry).isNotEmpty()
+    pendingWishlistStates[toggleKey] = !isWishlisted
+    publish()
+
     viewModelScope.launch {
       try {
-        val saved = wishlistByGuide[entry.ownerUid to entry.guide.id].orEmpty()
-        if (saved.isNotEmpty()) {
-          saved.forEach { wishlistRepository.removeFromWishlist(it.monumentKey) }
-        } else {
-          val key = WishlistMonumentKey.forSharedGuide(entry.ownerUid, entry.guide)
-          wishlistRepository.addToWishlist(
-              WishlistItem(
-                  monumentKey = key,
-                  sourceOwnerUid = entry.ownerUid,
-                  sourceGuideId = entry.guide.id,
-                  monumentName = entry.guide.monumentName,
-                  addedAt = clockMillis(),
-                  location = entry.guide.location,
-              )
-          )
+        wishlistMutationMutex.withLock {
+          while (true) {
+            val shouldBeWishlisted = pendingWishlistStates[toggleKey] ?: return@withLock
+            val saved = savedWishlistEntries(entry)
+            if (saved.isNotEmpty() == shouldBeWishlisted) {
+              pendingWishlistStates.remove(toggleKey)
+              publish()
+              return@withLock
+            }
+
+            if (shouldBeWishlisted) {
+              val key = WishlistMonumentKey.forSharedGuide(entry.ownerUid, entry.guide)
+              val stored =
+                  wishlistRepository.addToWishlist(
+                      WishlistItem(
+                          monumentKey = key,
+                          sourceOwnerUid = entry.ownerUid,
+                          sourceGuideId = entry.guide.id,
+                          monumentName = entry.guide.monumentName,
+                          addedAt = clockMillis(),
+                          location = entry.guide.location,
+                      )
+                  )
+              wishlist = wishlist.filterNot { it.monumentKey == stored.monumentKey } + stored
+            } else {
+              saved.forEach { item ->
+                wishlistRepository.removeFromWishlist(item.monumentKey)
+                wishlist = wishlist.filterNot { it.monumentKey == item.monumentKey }
+              }
+            }
+            publish()
+          }
         }
       } catch (exception: CancellationException) {
+        pendingWishlistStates.remove(toggleKey)
+        publish()
         throw exception
       } catch (_: Exception) {
-        wishlistError = true
+        pendingWishlistStates.remove(toggleKey)
+        wishlistMutationError = true
         publish()
       }
     }
   }
 
   fun clearWishlistError() {
-    wishlistError = false
+    wishlistMutationError = false
+    if (wishlistObservationFailed) wishlistObservationErrorDismissed = true
     publish()
   }
 
@@ -251,11 +290,44 @@ internal class SharedMonumentsViewModel(
           isRefreshing = isRefreshing,
           error = error,
           partialLoadError = partialLoadError,
-          wishlistError = wishlistError,
+          wishlistError =
+              wishlistMutationError ||
+                  (wishlistObservationFailed && !wishlistObservationErrorDismissed),
       )
     }
     return pageEntries
   }
+
+  private fun savedWishlistEntries(entry: SharedEntry) =
+      WishlistMonumentKey.savedForSharedGuide(wishlist, entry.ownerUid, entry.guide)
+
+  private fun wishlistToggleKey(entry: SharedEntry): WishlistToggleKey {
+    val monumentKey = WishlistMonumentKey.forSharedGuideOrNull(entry.ownerUid, entry.guide)
+    return WishlistToggleKey(
+        monumentKey = monumentKey,
+        sourceGuide = if (monumentKey == null) entry.ownerUid to entry.guide.id else null,
+    )
+  }
+
+  private fun observeWishlistWithRetry(): Flow<List<WishlistItem>> = flow {
+    emitAll(wishlistRepository.observeWishlist())
+  }
+      .retryWhen { cause, attempt ->
+        if (cause is CancellationException) throw cause
+        if (!wishlistObservationFailed) {
+          wishlistObservationFailed = true
+          wishlistObservationErrorDismissed = false
+          publish()
+        }
+        delay(wishlistRetryDelay(attempt))
+        true
+      }
+
+  private fun wishlistRetryDelay(attempt: Long): Long =
+      minOf(
+          MAX_WISHLIST_RETRY_DELAY_MILLIS,
+          INITIAL_WISHLIST_RETRY_DELAY_MILLIS shl attempt.coerceAtMost(5).toInt(),
+      )
 
   private fun toCard(entry: SharedEntry): SharedMonumentCardState {
     val locality = entry.guide.location?.let { localities[entry.id to it] }
@@ -269,7 +341,9 @@ internal class SharedMonumentsViewModel(
         city = locality?.city,
         country = locality?.country,
         photoBytes = entry.guide.photoBytes,
-        isWishlisted = wishlistByGuide[entry.ownerUid to entry.guide.id]?.isNotEmpty() == true,
+        isWishlisted =
+            pendingWishlistStates[wishlistToggleKey(entry)]
+                ?: savedWishlistEntries(entry).isNotEmpty(),
     )
   }
 
@@ -313,5 +387,7 @@ internal class SharedMonumentsViewModel(
 
   private companion object {
     const val DEFAULT_PAGE_SIZE = 10
+    const val INITIAL_WISHLIST_RETRY_DELAY_MILLIS = 1_000L
+    const val MAX_WISHLIST_RETRY_DELAY_MILLIS = 30_000L
   }
 }

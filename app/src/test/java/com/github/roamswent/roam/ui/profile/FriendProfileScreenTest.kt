@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import com.github.roamswent.roam.resources.C
+import com.github.roamswent.roam.ui.collection.formatDiscoveryDate
 import com.github.roamswent.roam.ui.theme.SampleAppTheme
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -178,8 +179,9 @@ class FriendProfileScreenTest {
         FriendShowcaseItem(
             "eiffel",
             "Eiffel Tower",
-            "Paris, France",
+            " Paris, France, ",
             photoReference = "https://example.com/eiffel.jpg",
+            discoveryDate = 1_791_806_400_000,
         )
     var readItem: FriendShowcaseItem? = null
     var wishlistedItem: FriendShowcaseItem? = null
@@ -187,7 +189,7 @@ class FriendProfileScreenTest {
       SampleAppTheme {
         FriendProfileScreen(
             friendName = "Alice",
-            showcase = listOf(item),
+            showcase = ProfileSectionState.Loaded(listOf(item)),
             onReadGuide = { readItem = it },
             onWishlistClick = { wishlistedItem = it },
             onBackClick = {},
@@ -202,11 +204,33 @@ class FriendProfileScreenTest {
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_photo).assertIsDisplayed()
     composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
     composeTestRule.onNodeWithText("Paris, France").assertIsDisplayed()
+    composeTestRule.onNodeWithText(formatDiscoveryDate(1_791_806_400_000)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).performClick()
     composeTestRule.onNodeWithTag(C.Tag.friend_profile_wishlist_button).performClick()
 
     assertEquals(item, readItem)
     assertEquals(item, wishlistedItem)
+  }
+
+  @Test
+  fun hidesMissingShowcaseLocationAndScanDate() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase =
+                ProfileSectionState.Loaded(
+                    listOf(FriendShowcaseItem("undated", "Unknown monument", " , "))
+                ),
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Unknown monument").assertIsDisplayed()
+    composeTestRule.onNodeWithText(" , ").assertDoesNotExist()
+    composeTestRule.onNodeWithText("null").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_read_guide).assertIsDisplayed()
   }
 
   @Test
@@ -217,12 +241,14 @@ class FriendProfileScreenTest {
         FriendProfileScreen(
             friendName = "Alice",
             showcase =
-                listOf(
-                    FriendShowcaseItem(
-                        "guide",
-                        "Tower",
-                        "Geneva, Switzerland",
-                        photoBytes = validPngBytes(),
+                ProfileSectionState.Loaded(
+                    listOf(
+                        FriendShowcaseItem(
+                            "guide",
+                            "Tower",
+                            "Geneva, Switzerland",
+                            photoBytes = validPngBytes(),
+                        )
                     )
                 ),
             onBackClick = {},
@@ -250,19 +276,21 @@ class FriendProfileScreenTest {
         FriendProfileScreen(
             friendName = "Alice",
             showcase =
-                listOf(
-                    FriendShowcaseItem(
-                        "invalid",
-                        "Invalid",
-                        "Geneva, Switzerland",
-                        photoBytes = byteArrayOf(1, 2, 3),
-                    ),
-                    FriendShowcaseItem(
-                        "empty",
-                        "Empty",
-                        "Geneva, Switzerland",
-                        photoBytes = byteArrayOf(),
-                    ),
+                ProfileSectionState.Loaded(
+                    listOf(
+                        FriendShowcaseItem(
+                            "invalid",
+                            "Invalid",
+                            "Geneva, Switzerland",
+                            photoBytes = byteArrayOf(1, 2, 3),
+                        ),
+                        FriendShowcaseItem(
+                            "empty",
+                            "Empty",
+                            "Geneva, Switzerland",
+                            photoBytes = byteArrayOf(),
+                        ),
+                    )
                 ),
             onBackClick = {},
         )
@@ -287,12 +315,14 @@ class FriendProfileScreenTest {
         FriendProfileScreen(
             friendName = "Alice",
             showcase =
-                listOf(
-                    FriendShowcaseItem(
-                        "private-guide",
-                        "Statue of Liberty",
-                        "New York, United States",
-                        isPrivate = true,
+                ProfileSectionState.Loaded(
+                    listOf(
+                        FriendShowcaseItem(
+                            "private-guide",
+                            "Statue of Liberty",
+                            "New York, United States",
+                            isPrivate = true,
+                        )
                     )
                 ),
             onReadGuide = { error("Private guides must not be opened") },
@@ -358,13 +388,68 @@ class FriendProfileScreenTest {
   }
 
   @Test
+  fun unknownFriendCountShowsADash() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            stats = FriendProfileStats(monumentsScanned = 9, friendsCount = null),
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("9").assertIsDisplayed()
+    composeTestRule.onNodeWithText("–").assertIsDisplayed()
+  }
+
+  @Test
+  fun showcaseLoadingKeepsTheProfileVisible() {
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase = ProfileSectionState.Loading,
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_content).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_loading).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_empty).assertDoesNotExist()
+  }
+
+  @Test
+  fun showcaseErrorKeepsTheProfileVisibleAndOffersRetry() {
+    var retries = 0
+    composeTestRule.setContent {
+      SampleAppTheme {
+        FriendProfileScreen(
+            friendName = "Alice",
+            showcase = ProfileSectionState.Error,
+            onRetryShowcase = { retries++ },
+            onBackClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_content).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_error).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_empty).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(C.Tag.friend_profile_showcase_retry).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
   fun wishlistErrorKeepsProfileAndShowcaseVisible() {
     composeTestRule.setContent {
       SampleAppTheme(darkTheme = true, dynamicColor = false) {
         FriendProfileScreen(
             friendName = "Alice",
             wishlistErrorMessage = "Could not update wishlist",
-            showcase = listOf(FriendShowcaseItem("guide", "Tower", "Paris")),
+            showcase =
+                ProfileSectionState.Loaded(listOf(FriendShowcaseItem("guide", "Tower", "Paris"))),
             onBackClick = {},
         )
       }
@@ -401,6 +486,8 @@ class FriendProfileScreenTest {
             isPrivate = true,
         )
     val equal = item.copy(photoBytes = byteArrayOf(1, 2))
+    val dated = item.copy(discoveryDate = 1L)
+    val sameDated = item.copy(discoveryDate = 1L)
     val different =
         listOf(
             item.copy(id = "other"),
@@ -412,6 +499,7 @@ class FriendProfileScreenTest {
             item.copy(photoBytes = byteArrayOf(1, 3)),
             item.copy(isWishlisted = false),
             item.copy(isPrivate = false),
+            item.copy(discoveryDate = 1L),
         )
 
     assertEquals(item, item)
@@ -419,6 +507,8 @@ class FriendProfileScreenTest {
     assertNotEquals(item, "not a showcase item")
     assertEquals(item, equal)
     assertEquals(item.hashCode(), equal.hashCode())
+    assertEquals(dated, sameDated)
+    assertEquals(dated.hashCode(), sameDated.hashCode())
     different.forEach {
       assertNotEquals(item, it)
       assertNotEquals(it, item)
