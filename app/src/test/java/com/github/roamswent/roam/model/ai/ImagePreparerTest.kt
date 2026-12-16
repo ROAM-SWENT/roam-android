@@ -1,9 +1,13 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.model.ai
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.exifinterface.media.ExifInterface
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import org.junit.Assert.assertEquals
@@ -124,7 +128,25 @@ class ImagePreparerTest {
 
   @Test
   fun downscalesVeryWideFixtureWithinMemoryLimits() {
-    val payload = preparer.prepare(fixture("eiffel_wide_6000px.jpg"))
+    val raw = fixture("eiffel_wide_6000px.jpg")
+    // Robolectric decodes at full size whatever the options say, so heap use proves nothing here.
+    // Record what the decoder is asked for instead.
+    val pixelDecodeSampleSizes = mutableListOf<Int>()
+    mockkStatic(BitmapFactory::class)
+    val payload =
+        try {
+          every { BitmapFactory.decodeByteArray(any(), any(), any(), any()) } answers
+              {
+                val options = arg<BitmapFactory.Options>(3)
+                if (!options.inJustDecodeBounds) pixelDecodeSampleSizes += options.inSampleSize
+                callOriginal()
+              }
+          preparer.prepare(raw)
+        } finally {
+          unmockkStatic(BitmapFactory::class)
+        }
+
+    assertEquals(listOf(4), pixelDecodeSampleSizes)
     assertEquals(1024 to 683, dimensionsOf(payload.bytes))
   }
 

@@ -3048,6 +3048,35 @@ await expectDenied(
   await queryAchievements(achFollower.token, achOwner.uid),
 );
 
+// XP state: private, readable by its owner even before the first award creates it (issue #497).
+const xpOwner = await createUser();
+const xpStranger = await createUser();
+const xpStatePath = `users/${xpOwner.uid}/xp/state`;
+await expectNotFound(
+  "owner can read a missing XP state, which the app shows as 0 XP",
+  await firestoreRequest(xpStatePath, xpOwner.token),
+);
+await expectDenied(
+  "stranger cannot read another user's XP state",
+  await firestoreRequest(xpStatePath, xpStranger.token),
+);
+await expectDenied(
+  "unauthenticated user cannot read an XP state",
+  await firestoreRequest(xpStatePath, null),
+);
+await expectDenied(
+  "owner cannot list their XP collection",
+  await firestoreRequest(`users/${xpOwner.uid}/xp`, xpOwner.token),
+);
+await expectDenied(
+  "owner cannot write their own XP state",
+  await commit(xpOwner.token, [
+    {
+      update: { name: documentName(xpStatePath), fields: fields({ totalXp: 1000000 }) },
+    },
+  ]),
+);
+
 // --- PR #546: server-owned resolvedCityKey on users/{ownerUid}/savedGuides/{guideId} ---
 
 const cityOwner = await createUser();
