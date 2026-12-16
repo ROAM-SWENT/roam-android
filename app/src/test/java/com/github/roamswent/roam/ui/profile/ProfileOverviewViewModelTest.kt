@@ -10,6 +10,7 @@ import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.AchievementMetric
 import com.github.roamswent.roam.model.achievement.AchievementProgress
 import com.github.roamswent.roam.model.achievement.AchievementRepository
+import com.github.roamswent.roam.model.achievement.AchievementRepositoryException
 import com.github.roamswent.roam.model.achievement.DefaultAchievementEvaluatorProvider
 import com.github.roamswent.roam.model.achievement.UnlockedAchievement
 import com.github.roamswent.roam.model.achievement.asLazyEvaluator
@@ -407,7 +408,7 @@ class ProfileOverviewViewModelTest {
             )
         val evaluator = mockk<AchievementEvaluator>()
         coEvery { evaluator.evaluateAndUnlock(any()) } throws IllegalStateException("write failed")
-        coEvery { evaluator.getProgress(any()) } returns fallbackProgress
+        coEvery { evaluator.getProgress() } returns fallbackProgress
         val viewModel = createViewModel(evaluator = evaluator)
 
         viewModel.load(isOnline = true)
@@ -419,7 +420,7 @@ class ProfileOverviewViewModelTest {
         assertEquals(3, state.stats.citiesVisited)
         assertEquals(1, state.unlockedCount)
         coVerify(exactly = 1) { evaluator.evaluateAndUnlock(any()) }
-        coVerify(exactly = 1) { evaluator.getProgress(any()) }
+        coVerify(exactly = 1) { evaluator.getProgress() }
       }
 
   @Test
@@ -463,7 +464,7 @@ class ProfileOverviewViewModelTest {
       runTest(dispatcher) {
         val evaluator = mockk<AchievementEvaluator>()
         coEvery { evaluator.evaluateAndUnlock(any()) } throws RuntimeException("eval failed")
-        coEvery { evaluator.getProgress(any()) } throws RuntimeException("read failed")
+        coEvery { evaluator.getProgress() } throws RuntimeException("read failed")
         val viewModel =
             createViewModel(evaluator = evaluator, guides = listOf(guide("g1", "Louvre")))
 
@@ -568,40 +569,49 @@ class ProfileOverviewViewModelTest {
   @Test
   fun load_readsGuidesAndFriendsOnceWithTheRealEvaluator() =
       runTest(dispatcher) {
-        for (failFirstCheck in listOf(false, true)) {
-          val savedGuideRepo = mockSavedGuideRepository(listOf(guide("g1", "Louvre")))
-          val friendRepo = mockFriendRepository(listOf(Friendship("f1", "u1")))
-          val achievementRepo = mockk<AchievementRepository>()
-          val unlocked =
-              listOf(AchievementCatalog.ID_FIRST_DISCOVERY, AchievementCatalog.ID_FIRST_FRIEND)
-                  .map { UnlockedAchievement(it, 1_000L) }
-          var reads = 0
-          coEvery { achievementRepo.getUnlockedAchievements() } answers
-              {
-                if (failFirstCheck && reads++ == 0) throw IllegalStateException("read failed")
-                unlocked
-              }
-          val viewModel =
-              createViewModel(
-                  evaluator =
-                      DefaultAchievementEvaluatorProvider(
-                              savedGuideRepo,
-                              friendRepo,
-                              achievementRepo,
-                          )
-                          .asLazyEvaluator(),
-                  savedGuideRepository = savedGuideRepo,
-                  friendRepository = friendRepo,
-              )
+        val savedGuideRepo = mockSavedGuideRepository(listOf(guide("g1", "Louvre")))
+        val friendRepo = mockFriendRepository(listOf(Friendship("f1", "u1")))
+        val achievementRepo = mockk<AchievementRepository>()
+        coEvery { achievementRepo.getUnlockedAchievements() } returns
+            listOf(AchievementCatalog.ID_FIRST_DISCOVERY, AchievementCatalog.ID_FIRST_FRIEND).map {
+              UnlockedAchievement(it, 1_000L)
+            }
+        val viewModel =
+            createViewModelWithRealEvaluator(achievementRepo, savedGuideRepo, friendRepo)
 
-          viewModel.load()
-          advanceUntilIdle()
+        viewModel.load()
+        advanceUntilIdle()
 
-          assertFalse(viewModel.uiState.value.hasError)
-          assertEquals(2, viewModel.uiState.value.unlockedCount)
-          coVerify(exactly = 1) { savedGuideRepo.getSavedGuides() }
-          coVerify(exactly = 1) { friendRepo.getFriends() }
-        }
+        assertFalse(viewModel.uiState.value.hasError)
+        assertEquals(2, viewModel.uiState.value.unlockedCount)
+        coVerify(exactly = 1) { savedGuideRepo.getSavedGuides() }
+        coVerify(exactly = 1) { friendRepo.getFriends() }
+      }
+
+  @Test
+  fun load_whenUnlockFailsAfterCityBackfill_showsTheBackfilledCityCount() =
+      runTest(dispatcher) {
+        val unresolved = guide("g1", "Louvre", location = Coordinates(48.8606, 2.3376))
+        val savedGuideRepo = mockk<SavedGuideRepository>()
+        coEvery { savedGuideRepo.getSavedGuides() } returnsMany
+            listOf(listOf(unresolved), listOf(unresolved.copy(resolvedCityKey = "paris|france")))
+        val achievementRepo = mockk<AchievementRepository>()
+        coEvery { achievementRepo.getUnlockedAchievements() } returns emptyList()
+        coEvery { achievementRepo.backfillResolvedCityKeys() } returns 1
+        coEvery { achievementRepo.unlockAchievement(any()) } throws
+            AchievementRepositoryException.FirestoreFailure(IllegalStateException("unlock failed"))
+        val viewModel =
+            createViewModelWithRealEvaluator(
+                achievementRepo,
+                savedGuideRepo,
+                mockFriendRepository(emptyList()),
+            )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.hasError)
+        assertEquals(1, viewModel.uiState.value.stats.citiesVisited)
       }
 
   @Test
@@ -721,7 +731,7 @@ class ProfileOverviewViewModelTest {
         viewModelEval.load()
         advanceUntilIdle()
         assertFalse(viewModelEval.uiState.value.hasError)
-        coVerify(exactly = 0) { evaluator.getProgress(any()) }
+        coVerify(exactly = 0) { evaluator.getProgress() }
 
         val wishlistRepo = mockk<WishlistRepository>()
         coEvery { wishlistRepo.getWishlist() } throws CancellationException("wishlist cancelled")
@@ -932,6 +942,23 @@ class ProfileOverviewViewModelTest {
             )
           })
           .also { store.put("overview-${System.identityHashCode(it)}", it) }
+
+  private fun createViewModelWithRealEvaluator(
+      achievementRepository: AchievementRepository,
+      savedGuideRepository: SavedGuideRepository,
+      friendRepository: FriendRepository,
+  ): ProfileOverviewViewModel =
+      createViewModel(
+          evaluator =
+              DefaultAchievementEvaluatorProvider(
+                      savedGuideRepository,
+                      friendRepository,
+                      achievementRepository,
+                  )
+                  .asLazyEvaluator(),
+          savedGuideRepository = savedGuideRepository,
+          friendRepository = friendRepository,
+      )
 
   private fun mockEvaluator(
       evaluateResult: List<AchievementProgress> = sampleProgress(),

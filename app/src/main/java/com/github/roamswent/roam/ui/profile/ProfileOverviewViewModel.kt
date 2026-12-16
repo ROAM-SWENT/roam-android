@@ -292,7 +292,8 @@ class ProfileOverviewViewModel(
       throw exception
     } catch (exception: Exception) {
       Log.w(TAG, "Achievement evaluation failed; falling back to progress.", exception)
-      achievementEvaluator.getProgress(activity)
+      // Read everything again: the failed check may already have changed the guides on the server.
+      achievementEvaluator.getProgress()
     }
   }
 
