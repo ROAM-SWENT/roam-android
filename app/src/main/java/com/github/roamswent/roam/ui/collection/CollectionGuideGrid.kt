@@ -1,3 +1,4 @@
+// Co-authored-by: GPT-6 Codex <codex@users.noreply.openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -143,7 +143,7 @@ private fun GuideCard(
   var isDeleteDialogOpen by remember(guide.id) { mutableStateOf(false) }
   Card(
       onClick = onClick,
-      shape = RoundedCornerShape(16.dp),
+      shape = GuideCardShape,
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
       modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.collection_card },
   ) {
