@@ -40,8 +40,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -93,6 +97,22 @@ data class MonumentDetailSharingState(
     /** Whether a sharing write is currently in progress. */
     val isSaving: Boolean = false,
 )
+
+private val ACTION_SPACING = 8.dp
+
+/**
+ * Whether the end of the guide is reached.
+ *
+ * Showing Continue shrinks the scroll viewport by [continueExtraPx], so once [wasReached] the end
+ * still counts while at most that much remains to scroll. This avoids a show/hide loop, yet hides
+ * Continue again if the user scrolls back up or more content loads below.
+ */
+internal fun isGuideEndReached(
+    canScrollForward: Boolean,
+    remainingScrollPx: Int,
+    wasReached: Boolean,
+    continueExtraPx: Int,
+): Boolean = !canScrollForward || (wasReached && remainingScrollPx <= continueExtraPx)
 
 /**
  * Shows a scrolling [guide] beneath a fixed [image]. The favourite heart is shown when [isFavorite]
@@ -154,6 +174,22 @@ fun MonumentDetailScreen(
     ttsBinding: GuideTtsBinding? = null,
 ) {
   val cornerRadius = 24.dp
+  val scrollState = rememberScrollState()
+  var isAtGuideEnd by remember { mutableStateOf(false) }
+  var continueExtraPx by remember { mutableIntStateOf(0) }
+  val spacingPx = with(LocalDensity.current) { ACTION_SPACING.roundToPx() }
+  // Tracks the live scroll position, so content that loads late or a new guide un-shows Continue.
+  LaunchedEffect(Unit) {
+    snapshotFlow {
+      isGuideEndReached(
+          canScrollForward = scrollState.canScrollForward,
+          remainingScrollPx = scrollState.maxValue - scrollState.value,
+          wasReached = isAtGuideEnd,
+          continueExtraPx = continueExtraPx,
+      )
+    }
+        .collect { isAtGuideEnd = it }
+  }
 
   BoxWithConstraints(
       modifier =
@@ -198,7 +234,7 @@ fun MonumentDetailScreen(
             modifier =
                 Modifier.widthIn(max = 640.dp)
                     .fillMaxSize()
-                    .verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    .verticalScroll(state = scrollState, overscrollEffect = null)
                     .padding(horizontal = 24.dp, vertical = 24.dp)
                     .semantics { testTag = C.Tag.monument_detail_text },
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -259,20 +295,28 @@ fun MonumentDetailScreen(
         }
       }
       if (showSharingControls && showSharingAction) {
-        MonumentDetailSharingButton(
-            state = sharingState,
-            onBackClick = onBackClick,
-            onShareClick = onShareClick,
+        val showContinue = isAtGuideEnd && !sharingState.unavailableBecauseTooFar
+        Column(
             modifier =
                 Modifier.widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .padding(
-                        start = 24.dp,
-                        top = 8.dp,
-                        end = 24.dp,
-                        bottom = 24.dp,
-                    ),
-        )
+                    .padding(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(ACTION_SPACING),
+        ) {
+          if (showContinue) {
+            MonumentDetailContinueButton(
+                onClick = onBackClick,
+                enabled = !sharingState.isSaving,
+                modifier = Modifier.onSizeChanged { continueExtraPx = it.height + spacingPx },
+            )
+          }
+          MonumentDetailSharingButton(
+              state = sharingState,
+              onBackClick = onBackClick,
+              onShareClick = onShareClick,
+              isSecondary = showContinue,
+          )
+        }
       }
     }
 
@@ -537,56 +581,83 @@ private fun MonumentDetailSharingStatus(
   }
 }
 
+/** Primary filled button shown at the end of the guide; acts like the back button. */
+@Composable
+private fun MonumentDetailContinueButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier,
+) {
+  MonumentDetailActionButton(
+      label = stringResource(R.string.monument_detail_continue),
+      testTag = C.Tag.monument_detail_continue_button,
+      onClick = onClick,
+      enabled = enabled,
+      containerColor = MaterialTheme.accentContainer,
+      contentColor = MaterialTheme.onAccentContainer,
+      icon = null,
+      modifier = modifier,
+  )
+}
+
+/** Shared full-width action button used by the Continue and sharing actions. */
+@Composable
+private fun MonumentDetailActionButton(
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    containerColor: Color,
+    contentColor: Color,
+    icon: ImageVector?,
+    modifier: Modifier,
+) {
+  Button(
+      onClick = onClick,
+      enabled = enabled,
+      modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { this.testTag = testTag },
+      colors =
+          ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),
+  ) {
+    if (icon != null) {
+      Icon(imageVector = icon, contentDescription = null)
+      Spacer(Modifier.width(16.dp))
+    }
+    Text(text = label, style = MaterialTheme.typography.labelLarge)
+  }
+}
+
+/**
+ * Share / manage-sharing action. When [isSecondary] (Continue is the primary action) it uses the
+ * muted container instead of the accent one.
+ */
 @Composable
 private fun MonumentDetailSharingButton(
     state: MonumentDetailSharingState,
     onBackClick: () -> Unit,
     onShareClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    isSecondary: Boolean,
 ) {
-  Button(
+  val isPrimary = state.settings.audience == ShareAudience.NONE && !isSecondary
+  MonumentDetailActionButton(
+      label =
+          stringResource(
+              when {
+                state.unavailableBecauseTooFar -> R.string.monument_detail_continue
+                state.settings.audience == ShareAudience.NONE ->
+                    R.string.monument_detail_share_with_friends
+                else -> R.string.monument_detail_manage_sharing
+              }
+          ),
+      testTag = C.Tag.monument_detail_share_button,
       onClick = if (state.unavailableBecauseTooFar) onBackClick else onShareClick,
       enabled = !state.isSaving,
-      modifier =
-          modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
-            testTag = C.Tag.monument_detail_share_button
-          },
-      colors =
-          ButtonDefaults.buttonColors(
-              containerColor =
-                  if (state.settings.audience == ShareAudience.NONE) {
-                    MaterialTheme.accentContainer
-                  } else {
-                    MaterialTheme.guideCalloutContainer
-                  },
-              contentColor =
-                  if (state.settings.audience == ShareAudience.NONE) {
-                    MaterialTheme.onAccentContainer
-                  } else {
-                    MaterialTheme.accentIcon
-                  },
-          ),
-  ) {
-    if (!state.unavailableBecauseTooFar) {
-      Icon(
-          imageVector = Icons.Filled.Share,
-          contentDescription = null,
-      )
-      Spacer(Modifier.width(16.dp))
-    }
-    Text(
-        text =
-            stringResource(
-                when {
-                  state.unavailableBecauseTooFar -> R.string.monument_detail_continue
-                  state.settings.audience == ShareAudience.NONE ->
-                      R.string.monument_detail_share_with_friends
-                  else -> R.string.monument_detail_manage_sharing
-                }
-            ),
-        style = MaterialTheme.typography.labelLarge,
-    )
-  }
+      containerColor =
+          if (isPrimary) MaterialTheme.accentContainer else MaterialTheme.guideCalloutContainer,
+      contentColor = if (isPrimary) MaterialTheme.onAccentContainer else MaterialTheme.accentIcon,
+      icon = if (state.unavailableBecauseTooFar) null else Icons.Filled.Share,
+      modifier = Modifier,
+  )
 }
 
 @Composable
