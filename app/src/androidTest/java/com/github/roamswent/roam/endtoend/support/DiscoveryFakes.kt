@@ -76,9 +76,12 @@ class FakeDiscoveryServices(
   // metadata, as ScanReviewRoute chooses in production.
   val captureSender: CaptureSender =
       object : CaptureSender {
-        override suspend fun send(uri: Uri): Result<MonumentGuide> =
-            if (uri.toString() == galleryImageUri?.toString()) gallerySender.send(uri)
-            else cameraSender.send(uri)
+        override suspend fun prepare(uri: Uri) = senderFor(uri).prepare(uri)
+
+        override suspend fun send(uri: Uri): Result<MonumentGuide> = senderFor(uri).send(uri)
+
+        private fun senderFor(uri: Uri) =
+            if (uri.toString() == galleryImageUri?.toString()) gallerySender else cameraSender
       }
 }
 

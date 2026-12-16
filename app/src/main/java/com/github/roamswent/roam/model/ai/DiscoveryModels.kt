@@ -8,7 +8,10 @@ package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
 
-/** Image bytes with their MIME type. In a [DiscoveryRequest] these are the raw capture. */
+/**
+ * Image bytes with their MIME type. In a [DiscoveryRequest] these are the raw capture, unless
+ * [DiscoveryRequest.isImagePrepared].
+ */
 class ImagePayload(val bytes: ByteArray, val mimeType: String) {
 
   override fun equals(other: Any?): Boolean =
@@ -33,12 +36,17 @@ data class GuideMilestone(val year: Int, val event: String)
  * current position, as for a camera scan taken on the spot. When [useDeviceLocation] is false, a
  * null [location] means no location at all and the device is never asked, as for a gallery photo
  * whose only source is its own metadata.
+ *
+ * [isImagePrepared] is true only when [image] is the output of [ImagePreparer.prepare], which the
+ * pipeline then sends as is. Any other image must leave it false, so that it is checked and
+ * stripped of its metadata before it reaches the AI.
  */
 data class DiscoveryRequest(
     val image: ImagePayload,
     val location: Coordinates?,
     val preferences: UserPreferences,
     val useDeviceLocation: Boolean = true,
+    val isImagePrepared: Boolean = false,
 )
 
 /**

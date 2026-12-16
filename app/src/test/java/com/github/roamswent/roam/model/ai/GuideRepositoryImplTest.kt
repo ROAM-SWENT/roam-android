@@ -4,10 +4,14 @@
 package com.github.roamswent.roam.model.ai
 
 import com.github.roamswent.roam.model.location.Coordinates
+import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkException
 import com.github.roamswent.roam.model.nearby.SparqlTransport
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -505,6 +509,129 @@ class GuideRepositoryImplTest {
     assertEquals(listOf(500L), pauses)
   }
 
+  @Test
+  fun fetchesTheLocationWhileThePhotoIsScreened() = runBlocking {
+    val lookupStarted = CompletableDeferred<Unit>()
+    val photoScreened = CompletableDeferred<Unit>()
+    // Each side waits for the other, so this only finishes when both run at the same time.
+    val screen = screenAnswering {
+      lookupStarted.await()
+      photoScreened.complete(Unit)
+      ScreenVerdict(isMonument = true, injectionSuspected = false, reason = "")
+    }
+    val provider = providerAnswering {
+      lookupStarted.complete(Unit)
+      photoScreened.await()
+      nearEiffel
+    }
+    val gemini = FakeGeminiClient(reply(validGuide))
+
+    val guide =
+        withTimeout(TEST_TIMEOUT_MS) { repository(screen, gemini, provider).guideFor(request()) }
+
+    assertEquals(nearEiffel, guide.location)
+    assertTrue(gemini.prompts.single().contains("latitude 48.861"))
+  }
+
+  @Test
+  fun aRejectedPhotoCancelsThePendingLocationLookup() {
+    val lookupStarted = CompletableDeferred<Unit>()
+    var lookupCancelled = false
+    val provider = providerAnswering {
+      lookupStarted.complete(Unit)
+      try {
+        awaitCancellation()
+      } finally {
+        lookupCancelled = true
+      }
+    }
+    val screen = screenAnswering {
+      lookupStarted.await()
+      ScreenVerdict(isMonument = false, injectionSuspected = false, reason = "")
+    }
+    val gemini = FakeGeminiClient()
+
+    assertThrows(MonumentNotIdentifiedException::class.java) {
+      runBlocking {
+        withTimeout(TEST_TIMEOUT_MS) { repository(screen, gemini, provider).guideFor(request()) }
+      }
+    }
+    assertTrue(lookupCancelled)
+    assertEquals(0, gemini.prompts.size)
+  }
+
+  @Test
+  fun aFailedLocationLookupStillGivesAGuideWithoutLocation() = runBlocking {
+    val gemini = FakeGeminiClient(reply(validGuide))
+    val provider = providerAnswering { throw SecurityException("permission revoked") }
+
+    val guide = repository(FakeImageScreen(verdict()), gemini, provider).guideFor(request())
+
+    assertEquals("Eiffel Tower", guide.monumentName)
+    assertNull(guide.location)
+    assertFalse(gemini.prompts.single().contains("The photo was taken near"))
+  }
+
+  @Test
+  fun aFailedLocationLookupDoesNotHideTheRejection() {
+    val lookupFailed = CompletableDeferred<Unit>()
+    val provider = providerAnswering {
+      lookupFailed.complete(Unit)
+      throw SecurityException("permission revoked")
+    }
+    val screen = screenAnswering {
+      lookupFailed.await()
+      ScreenVerdict(isMonument = false, injectionSuspected = false, reason = "")
+    }
+
+    assertThrows(MonumentNotIdentifiedException::class.java) {
+      runBlocking {
+        withTimeout(TEST_TIMEOUT_MS) {
+          repository(screen, FakeGeminiClient(), provider).guideFor(request())
+        }
+      }
+    }
+  }
+
+  @Test
+  fun cancellationDuringTheLocationLookupIsPropagated() {
+    val gemini = FakeGeminiClient(reply(validGuide))
+    val provider = providerAnswering { throw CancellationException("scan cancelled") }
+
+    assertThrows(CancellationException::class.java) {
+      runBlocking { repository(FakeImageScreen(verdict()), gemini, provider).guideFor(request()) }
+    }
+    assertEquals(0, gemini.prompts.size)
+  }
+
+  @Test
+  fun sendsAnAlreadyPreparedPhotoAsIs() = runBlocking {
+    // Not a decodable image, so preparing it again would be rejected.
+    val prepared = ImagePayload(byteArrayOf(1, 2, 3), "image/jpeg")
+    val gemini = FakeGeminiClient(reply(validGuide))
+
+    val guide =
+        repository(FakeImageScreen(verdict()), gemini)
+            .guideFor(DiscoveryRequest(prepared, nearEiffel, prefs, isImagePrepared = true))
+
+    assertEquals(prepared, gemini.images.single())
+    assertEquals(prepared, guide.photo)
+  }
+
+  private fun screenAnswering(answer: suspend () -> ScreenVerdict) =
+      object : ImageScreen {
+        override suspend fun screen(image: ImagePayload): ScreenVerdict = answer()
+      }
+
+  private fun providerAnswering(answer: suspend () -> Coordinates?) =
+      object : LocationProvider {
+        override suspend fun currentCoordinates(): Coordinates? = answer()
+      }
+
+  private companion object {
+    const val TEST_TIMEOUT_MS = 10_000L
+  }
+
   private val prefs = UserPreferences("fr")
 
   private val withQid = validGuide.dropLast(1) + ",\"wikidataId\":\"Q243\"}"
@@ -534,7 +661,7 @@ class GuideRepositoryImplTest {
   private fun repository(
       screen: ImageScreen,
       gemini: GeminiClient,
-      location: FakeLocationProvider = FakeLocationProvider(null),
+      location: LocationProvider = FakeLocationProvider(null),
       verifier: WikidataIdVerifier = WikidataIdVerifier { _, _ -> null },
   ) =
       GuideRepositoryImpl(

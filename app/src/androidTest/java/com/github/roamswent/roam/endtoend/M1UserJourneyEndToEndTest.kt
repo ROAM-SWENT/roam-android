@@ -134,7 +134,7 @@ class M1UserJourneyEndToEndTest : RoamEndToEndTest() {
     waitAndAssertDisplayed(C.Tag.scan_camera_screen)
 
     // The first fake screen says this photo is not a monument. Check the error message and make
-    // sure no location or guide request was made. Cancel should return to the camera.
+    // sure no guide request was made. Cancel should return to the camera.
     capturePhoto()
     val rejectedPhoto = readCapturedPhoto()
     composeTestRule.onNodeWithTag(C.Tag.scan_validate_button).performClick()
@@ -145,7 +145,9 @@ class M1UserJourneyEndToEndTest : RoamEndToEndTest() {
     assertEquals(1, services.imageScreen.calls)
     assertPhotoWasScreened(services, 0, rejectedPhoto)
     assertEquals(0, services.gemini.calls)
-    assertEquals(0, services.locationProvider.calls)
+    // The location is fetched during the screening, so a rejected photo may already have asked for
+    // it. Later checks count from here.
+    val rejectedLookups = services.locationProvider.calls
     composeTestRule.onNodeWithTag(C.Tag.loading_screen_cancel_button).performClick()
     waitAndAssertDisplayed(C.Tag.scan_camera_screen)
 
@@ -161,7 +163,7 @@ class M1UserJourneyEndToEndTest : RoamEndToEndTest() {
     assertEquals(1, services.gemini.calls)
     assertEquals(2, services.imageScreen.calls)
     assertPhotoWasScreened(services, 1, networkFailurePhoto)
-    assertEquals(1, services.locationProvider.calls)
+    assertEquals(rejectedLookups + 1, services.locationProvider.calls)
     assertGuideRequestIncludedPreciseLocation(services, 0)
 
     // The second fake Gemini call waits until it is cancelled. Press Cancel on the loading screen
@@ -197,7 +199,7 @@ class M1UserJourneyEndToEndTest : RoamEndToEndTest() {
     composeTestRule.onNodeWithText("Built in 1889.").assertIsDisplayed()
     assertEquals(3, services.gemini.calls)
     assertPhotoWasScreened(services, 3, firstGuidePhoto)
-    assertEquals(3, services.locationProvider.calls)
+    assertEquals(rejectedLookups + 3, services.locationProvider.calls)
     assertGuideRequestIncludedPreciseLocation(services, 2)
 
     // The guide's Back button should return to Home.
@@ -215,7 +217,7 @@ class M1UserJourneyEndToEndTest : RoamEndToEndTest() {
     composeTestRule.onNodeWithText("Eiffel Tower").assertIsDisplayed()
     assertEquals(4, services.gemini.calls)
     assertPhotoWasScreened(services, 4, secondGuidePhoto)
-    assertEquals(4, services.locationProvider.calls)
+    assertEquals(rejectedLookups + 4, services.locationProvider.calls)
     assertGuideRequestIncludedPreciseLocation(services, 3)
 
     pressSystemBack()
