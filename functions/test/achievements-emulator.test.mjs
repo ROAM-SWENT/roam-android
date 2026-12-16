@@ -4,16 +4,23 @@
  */
 
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
 import { unlockAchievement, unlockAchievementForUser } from "../lib/achievements.js";
+import { TransientCityLookupError } from "../lib/city-resolver.js";
 import { processGuideCityWrite } from "../lib/index.js";
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-roam-functions";
 const app = getApps()[0] ?? initializeApp({ projectId });
 const firestore = getFirestore(app);
+
+async function clearCityGeocodeCache() {
+  const snap = await firestore.collection("cityGeocodeCache").get();
+  await Promise.all(snap.docs.map((doc) => doc.ref.delete()));
+}
+beforeEach(clearCityGeocodeCache);
 
 function makeValidGuide(overrides = {}) {
   return {
@@ -477,4 +484,100 @@ test("processGuideCityWrite writes, updates, clears, and no-ops resolvedCityKey 
   const unresolved = await writeAndTrigger(paris, nullIsland);
   assert.equal(unresolved.resolvedCityKey, undefined);
   assert.equal(calls.length, 3);
+});
+
+test("cityGeocodeCache shares resolved keys across users and never caches TransientCityLookupError", async () => {
+  const [uid1, uid2] = [`cache-${randomUUID()}`, `cache-${randomUUID()}`];
+  const g1 = makeValidGuide({ monumentName: "Cathedral", location: loc(46.51971, 6.63231) });
+  const g2 = makeValidGuide({ monumentName: "Museum", location: loc(46.51974, 6.63234) });
+  await Promise.all([seedSavedGuides(uid1, [g1]), seedSavedGuides(uid2, [g2])]);
+
+  let failOnce = true;
+  let calls = 0;
+  const flakyLookup = async () => {
+    calls += 1;
+    if (failOnce) { failOnce = false; throw new TransientCityLookupError("HTTP 429"); }
+    return { city: "Lausanne", country: "Switzerland" };
+  };
+
+  await processGuideCityWrite(uid1, "guide-0", undefined, g1, firestore, flakyLookup);
+  assert.equal((await firestore.collection("cityGeocodeCache").doc("46.52_6.632").get()).exists, false);
+
+  await processGuideCityWrite(uid1, "guide-0", undefined, g1, firestore, flakyLookup);
+  assert.equal((await firestore.collection("cityGeocodeCache").doc("46.52_6.632").get()).get("resolvedCityKey"), "lausanne|switzerland");
+  assert.equal(calls, 2);
+
+  await processGuideCityWrite(uid2, "guide-0", undefined, g2, firestore, flakyLookup);
+  assert.equal(calls, 2);
+  const g2Snap = await firestore.collection("users").doc(uid2).collection("savedGuides").doc("guide-0").get();
+  assert.equal(g2Snap.get("resolvedCityKey"), "lausanne|switzerland");
+});
+
+test("cities_3 short-circuits once target is met and maps transient lookup errors to unavailable", async () => {
+  const uidPre = `early-pre-${randomUUID()}`;
+  await seedSavedGuides(uidPre, [
+    makeValidGuide({ monumentName: "A", location: loc(46.52, 6.632), resolvedCityKey: "lausanne|switzerland" }),
+    makeValidGuide({ monumentName: "B", location: loc(48.858, 2.295), resolvedCityKey: "paris|france" }),
+    makeValidGuide({ monumentName: "C", location: loc(41.89, 12.492), resolvedCityKey: "rome|italy" }),
+    makeValidGuide({ monumentName: "D", location: loc(51.507, -0.128) }),
+  ]);
+  const { lookup: emptyLookup, calls: preCalls } = makeStubCityLookup({});
+  assert.deepEqual(await unlockAchievementForUser(uidPre, "cities_3", firestore, emptyLookup), { status: "UNLOCKED" });
+  assert.equal(preCalls.length, 0);
+
+  const uidFive = `early-five-${randomUUID()}`;
+  const cities = [
+    [loc(46.52, 6.632), "46.52,6.632", { city: "Lausanne", country: "Switzerland" }],
+    [loc(48.858, 2.295), "48.858,2.295", { city: "Paris", country: "France" }],
+    [loc(41.89, 12.492), "41.89,12.492", { city: "Rome", country: "Italy" }],
+    [loc(51.507, -0.128), "51.507,-0.128", { city: "London", country: "UK" }],
+    [loc(35.676, 139.65), "35.676,139.65", { city: "Tokyo", country: "Japan" }],
+  ];
+  await seedSavedGuides(uidFive, cities.map(([location], i) => makeValidGuide({ monumentName: `M${i}`, location })));
+  const { lookup: fiveLookup, calls: fiveCalls } = makeStubCityLookup(Object.fromEntries(cities.map(([, k, v]) => [k, v])));
+  assert.deepEqual(await unlockAchievementForUser(uidFive, "cities_3", firestore, fiveLookup), { status: "UNLOCKED" });
+  assert.equal(fiveCalls.length, 3);
+
+  await clearCityGeocodeCache();
+  const uidErr = `early-err-${randomUUID()}`;
+  await seedSavedGuides(uidErr, [
+    makeValidGuide({ monumentName: "A", location: loc(46.52, 6.632), resolvedCityKey: "lausanne|switzerland" }),
+    makeValidGuide({ monumentName: "B", location: loc(48.858, 2.295) }),
+    makeValidGuide({ monumentName: "C", location: loc(41.89, 12.492) }),
+  ]);
+  await expectHttpsError(
+    unlockAchievementForUser(uidErr, "cities_3", firestore, async () => { throw new TransientCityLookupError("HTTP 503"); }),
+    "unavailable",
+  );
+  assert.equal(await achievementExists(uidErr, "cities_3"), false);
+});
+
+test("processGuideCityWrite blocks stale writes on concurrent location races and preserves key on transient errors", async () => {
+  const uid = `race-${randomUUID()}`;
+  const col = firestore.collection("users").doc(uid).collection("savedGuides");
+  const initialLoc = loc(46.5197, 6.6323);
+
+  for (const [label, mutate, verify] of [
+    ["cleared", (ref) => ref.update({ location: null }), (s) => assert.equal(s.get("resolvedCityKey"), undefined)],
+    ["changed", (ref) => ref.update({ location: loc(48.8584, 2.2945) }), (s) => assert.equal(s.get("resolvedCityKey"), undefined)],
+    ["deleted", (ref) => ref.delete(), (s) => assert.equal(s.exists, false)],
+  ]) {
+    await clearCityGeocodeCache();
+    const ref = col.doc(`race-${label}`);
+    const created = makeValidGuide({ monumentName: label, location: initialLoc });
+    await ref.set(created);
+    await processGuideCityWrite(uid, `race-${label}`, undefined, created, firestore, async () => {
+      await mutate(ref);
+      return { city: "Lausanne", country: "Switzerland" };
+    });
+    verify(await ref.get());
+  }
+
+  const preserveRef = col.doc("preserve");
+  const existing = makeValidGuide({ monumentName: "Moved", location: loc(48.8584, 2.2945), resolvedCityKey: "lausanne|switzerland" });
+  await preserveRef.set(existing);
+  await processGuideCityWrite(uid, "preserve", { location: initialLoc }, existing, firestore, async () => {
+    throw new TransientCityLookupError("timeout");
+  });
+  assert.equal((await preserveRef.get()).get("resolvedCityKey"), "lausanne|switzerland");
 });

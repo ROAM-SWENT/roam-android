@@ -17,10 +17,12 @@ import {
 } from "../lib/achievements.js";
 import {
   coarsenCoordinates,
-  defaultCityLookup,
+  createRateLimitedLookup,
   extractValidCoordinates,
+  nominatimCityLookup,
   normalizeCityKey,
   resolveCityKey,
+  TransientCityLookupError,
 } from "../lib/city-resolver.js";
 import { processGuideCityWrite } from "../lib/index.js";
 
@@ -423,7 +425,7 @@ test("normalizeCityKey trims, lowercases, formats city|country, and rejects blan
   }
 });
 
-test("defaultCityLookup sends User-Agent and accept-language=en and resolves address fallback precedence", async () => {
+test("nominatimCityLookup sends User-Agent and accept-language=en and resolves address fallback precedence", async () => {
   const cases = [
     [{ city: "Lausanne", town: "IgnoredTown", village: "IgnoredVillage", country: "Switzerland" }, { city: "Lausanne", country: "Switzerland" }],
     [{ city: "   ", town: "Morges", village: "IgnoredVillage", country: "Switzerland" }, { city: "Morges", country: "Switzerland" }],
@@ -439,7 +441,7 @@ test("defaultCityLookup sends User-Agent and accept-language=en and resolves add
         requests.push({ url: new URL(url.toString()), init });
         return jsonRes({ address });
       },
-      () => defaultCityLookup({ latitude: 46.52, longitude: 6.632 }),
+      () => nominatimCityLookup({ latitude: 46.52, longitude: 6.632 }),
     );
     assert.deepEqual(got, expected);
   }
@@ -454,25 +456,38 @@ test("defaultCityLookup sends User-Agent and accept-language=en and resolves add
   assert.ok(init?.signal instanceof AbortSignal);
 });
 
-test("defaultCityLookup returns null without throwing on HTTP, network, timeout, and JSON failures", async () => {
-  const failureHandlers = [
+test("nominatimCityLookup throws TransientCityLookupError on transient failures and returns null on permanent ones", async () => {
+  const coords = { latitude: 46.52, longitude: 6.632 };
+  const transientHandlers = [
     async () => jsonRes({ address: { city: "Lausanne", country: "Switzerland" } }, false, 429),
-    async () => { throw new Error("ECONNRESET"); },
+    async () => jsonRes({}, false, 500),
+    async () => jsonRes({}, false, 503),
+    async () => { throw new TypeError("fetch failed"); },
     async () => { throw new DOMException("Timed out", "TimeoutError"); },
+    async () => { throw new DOMException("Aborted", "AbortError"); },
+    async () => ({ ok: true, status: 200, json: async () => { throw new DOMException("Body aborted", "AbortError"); } }),
+  ];
+  for (const handler of transientHandlers) {
+    await assert.rejects(
+      withMockFetch(handler, () => nominatimCityLookup(coords)),
+      TransientCityLookupError,
+    );
+  }
+
+  const permanentNullHandlers = [
+    async () => jsonRes({}, false, 400),
+    async () => jsonRes({}, false, 404),
     async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("Bad JSON"); } }),
     async () => jsonRes(null),
     async () => jsonRes({ address: null }),
     async () => jsonRes({}),
   ];
-  for (const handler of failureHandlers) {
-    assert.equal(
-      await withMockFetch(handler, () => defaultCityLookup({ latitude: 46.52, longitude: 6.632 })),
-      null,
-    );
+  for (const handler of permanentNullHandlers) {
+    assert.equal(await withMockFetch(handler, () => nominatimCityLookup(coords)), null);
   }
 });
 
-test("resolveCityKey coarsens coordinates before lookup and handles invalid, null, and rejecting cases", async () => {
+test("resolveCityKey coarsens coordinates, propagates TransientCityLookupError, and maps other failures to null", async () => {
   const seenCoords = [];
   assert.equal(
     await resolveCityKey({ latitude: 46.5197, longitude: 6.6323 }, async (coords) => {
@@ -493,6 +508,13 @@ test("resolveCityKey coarsens coordinates before lookup and handles invalid, nul
   );
   assert.equal(calledForInvalid, false);
 
+  await assert.rejects(
+    resolveCityKey({ latitude: 46.52, longitude: 6.632 }, async () => {
+      throw new TransientCityLookupError("upstream 503");
+    }),
+    TransientCityLookupError,
+  );
+
   const nullLookups = [
     async () => null,
     async () => ({ city: "   ", country: "Switzerland" }),
@@ -500,6 +522,49 @@ test("resolveCityKey coarsens coordinates before lookup and handles invalid, nul
   ];
   for (const lookup of nullLookups) {
     assert.equal(await resolveCityKey({ latitude: 46.52, longitude: 6.632 }, lookup), null);
+  }
+});
+
+test("createRateLimitedLookup enforces spacing, serializes concurrent calls, and recovers from errors", async () => {
+  let time = 10_000;
+  const sleeps = [];
+  const starts = [];
+  const limited = createRateLimitedLookup(
+    async (coords) => {
+      starts.push(time);
+      if (coords.latitude === 0) throw new TransientCityLookupError("rate limited");
+      return { city: `City-${coords.latitude}`, country: "CH" };
+    },
+    1100,
+    {
+      now: () => time,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        time += ms;
+      },
+    },
+  );
+
+  assert.deepEqual(await limited({ latitude: 1, longitude: 1 }), { city: "City-1", country: "CH" });
+  assert.deepEqual(sleeps, []);
+  time += 300;
+  assert.deepEqual(await limited({ latitude: 2, longitude: 2 }), { city: "City-2", country: "CH" });
+  assert.deepEqual(sleeps, [800]);
+
+  const [r3, r4, r5] = await Promise.allSettled([
+    limited({ latitude: 0, longitude: 0 }),
+    limited({ latitude: 3, longitude: 3 }),
+    limited({ latitude: 4, longitude: 4 }),
+  ]);
+  assert.equal(r3.status, "rejected");
+  assert.ok(r3.reason instanceof TransientCityLookupError);
+  assert.equal(r4.status, "fulfilled");
+  assert.deepEqual(r4.value, { city: "City-3", country: "CH" });
+  assert.equal(r5.status, "fulfilled");
+  assert.deepEqual(r5.value, { city: "City-4", country: "CH" });
+  assert.deepEqual(sleeps, [800, 1100, 1100, 1100]);
+  for (let i = 1; i < starts.length; i += 1) {
+    assert.ok(starts[i] - starts[i - 1] >= 1100, `gap ${starts[i] - starts[i - 1]} < 1100`);
   }
 });
 
