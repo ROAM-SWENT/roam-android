@@ -3,8 +3,22 @@
  * Co-authored-by: Mistral Vibe <vibe@mistral.ai>
  */
 
-import { FieldValue, Firestore, getFirestore } from "firebase-admin/firestore";
+import {
+  FieldValue,
+  Firestore,
+  getFirestore,
+  QueryDocumentSnapshot,
+} from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import {
+  CityLookup,
+  defaultCityLookup,
+  extractValidCoordinates,
+  persistResolvedCityKeyIfCoordsMatch,
+  resolveCityKeyWithCache,
+  TransientCityLookupError,
+  ValidCoordinates,
+} from "./city-resolver.js";
 
 /** Activity metric evaluated to determine whether an achievement is earned. */
 export type AchievementMetric =
@@ -32,6 +46,7 @@ export interface SavedGuideActivity {
   readonly confidence?: unknown;
   readonly discoveryDate?: unknown;
   readonly location?: unknown;
+  readonly resolvedCityKey?: unknown;
   readonly shareAudience?: unknown;
   readonly sharedWithUids?: unknown;
 }
@@ -57,7 +72,6 @@ export function isWarmUpRequest(data: unknown): boolean {
   return typeof data === "object" && data !== null && (data as { warmUp?: unknown }).warmUp === true;
 }
 
-const CITY_CELL_DEGREES = 0.2;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
@@ -81,33 +95,22 @@ function getAchievementDefinition(achievementId: string): AchievementDefinition 
 }
 
 /**
- * Counts distinct city-scale geographic cells (0.2-degree grid, ~22 km) represented by valid
- * `location: { latitude, longitude }` entries across the given guides. Missing, non-finite, or
- * out-of-range coordinates are ignored.
+ * Counts distinct non-empty canonical city keys (`resolvedCityKey`, trimmed and lowercased)
+ * across the given saved guides.
+ *
+ * @param guides Saved guide activity records to inspect.
+ * @returns Number of distinct canonical city keys.
  */
-export function countDistinctCityCells(guides: readonly SavedGuideActivity[]): number {
-  const cells = new Set<string>();
+export function countDistinctCityKeys(guides: readonly SavedGuideActivity[]): number {
+  const cities = new Set<string>();
   for (const guide of guides) {
-    const location = guide.location;
-    if (typeof location !== "object" || location === null) continue;
-    const { latitude, longitude } = location as GuideLocation;
-    if (
-      typeof latitude !== "number" ||
-      typeof longitude !== "number" ||
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude) ||
-      latitude < -90 ||
-      latitude > 90 ||
-      longitude < -180 ||
-      longitude > 180
-    ) {
-      continue;
+    if (typeof guide.resolvedCityKey !== "string") continue;
+    const normalized = guide.resolvedCityKey.trim().toLowerCase();
+    if (normalized.length > 0) {
+      cities.add(normalized);
     }
-    const latCell = Math.round(latitude / CITY_CELL_DEGREES);
-    const lngCell = Math.round(longitude / CITY_CELL_DEGREES);
-    cells.add(`${latCell},${lngCell}`);
   }
-  return cells.size;
+  return cities.size;
 }
 
 function hasValidDiscoveryDate(value: unknown): boolean {
@@ -187,7 +190,7 @@ export function computeActivityCounts(
   return {
     SAVED_SCANS: validGuides.length,
     UNIQUE_MONUMENTS: uniqueMonuments.size,
-    DISTINCT_CITIES: countDistinctCityCells(validGuides),
+    DISTINCT_CITIES: countDistinctCityKeys(validGuides),
     SHARED_MONUMENTS: validGuides.filter((guide) => isValidSharedGuide(guide, ownerUid)).length,
     ACCEPTED_FRIENDS: Number.isFinite(acceptedFriendCount) ? Math.max(0, acceptedFriendCount) : 0,
   };
@@ -203,14 +206,109 @@ export function isAchievementEarned(achievementId: string, counts: ActivityCount
   return counts[definition.metric] >= definition.target;
 }
 
+interface ResolvedGuidesResult {
+  readonly guides: SavedGuideActivity[];
+  readonly hadTransientError: boolean;
+}
+
+async function resolveMissingCityKeys(
+  docs: readonly QueryDocumentSnapshot[],
+  target: number,
+  db: Firestore,
+  cityLookup: CityLookup,
+): Promise<ResolvedGuidesResult> {
+  const lookupCache = new Map<string, string | null>();
+  const resolvedGuides: SavedGuideActivity[] = [];
+  const distinctCities = new Set<string>();
+  const pending: Array<{
+    doc: QueryDocumentSnapshot;
+    guide: SavedGuideActivity;
+    coords: ValidCoordinates;
+  }> = [];
+
+  for (const doc of docs) {
+    const guide = doc.data() as SavedGuideActivity;
+    if (!isValidSavedGuideActivity(guide)) {
+      resolvedGuides.push(guide);
+      continue;
+    }
+
+    const normalizedKey =
+      typeof guide.resolvedCityKey === "string" ? guide.resolvedCityKey.trim().toLowerCase() : "";
+    if (normalizedKey.length > 0) {
+      distinctCities.add(normalizedKey);
+      resolvedGuides.push(guide);
+      continue;
+    }
+
+    const coords = extractValidCoordinates(guide.location);
+    if (!coords) {
+      resolvedGuides.push(guide);
+      continue;
+    }
+
+    pending.push({ doc, guide, coords });
+  }
+
+  if (distinctCities.size >= target) {
+    return { guides: resolvedGuides, hadTransientError: false };
+  }
+
+  let hadTransientError = false;
+  const backfillWrites: Promise<unknown>[] = [];
+
+  for (const { doc, guide, coords } of pending) {
+    if (distinctCities.size >= target) {
+      break;
+    }
+
+    let resolvedCityKey: string | null;
+    try {
+      resolvedCityKey = await resolveCityKeyWithCache(guide.location, db, cityLookup, lookupCache);
+    } catch (error) {
+      if (error instanceof TransientCityLookupError) {
+        hadTransientError = true;
+        resolvedGuides.push(guide);
+        continue;
+      }
+      throw error;
+    }
+
+    if (resolvedCityKey !== null) {
+      distinctCities.add(resolvedCityKey.trim().toLowerCase());
+      resolvedGuides.push({ ...guide, resolvedCityKey });
+      backfillWrites.push(
+        persistResolvedCityKeyIfCoordsMatch(doc.ref, coords, resolvedCityKey, db).catch(() => {}),
+      );
+    } else {
+      resolvedGuides.push(guide);
+    }
+  }
+
+  if (backfillWrites.length > 0) {
+    await Promise.allSettled(backfillWrites);
+  }
+
+  return { guides: resolvedGuides, hadTransientError };
+}
+
 /**
  * Verifies real Firestore activity for `uid` and idempotently unlocks `achievementId` under
- * `users/{uid}/achievements/{achievementId}` inside a transaction.
+ * `users/{uid}/achievements/{achievementId}` inside a transaction. For `DISTINCT_CITIES`, any
+ * valid guide missing `resolvedCityKey` is resolved on demand via `cityLookup` and best-effort
+ * backfilled onto its Firestore document.
+ *
+ * @param uid Authenticated user ID.
+ * @param achievementId Catalog ID of the achievement to unlock.
+ * @param db Firestore instance (defaults to the default app instance).
+ * @param cityLookup Reverse-geocoding lookup for backfilling missing city keys.
+ * @returns Unlock status (`"UNLOCKED"` or `"ALREADY_UNLOCKED"`).
  */
 export async function unlockAchievementForUser(
   uid: string,
   achievementId: string,
   db: Firestore = getFirestore(),
+  cityLookup: CityLookup = defaultCityLookup,
 ): Promise<UnlockAchievementResponse> {
   if (typeof uid !== "string" || !IDENTIFIER_PATTERN.test(uid)) {
     throw new HttpsError("invalid-argument", "Invalid user identifier.");
@@ -241,6 +339,7 @@ export async function unlockAchievementForUser(
 
   let guides: SavedGuideActivity[] = [];
   let acceptedFriendCount = 0;
+  let hadTransientError = false;
 
   switch (definition.metric) {
     case "ACCEPTED_FRIENDS": {
@@ -270,9 +369,16 @@ export async function unlockAchievementForUser(
         .collection("users")
         .doc(uid)
         .collection("savedGuides")
-        .select("monumentName", "confidence", "discoveryDate", "location")
+        .select("monumentName", "confidence", "discoveryDate", "location", "resolvedCityKey")
         .get();
-      guides = savedGuides.docs.map((doc) => doc.data() as SavedGuideActivity);
+      const resolved = await resolveMissingCityKeys(
+        savedGuides.docs,
+        definition.target,
+        db,
+        cityLookup,
+      );
+      guides = resolved.guides;
+      hadTransientError = resolved.hadTransientError;
       break;
     }
     case "SAVED_SCANS":
@@ -290,6 +396,12 @@ export async function unlockAchievementForUser(
 
   const counts = computeActivityCounts(guides, acceptedFriendCount, uid);
   if (!isAchievementEarned(achievementId, counts)) {
+    if (hadTransientError) {
+      throw new HttpsError(
+        "unavailable",
+        "City resolution is temporarily unavailable. Please try again.",
+      );
+    }
     throw new HttpsError("failed-precondition", "Achievement requirements not met.");
   }
 
@@ -322,6 +434,110 @@ export function assertExpectedUidMatches(uid: string, expectedUid: unknown): voi
     throw new HttpsError("unauthenticated", "Authenticated user does not match expectedUid.");
   }
 }
+
+/** Result returned by {@link backfillResolvedCityKeysForUser} and {@link backfillResolvedCityKeys}. */
+export interface BackfillResolvedCityKeysResponse {
+  readonly resolvedCount: number;
+}
+
+const DEFAULT_BACKFILL_MAX_LOOKUPS = 10;
+
+/**
+ * Resolves and persists missing `resolvedCityKey` values for up to `maxLookups` geolocated saved
+ * guides belonging to `uid`, independent of achievement eligibility or unlock status. Stops early
+ * on a {@link TransientCityLookupError} so partial progress is preserved without failing the call.
+ *
+ * @param uid Authenticated user ID.
+ * @param db Firestore instance (defaults to the default app instance).
+ * @param cityLookup Reverse-geocoding lookup used on cache misses.
+ * @param maxLookups Maximum number of unresolved geolocated guides to process in one call.
+ * @returns Count of saved guides updated with a newly resolved city key.
+ */
+export async function backfillResolvedCityKeysForUser(
+  uid: string,
+  db: Firestore = getFirestore(),
+  cityLookup: CityLookup = defaultCityLookup,
+  maxLookups: number = DEFAULT_BACKFILL_MAX_LOOKUPS,
+): Promise<BackfillResolvedCityKeysResponse> {
+  if (typeof uid !== "string" || !IDENTIFIER_PATTERN.test(uid)) {
+    throw new HttpsError("invalid-argument", "Invalid user identifier.");
+  }
+
+  const lockSnap = await db.collection("accountDeletionLocks").doc(uid).get();
+  if (lockSnap.exists) {
+    throw new HttpsError("failed-precondition", "Account deletion is in progress.");
+  }
+
+  const savedGuides = await db
+    .collection("users")
+    .doc(uid)
+    .collection("savedGuides")
+    .select("location", "resolvedCityKey")
+    .get();
+
+  const lookupCache = new Map<string, string | null>();
+  let processed = 0;
+  let resolvedCount = 0;
+
+  for (const doc of savedGuides.docs) {
+    if (processed >= maxLookups) {
+      break;
+    }
+
+    const data = doc.data() as { location?: unknown; resolvedCityKey?: unknown };
+    const hasResolvedKey =
+      typeof data.resolvedCityKey === "string" && data.resolvedCityKey.trim().length > 0;
+    if (hasResolvedKey) {
+      continue;
+    }
+
+    const coords = extractValidCoordinates(data.location);
+    if (!coords) {
+      continue;
+    }
+
+    processed += 1;
+    let resolvedCityKey: string | null;
+    try {
+      resolvedCityKey = await resolveCityKeyWithCache(data.location, db, cityLookup, lookupCache);
+    } catch (error) {
+      if (error instanceof TransientCityLookupError) {
+        break;
+      }
+      throw error;
+    }
+
+    if (resolvedCityKey !== null) {
+      const updated = await persistResolvedCityKeyIfCoordsMatch(
+        doc.ref,
+        coords,
+        resolvedCityKey,
+        db,
+      ).catch(() => false);
+      if (updated) {
+        resolvedCount += 1;
+      }
+    }
+  }
+
+  return { resolvedCount };
+}
+
+/**
+ * Callable Cloud Function that backfills missing `resolvedCityKey` values on the authenticated
+ * caller's geolocated saved guides, independent of achievement eligibility.
+ */
+export const backfillResolvedCityKeys = onCall(
+  { region: "europe-west1" },
+  async (request): Promise<BackfillResolvedCityKeysResponse> => {
+    const uid = request.auth?.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Sign in to backfill resolved city keys.");
+    }
+    assertExpectedUidMatches(uid, request.data?.expectedUid);
+    return backfillResolvedCityKeysForUser(uid);
+  },
+);
 
 /**
  * Callable Cloud Function that verifies achievement requirements server-side before unlocking

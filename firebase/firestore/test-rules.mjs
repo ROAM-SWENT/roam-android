@@ -3047,3 +3047,62 @@ await expectDenied(
   "blocked follower cannot list owner's achievements",
   await queryAchievements(achFollower.token, achOwner.uid),
 );
+
+// --- PR #546: server-owned resolvedCityKey on users/{ownerUid}/savedGuides/{guideId} ---
+
+const cityOwner = await createUser();
+const cityFriend = await createUser();
+const baseCityGuideData = {
+  monumentName: "Lausanne Cathedral",
+  location: { latitude: 46.5226, longitude: 6.6356 },
+  isFavorite: false,
+};
+const partialGuideWrite = (ownerUid, guideId, patch) => ({
+  update: { name: documentName(`users/${ownerUid}/savedGuides/${guideId}`), fields: fields(patch) },
+  updateMask: { fieldPaths: Object.keys(patch) },
+});
+
+await expectAllowed(
+  "set up accepted friendship for resolvedCityKey savedGuides tests",
+  await commit("owner", [friendshipWrite(cityOwner.uid, cityFriend.uid, "ACCEPTED")]),
+);
+
+const resolvedCityKeyCases = [
+  [expectDenied, "owner cannot create a saved guide containing resolvedCityKey", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-create-denied", { ...baseCityGuideData, resolvedCityKey: "lausanne|switzerland" })],
+  [expectAllowed, "owner can create the same saved guide without resolvedCityKey", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-guide", baseCityGuideData)],
+  [expectDenied, "owner cannot add resolvedCityKey on full-document update when previously absent", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-guide", { ...baseCityGuideData, resolvedCityKey: "lausanne|switzerland" })],
+  [expectDenied, "owner cannot add resolvedCityKey via partial updateMask when previously absent", cityOwner.token,
+    partialGuideWrite(cityOwner.uid, "city-guide", { resolvedCityKey: "lausanne|switzerland" })],
+  [expectAllowed, "server (admin) seeds resolvedCityKey on owner's saved guide", "owner",
+    partialGuideWrite(cityOwner.uid, "city-guide", { resolvedCityKey: "lausanne|switzerland" })],
+  [expectDenied, "owner cannot modify an existing resolvedCityKey", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-guide", { ...baseCityGuideData, resolvedCityKey: "paris|france" })],
+  [expectDenied, "owner cannot delete an existing resolvedCityKey by omitting it on overwrite", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-guide", baseCityGuideData)],
+  [expectDenied, "owner cannot clear an existing resolvedCityKey by setting it to null", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-guide", { ...baseCityGuideData, resolvedCityKey: null })],
+  [expectAllowed, "owner can update isFavorite via partial updateMask while resolvedCityKey stays unchanged", cityOwner.token,
+    partialGuideWrite(cityOwner.uid, "city-guide", { isFavorite: true })],
+  [expectAllowed, "owner can update location on full-document write while preserving existing resolvedCityKey", cityOwner.token,
+    savedGuideWrite(cityOwner.uid, "city-guide", {
+      ...baseCityGuideData, isFavorite: true, location: { latitude: 48.8584, longitude: 2.2945 }, resolvedCityKey: "lausanne|switzerland",
+    })],
+  [expectAllowed, "server (admin) seeds shared saved guide with resolvedCityKey for recipient dismissal tests", "owner",
+    savedGuideWrite(cityOwner.uid, "city-shared-guide", {
+      ...baseCityGuideData, resolvedCityKey: "lausanne|switzerland", shareAudience: "SELECTED_FRIENDS",
+      sharedWithUids: [cityFriend.uid], dismissedByUids: [],
+    })],
+  [expectDenied, "shared-guide recipient cannot modify resolvedCityKey during dismissal", cityFriend.token,
+    partialGuideWrite(cityOwner.uid, "city-shared-guide", {
+      sharedWithUids: [], dismissedByUids: [cityFriend.uid], resolvedCityKey: "paris|france",
+    })],
+  [expectAllowed, "shared-guide recipient dismissal succeeds when resolvedCityKey is untouched", cityFriend.token,
+    dismissalWrite(cityOwner.uid, "city-shared-guide", [], [cityFriend.uid])],
+];
+
+for (const [assertFn, label, token, write] of resolvedCityKeyCases) {
+  await assertFn(label, await commit(token, [write]));
+}
