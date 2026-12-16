@@ -65,7 +65,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Where the fake gallery photo was taken, per its EXIF GPS metadata. It is within 1 km of the Arc
+ * Where the fake gallery photo was taken, per its EXIF GPS metadata. It is within 2 km of the Arc
  * de Triomphe reply's monument position but differs from [DEVICE_LOCATION], so the journey can tell
  * which one a gallery scan used.
  */
@@ -108,7 +108,7 @@ class M2UserJourneyEndToEndTest : RoamEndToEndTest() {
                 ScriptedGeminiClient(
                     failFirstCall = false,
                     cancelSecondCall = false,
-                    // Every reply places its monument within 1 km of [DEVICE_LOCATION], so the
+                    // Every reply places its monument within 2 km of [DEVICE_LOCATION], so the
                     // Explore switch is offered for each scan. The Louvre and Arc de Triomphe
                     // positions are test values, not their real ones.
                     guideReplies =

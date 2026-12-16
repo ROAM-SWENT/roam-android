@@ -61,10 +61,10 @@ class WikidataCoordinatesVerifierTest {
 
   @Test
   fun rejectsAQidJustBeyondTheProximityThreshold() = runTest {
-    // About 1.1 km north of the Eiffel Tower's Wikidata position.
+    // About 2.1 km north of the Eiffel Tower's Wikidata position.
     val verifier = WikidataCoordinatesVerifier(transport { results(eiffelWkt) })
 
-    assertNull(verifier.verify("Q243", Coordinates(48.8682, 2.294479)))
+    assertNull(verifier.verify("Q243", Coordinates(48.8773, 2.294479)))
   }
 
   @Test
