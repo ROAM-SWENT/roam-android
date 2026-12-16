@@ -43,7 +43,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -134,6 +133,8 @@ data class FriendShowcaseItem(
  * @param onReadGuide Called with a showcase item when its guide link is selected.
  * @param onWishlistClick Called with a showcase item when its wishlist button is selected.
  * @param onBackClick Called when the user requests to return to the friends screen.
+ * @param activity State of the recent activity section, loaded separately from the profile.
+ * @param onRetryActivity Called when the user asks to load the recent activity again.
  * @param modifier Modifier applied to the screen container.
  */
 @Composable
@@ -150,6 +151,8 @@ fun FriendProfileScreen(
     errorMessage: String? = null,
     wishlistErrorMessage: String? = null,
     onRetry: () -> Unit = {},
+    activity: FriendActivityUiState = FriendActivityUiState.Loaded(emptyList()),
+    onRetryActivity: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -201,29 +204,13 @@ fun FriendProfileScreen(
           RoamLoadingIndicator(message = stringResource(R.string.loading_profile))
         }
       }
-      errorMessage != null -> {
-        Card(
-            modifier = Modifier.fillMaxWidth().semantics { testTag = C.Tag.friend_profile_error },
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.cardContainer),
-        ) {
-          Column(
-              modifier = Modifier.fillMaxWidth().padding(18.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-            OutlinedButton(
-                onClick = onRetry,
-                modifier = Modifier.semantics { testTag = C.Tag.friend_profile_retry },
-            ) {
-              Text(stringResource(R.string.friend_profile_retry))
-            }
-          }
-        }
-      }
+      errorMessage != null ->
+          ProfileErrorCard(
+              message = errorMessage,
+              onRetry = onRetry,
+              tag = C.Tag.friend_profile_error,
+              retryTag = C.Tag.friend_profile_retry,
+          )
       else -> {
         if (wishlistErrorMessage != null) {
           Card(
@@ -249,6 +236,11 @@ fun FriendProfileScreen(
             showcase = showcase,
             onReadGuide = onReadGuide,
             onWishlistClick = onWishlistClick,
+        )
+        FriendRecentActivitySection(
+            state = activity,
+            onRetry = onRetryActivity,
+            modifier = Modifier.padding(top = 28.dp, bottom = 20.dp),
         )
       }
     }

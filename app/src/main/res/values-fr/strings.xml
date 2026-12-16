@@ -659,4 +659,12 @@
     <string name="scan_reward_continue">Continuer vers votre guide</string>
     <string name="scan_reward_unavailable">Les XP de ce scan n’ont pas pu être calculés.</string>
     <string name="offline_change_pending">Enregistré sur cet appareil. La modification sera envoyée dès que vous serez de nouveau en ligne.</string>
+    <string name="friend_profile_activity_title">Activité récente</string>
+    <string name="friend_profile_activity_scanned">A scanné %1$s</string>
+    <string name="friend_profile_activity_shared">A partagé %1$s</string>
+    <string name="friend_profile_activity_unlocked">A débloqué « %1$s »</string>
+    <string name="friend_profile_activity_loading">Chargement de l’activité récente…</string>
+    <string name="friend_profile_activity_empty_title">Aucune activité récente</string>
+    <string name="friend_profile_activity_empty_subtitle">Les découvertes partagées et les succès apparaîtront ici.</string>
+    <string name="friend_profile_activity_error">Impossible de charger l’activité récente. Veuillez réessayer.</string>
 </resources>

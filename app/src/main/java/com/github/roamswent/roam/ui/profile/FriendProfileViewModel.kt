@@ -7,6 +7,8 @@ package com.github.roamswent.roam.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.model.profile.FriendActivity
+import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.wishlist.WishlistItem
@@ -20,23 +22,39 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** State of the recent activity section of a friend's profile. */
+sealed interface FriendActivityUiState {
+  /** The activity is being loaded. */
+  data object Loading : FriendActivityUiState
+
+  /** The activity could not be loaded. */
+  data object Error : FriendActivityUiState
+
+  /** The [activities] the user may see, newest first; empty when there are none. */
+  data class Loaded(val activities: List<FriendActivity>) : FriendActivityUiState
+}
+
 /** State used by the friend profile route. */
 data class FriendProfileUiState(
     val isLoading: Boolean = false,
     val profile: FriendProfileData? = null,
     val error: Exception? = null,
     val wishlistError: Exception? = null,
+    /** Loaded on its own, so a failure here leaves the rest of the profile visible. */
+    val activity: FriendActivityUiState = FriendActivityUiState.Loading,
 )
 
 /** Loads and maps the friend profile backend data for the friend profile screen. */
 class FriendProfileViewModel(
     private val friendUid: String,
     private val repository: FriendProfileRepository,
+    private val activityRepository: FriendActivityRepository,
     private val wishlistRepository: WishlistRepository? = null,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(FriendProfileUiState(isLoading = true))
   val uiState: StateFlow<FriendProfileUiState> = _uiState.asStateFlow()
   private var loadJob: Job? = null
+  private var activityJob: Job? = null
   private val wishlistWrites = mutableMapOf<String, WishlistWrites>()
 
   /** The wishlist writes of one monument: the latest request and the value last stored. */
@@ -50,11 +68,12 @@ class FriendProfileViewModel(
     load()
   }
 
-  /** Reloads the friend's profile and accessible showcase. */
+  /** Reloads the friend's profile, accessible showcase and recent activity. */
   fun load() {
+    loadActivity()
     loadJob?.cancel()
     loadJob = viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+      _uiState.update { it.copy(isLoading = true, error = null) }
       try {
         val profile = checkNotNull(repository.getFriendProfile(friendUid)) { "Profile not found" }
         var wishlistError: Exception? = null
@@ -73,16 +92,35 @@ class FriendProfileViewModel(
                 }
               }
             }
-        _uiState.value =
-            FriendProfileUiState(
-                profile = profile.copy(showcase = showcase),
-                wishlistError = wishlistError,
-            )
+        _uiState.update {
+          FriendProfileUiState(
+              profile = profile.copy(showcase = showcase),
+              wishlistError = wishlistError,
+              activity = it.activity,
+          )
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
-        _uiState.value = FriendProfileUiState(error = exception)
+        _uiState.update { FriendProfileUiState(error = exception, activity = it.activity) }
       }
+    }
+  }
+
+  /** Reloads only the friend's recent activity. */
+  fun loadActivity() {
+    activityJob?.cancel()
+    _uiState.update { it.copy(activity = FriendActivityUiState.Loading) }
+    activityJob = viewModelScope.launch {
+      val activity =
+          try {
+            FriendActivityUiState.Loaded(activityRepository.getRecentActivity(friendUid))
+          } catch (exception: CancellationException) {
+            throw exception
+          } catch (_: Exception) {
+            FriendActivityUiState.Error
+          }
+      _uiState.update { it.copy(activity = activity) }
     }
   }
 

@@ -89,6 +89,8 @@ import com.github.roamswent.roam.model.permission.NotificationPermissionDecision
 import com.github.roamswent.roam.model.permission.SharedPreferencesLocationPermissionDecisionRepository
 import com.github.roamswent.roam.model.permission.SharedPreferencesNotificationPermissionDecisionRepository
 import com.github.roamswent.roam.model.profile.FirestoreFriendProfileRepository
+import com.github.roamswent.roam.model.profile.FriendActivity
+import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
@@ -3137,6 +3139,50 @@ class MainActivityNavigationTest {
         .assertIsDisplayed()
   }
 
+  @Test
+  fun friendProfileShowsRecentActivityAfterRetry() {
+    locationDecisionRepository.saveDecision(LocationPermissionDecision.DENIED)
+    val friendProfileRepository = mockk<FriendProfileRepository>()
+    coEvery { friendProfileRepository.getFriendProfile("friend-uid") } returns
+        FriendProfileData(profile = PublicProfile("friend-uid", "Alice"))
+    val friendActivityRepository = mockk<FriendActivityRepository>()
+    coEvery { friendActivityRepository.getRecentActivity("friend-uid") } throws
+        IllegalStateException("offline") andThen
+        listOf(FriendActivity.Scan("Louvre", 10L))
+    val navController = arrayOfNulls<NavHostController>(1)
+    renderApp(
+        MutableStateFlow(AuthUIState(user = testUser())),
+        onNavControllerReady = { navController[0] = it },
+        friendProfileRepository = friendProfileRepository,
+        friendActivityRepository = friendActivityRepository,
+        wishlistRepository = mockk(relaxed = true),
+    )
+    waitAndAssertDisplayed(C.Tag.home_screen_container)
+    composeTestRule.runOnIdle {
+      checkNotNull(navController[0]).navigate(Routes.friendProfile("friend-uid", "Alice"))
+    }
+    waitAndAssertDisplayed(C.Tag.friend_profile_screen)
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_activity_retry)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule
+        .onNodeWithTag(C.Tag.friend_profile_activity_retry)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 10_000) {
+      composeTestRule
+          .onAllNodesWithTag(C.Tag.friend_profile_activity_row)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("Scanned Louvre").performScrollTo().assertIsDisplayed()
+  }
+
   /**
    * Issue #394: the friend profile route reads the avatar passed through the navigation saved state
    * only while the friend profile is still loading. Once the loaded profile has no avatar bytes,
@@ -3750,6 +3796,7 @@ class MainActivityNavigationTest {
       monumentSharingRepository: MonumentSharingRepository? = null,
       friendRepository: FriendRepository? = null,
       friendProfileRepository: FriendProfileRepository? = null,
+      friendActivityRepository: FriendActivityRepository? = null,
       wishlistRepository: WishlistRepository? = null,
       activityResultRegistryOwner: ActivityResultRegistryOwner? = null,
       showcaseRepository: ShowcaseRepository? = null,
@@ -3813,6 +3860,7 @@ class MainActivityNavigationTest {
                           monumentSharingRepository = monumentSharingRepository,
                           friendRepository = friends,
                           friendProfileRepository = friendProfileRepository,
+                          friendActivityRepository = friendActivityRepository,
                           showcaseRepository = showcaseRepository,
                           wishlistRepository = wishlistRepository,
                           authRepository = fakeAuthRepository(authState),

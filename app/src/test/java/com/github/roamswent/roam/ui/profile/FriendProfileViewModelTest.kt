@@ -6,6 +6,8 @@
 package com.github.roamswent.roam.ui.profile
 
 import com.github.roamswent.roam.model.guide.Guide
+import com.github.roamswent.roam.model.profile.FriendActivity
+import com.github.roamswent.roam.model.profile.FriendActivityRepository
 import com.github.roamswent.roam.model.profile.FriendProfileData
 import com.github.roamswent.roam.model.profile.FriendProfileRepository
 import com.github.roamswent.roam.model.profile.FriendShowcaseEntry
@@ -52,7 +54,7 @@ class FriendProfileViewModelTest {
             listOf(FriendShowcaseEntry("guide-1", "Tower", "Geneva, Switzerland")),
             acceptedFriendCount = 3,
         )
-    val viewModel = FriendProfileViewModel("friend-1", FakeRepository(data))
+    val viewModel = createViewModel(FakeRepository(data))
 
     advanceUntilIdle()
 
@@ -64,8 +66,7 @@ class FriendProfileViewModelTest {
 
   @Test
   fun loadPublishesErrors() = runTest {
-    val viewModel =
-        FriendProfileViewModel("friend-1", FakeRepository(failure = IllegalStateException()))
+    val viewModel = createViewModel(FakeRepository(failure = IllegalStateException()))
 
     advanceUntilIdle()
 
@@ -75,7 +76,7 @@ class FriendProfileViewModelTest {
 
   @Test
   fun missingProfilePublishesErrorInsteadOfEmptyProfile() = runTest {
-    val viewModel = FriendProfileViewModel("friend-1", FakeRepository())
+    val viewModel = createViewModel(FakeRepository())
 
     advanceUntilIdle()
 
@@ -102,7 +103,7 @@ class FriendProfileViewModelTest {
           }
           data
         }
-    val viewModel = FriendProfileViewModel("friend-1", repository)
+    val viewModel = createViewModel(repository)
     started.await()
 
     viewModel.load()
@@ -115,8 +116,7 @@ class FriendProfileViewModelTest {
   @Test
   fun loadPropagatesCancellation() = runTest {
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(failure = CancellationException("cancelled")),
         )
 
@@ -146,8 +146,7 @@ class FriendProfileViewModelTest {
             )
         )
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -168,8 +167,7 @@ class FriendProfileViewModelTest {
     coEvery { wishlist.isWishlisted("first") } throws CancellationException("cancelled")
     coEvery { wishlist.isWishlisted("second") } returns false
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
             wishlist,
         )
@@ -205,8 +203,7 @@ class FriendProfileViewModelTest {
     coEvery { wishlist.isWishlisted("second") } throws IllegalStateException("second failure")
     coEvery { wishlist.isWishlisted("third") } returns true
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
             wishlist,
         )
@@ -233,8 +230,7 @@ class FriendProfileViewModelTest {
         )
     val wishlist = FakeWishlistRepository()
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -270,8 +266,7 @@ class FriendProfileViewModelTest {
             )
         )
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -295,8 +290,7 @@ class FriendProfileViewModelTest {
         )
     val wishlist = FakeWishlistRepository().apply { writeError = IllegalStateException("failed") }
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -321,8 +315,7 @@ class FriendProfileViewModelTest {
     val wishlist =
         FakeWishlistRepository().apply { writeError = CancellationException("cancelled") }
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -339,7 +332,7 @@ class FriendProfileViewModelTest {
   @Test
   fun toggleWishlistDoesNothingWhenProfileIsMissing() = runTest {
     val wishlist = mockk<WishlistRepository>(relaxed = true)
-    val viewModel = FriendProfileViewModel("friend-1", FakeRepository(), wishlist)
+    val viewModel = createViewModel(FakeRepository(), wishlist)
 
     advanceUntilIdle()
     viewModel.toggleWishlist("missing")
@@ -354,8 +347,7 @@ class FriendProfileViewModelTest {
     val knownEntry = FriendShowcaseEntry("known", "Tower", "")
     val wishlist = mockk<WishlistRepository>(relaxed = true)
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(
                 FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(knownEntry))
             ),
@@ -374,8 +366,7 @@ class FriendProfileViewModelTest {
   fun toggleWishlistDoesNothingWithoutWishlistRepository() = runTest {
     val entry = FriendShowcaseEntry("guide-1", "Tower", "")
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
         )
 
@@ -412,8 +403,7 @@ class FriendProfileViewModelTest {
           server.await()
         }
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -451,8 +441,7 @@ class FriendProfileViewModelTest {
           throw failure
         }
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -490,8 +479,7 @@ class FriendProfileViewModelTest {
           removeResult.await()?.let { throw it }
         }
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), listOf(entry))),
             wishlist,
         )
@@ -531,8 +519,7 @@ class FriendProfileViewModelTest {
           item
         }
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
             wishlist,
         )
@@ -584,8 +571,7 @@ class FriendProfileViewModelTest {
         }
     coEvery { wishlist.removeFromWishlist(any()) } returns Unit
     val viewModel =
-        FriendProfileViewModel(
-            "friend-1",
+        createViewModel(
             FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"), entries)),
             wishlist,
         )
@@ -603,6 +589,101 @@ class FriendProfileViewModelTest {
     coVerify(exactly = 1) { wishlist.removeFromWishlist("Q243") }
     assertTrue(viewModel.uiState.value.profile!!.showcase.none { it.isWishlisted })
   }
+
+  @Test
+  fun activityLoadsForTheFriendWithoutWaitingForTheProfile() = runTest {
+    val scan = FriendActivity.Scan("Louvre", 10L)
+    val requested = mutableListOf<String>()
+    val viewModel =
+        createViewModel(
+            pendingProfileRepository(),
+            activity = {
+              requested += it
+              listOf(scan)
+            },
+        )
+    assertEquals(FriendActivityUiState.Loading, viewModel.uiState.value.activity)
+
+    advanceUntilIdle()
+
+    assertEquals(listOf("friend-1"), requested)
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertEquals(FriendActivityUiState.Loaded(listOf(scan)), viewModel.uiState.value.activity)
+  }
+
+  @Test
+  fun activityLoadedBeforeTheProfileIsKept() = runTest {
+    val scan = FriendActivity.Scan("Louvre", 10L)
+    val profile = CompletableDeferred<FriendProfileData>()
+    val viewModel = createViewModel(pendingProfileRepository(profile), activity = { listOf(scan) })
+    advanceUntilIdle()
+
+    profile.complete(FriendProfileData(PublicProfile("friend-1", "Alice")))
+    advanceUntilIdle()
+
+    assertEquals("Alice", viewModel.uiState.value.profile?.profile?.username)
+    assertEquals(FriendActivityUiState.Loaded(listOf(scan)), viewModel.uiState.value.activity)
+  }
+
+  @Test
+  fun activityFailureKeepsTheProfileAndCanBeRetried() = runTest {
+    val data = FriendProfileData(PublicProfile("friend-1", "Alice"))
+    var failure: Exception? = IllegalStateException("offline")
+    val viewModel =
+        createViewModel(
+            FakeRepository(data),
+            activity = {
+              failure?.let { throw it }
+              emptyList()
+            },
+        )
+    advanceUntilIdle()
+
+    assertEquals(FriendActivityUiState.Error, viewModel.uiState.value.activity)
+    assertEquals(data, viewModel.uiState.value.profile)
+    assertEquals(null, viewModel.uiState.value.error)
+
+    failure = null
+    viewModel.loadActivity()
+    assertEquals(FriendActivityUiState.Loading, viewModel.uiState.value.activity)
+    assertEquals(data, viewModel.uiState.value.profile)
+    advanceUntilIdle()
+
+    assertEquals(FriendActivityUiState.Loaded(emptyList()), viewModel.uiState.value.activity)
+  }
+
+  @Test
+  fun newerActivityLoadReplacesTheOneStillRunning() = runTest {
+    val latest = FriendActivity.Scan("Louvre", 10L)
+    val first = CompletableDeferred<List<FriendActivity>>()
+    var calls = 0
+    val viewModel =
+        createViewModel(
+            FakeRepository(FriendProfileData(PublicProfile("friend-1", "Alice"))),
+            activity = { if (calls++ == 0) first.await() else listOf(latest) },
+        )
+    advanceUntilIdle()
+
+    viewModel.loadActivity()
+    advanceUntilIdle()
+    first.complete(emptyList())
+    advanceUntilIdle()
+
+    assertEquals(2, calls)
+    assertEquals(FriendActivityUiState.Loaded(listOf(latest)), viewModel.uiState.value.activity)
+  }
+
+  private fun pendingProfileRepository(
+      profile: CompletableDeferred<FriendProfileData> = CompletableDeferred()
+  ): FriendProfileRepository = mockk {
+    coEvery { getFriendProfile("friend-1") } coAnswers { profile.await() }
+  }
+
+  private fun createViewModel(
+      repository: FriendProfileRepository,
+      wishlist: WishlistRepository? = null,
+      activity: FriendActivityRepository = FriendActivityRepository { emptyList() },
+  ) = FriendProfileViewModel("friend-1", repository, activity, wishlist)
 
   private class FakeRepository(
       private val data: FriendProfileData? = null,
