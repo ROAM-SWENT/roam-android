@@ -556,12 +556,9 @@ class ExploreViewModelNearbyTest {
           location,
           savedGuides,
           FakeOfflineBaseMapRepository(),
-          friendRepository = mock(),
-          publicProfileRepository = mock(),
-          monumentSharingRepository = mock(),
+          friendMonumentsSource = ExploreFriendMonumentsSource(mock(), mock(), mock()),
           nearbyLandmarkRepository = repository,
-          initialFilterSelection = initialFilterSelection,
-          saveFilterSelection = saveFilterSelection,
+          filterStore = filterStore(initialFilterSelection, saveFilterSelection),
       )
 
   private fun grant(viewModel: ExploreViewModel) {

@@ -12,11 +12,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.roamswent.roam.model.basemap.BaseMapPolygon
 import com.github.roamswent.roam.model.basemap.OfflineBaseMapRepository
-import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.Guide
-import com.github.roamswent.roam.model.guide.MonumentSharingRepository
 import com.github.roamswent.roam.model.guide.SavedGuideRepository
-import com.github.roamswent.roam.model.guide.ShareAudience
 import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import com.github.roamswent.roam.model.nearby.NearbyLandmark
@@ -24,13 +21,10 @@ import com.github.roamswent.roam.model.nearby.NearbyLandmarkException
 import com.github.roamswent.roam.model.nearby.NearbyLandmarkRepository
 import com.github.roamswent.roam.model.permission.LocationPermissionDecision
 import com.github.roamswent.roam.model.profile.PublicProfile
-import com.github.roamswent.roam.model.profile.PublicProfileRepository
 import com.github.roamswent.roam.model.wishlist.ResolvedWishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistItem
 import com.github.roamswent.roam.model.wishlist.WishlistRepository
 import com.github.roamswent.roam.model.wishlist.WishlistUnavailableReason
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -106,22 +100,25 @@ data class ExploreFriendMonuments(
  * them while offline through [offlineBaseMap], and real-world landmarks around the user through
  * [nearbyLandmarks].
  *
+ * @param friendMonumentsSource Source of the friends' pins in [friendMonuments].
  * @param nearbyLandmarkRepository Source of [nearbyLandmarks]; when null, they stay
  *   [NearbyLandmarksState.Idle].
+ * @param filterStore Restores the filter selection when Explore opens and saves every change; when
+ *   null, Explore opens with the default selection and changes are not kept.
  */
-class ExploreViewModel(
+class ExploreViewModel
+internal constructor(
     private val locationProvider: LocationProvider,
     savedGuideRepository: SavedGuideRepository,
     private val offlineBaseMapRepository: OfflineBaseMapRepository,
-    friendRepository: FriendRepository,
-    private val publicProfileRepository: PublicProfileRepository,
-    private val monumentSharingRepository: MonumentSharingRepository,
+    friendMonumentsSource: ExploreFriendMonumentsSource,
     private val wishlistRepository: WishlistRepository? = null,
     private val nearbyLandmarkRepository: NearbyLandmarkRepository? = null,
-    initialFilterSelection: ExploreFilterSelection = ExploreFilterSelection(),
-    private val saveFilterSelection: (ExploreFilterSelection) -> Unit = {},
-    private val mapComputationDispatcher: CoroutineContext = EmptyCoroutineContext,
+    private val filterStore: ExploreFilterStore? = null,
 ) : ViewModel() {
+  /** Personal pins and filtering are computed in the same context as the friends' pins. */
+  private val mapComputationContext = friendMonumentsSource.mapComputationContext
+
   private val _uiState =
       MutableStateFlow<ExploreUiState>(
           ExploreUiState.PermissionRequired(LocationPermissionDecision.NOT_ASKED)
@@ -163,7 +160,7 @@ class ExploreViewModel(
   val monuments: StateFlow<List<ExploreMonument>> =
       savedGuides
           .filterNotNull()
-          .map { withContext(mapComputationDispatcher) { it.toExploreMonuments() } }
+          .map { withContext(mapComputationContext) { it.toExploreMonuments() } }
           .onEach { _monumentsLoaded.value = true }
           .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
@@ -176,66 +173,16 @@ class ExploreViewModel(
   }
 
   /** Reloads when observation resumes and keeps previous pins until a new snapshot arrives. */
-  internal val friendMonuments: StateFlow<ExploreFriendsState> =
-      observeFriends(friendRepository)
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
-
-  /** Combines live shares for the current friends and reports partial load failures. */
-  private fun observeFriends(friendRepository: FriendRepository): Flow<ExploreFriendsState> = flow {
+  internal val friendMonuments: StateFlow<ExploreFriendsState> = flow {
     emit(friendMonuments.value.copy(status = ExploreFriendsStatus.LOADING))
-    val friendUids = friendRepository.getFriends().map { it.friendUid }.distinct()
-    if (friendUids.isNotEmpty()) {
-      emitAll(
-          combine(friendUids.map(::observeFriendMonuments)) { friends ->
-            ExploreFriendsState(
-                friends =
-                    friends.mapNotNull { it.getOrNull() }.filter { it.monuments.isNotEmpty() },
-                status =
-                    if (friends.any { it.isFailure }) ExploreFriendsStatus.FAILED
-                    else ExploreFriendsStatus.LOADED,
-            )
-          }
-      )
-    } else emit(ExploreFriendsState(status = ExploreFriendsStatus.LOADED))
+    emitAll(friendMonumentsSource.observe())
   }
       .catch { exception ->
         if (exception is CancellationException) throw exception
         Log.w(TAG, "Failed to load friends for Explore", exception)
         emit(friendMonuments.value.copy(status = ExploreFriendsStatus.FAILED))
       }
-
-  /** Observes one owner's guides and loads their profile after the first mappable share. */
-  private fun observeFriendMonuments(ownerUid: String): Flow<Result<ExploreFriendMonuments>> =
-      flow {
-        var profile: PublicProfile? = null
-        var profileLoaded = false
-        monumentSharingRepository.observeSharedGuidesFrom(ownerUid).collect { guides ->
-          val monuments = withContext(mapComputationDispatcher) { guides.toExploreMonuments() }
-          val directShareIds = mutableSetOf<String>()
-          val scanDates = buildMap {
-            for (guide in guides) {
-              if (guide.location == null) continue
-              guide.discoveryDate?.let { put(guide.id, it) }
-              if (guide.shareSettings.audience == ShareAudience.SELECTED_FRIENDS)
-                  directShareIds.add(guide.id)
-            }
-          }
-          val snapshot =
-              ExploreFriendMonuments(ownerUid, profile, monuments, scanDates, directShareIds)
-          emit(Result.success(snapshot))
-          if (!profileLoaded && monuments.isNotEmpty()) {
-            profileLoaded = true
-            profile = loadFriendProfile(ownerUid)
-            emit(Result.success(snapshot.copy(profile = profile)))
-          }
-        }
-      }
-      .onEmpty { error("Shared guides completed without a snapshot") }
-      .catch { exception ->
-        if (exception is CancellationException) throw exception
-        Log.w(TAG, "Failed to observe shared monuments from $ownerUid", exception)
-        emit(Result.failure(exception))
-      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ExploreFriendsState())
 
   /** Saved if [key] or any of the [alternateKeys] (e.g. legacy coordinate keys) is wishlisted. */
   internal suspend fun checkWishlist(
@@ -326,16 +273,6 @@ class ExploreViewModel(
         emptyList()
       }
 
-  private suspend fun loadFriendProfile(ownerUid: String): PublicProfile? =
-      try {
-        publicProfileRepository.getProfile(ownerUid)
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
-        Log.w(TAG, "Failed to load Explore avatar for $ownerUid", exception)
-        null
-      }
-
   private val _offlineBaseMap = MutableStateFlow<List<BaseMapPolygon>>(emptyList())
 
   /**
@@ -416,6 +353,8 @@ class ExploreViewModel(
               NearbyLandmarksState.Idle,
           )
 
+  private val initialFilterSelection = filterStore?.load() ?: ExploreFilterSelection()
+
   private val filterSelection = MutableStateFlow(initialFilterSelection)
 
   /** Checks only the selected guide and reports confirmed deletion or revoked access. */
@@ -454,7 +393,7 @@ class ExploreViewModel(
               wishlistItems,
           ) { selection, guides, friends, nearby, wishlist ->
             val filtered =
-                withContext(mapComputationDispatcher) {
+                withContext(mapComputationContext) {
                   filterExploreMap(
                       selection,
                       guides.orEmpty(),
@@ -495,7 +434,7 @@ class ExploreViewModel(
   private fun updateFilters(selection: ExploreFilterSelection) {
     if (filterSelection.value == selection) return
     filterSelection.value = selection
-    saveFilterSelection(selection)
+    filterStore?.save(selection)
   }
 
   /** Searches the nearby landmarks again after [NearbyLandmarksState.Failed]; otherwise no-op. */
