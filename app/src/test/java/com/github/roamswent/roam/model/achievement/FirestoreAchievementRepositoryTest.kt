@@ -48,6 +48,7 @@ class FirestoreAchievementRepositoryTest {
   private val auth = mockk<FirebaseAuth>()
   private val functions = mockk<FirebaseFunctions>()
   private val unlockCallable = mockk<HttpsCallableReference>()
+  private val backfillCallable = mockk<HttpsCallableReference>()
   private val user = mockk<FirebaseUser>()
   private val users = mockk<CollectionReference>()
   private val userDocs = mutableMapOf<String, DocumentReference>()
@@ -65,6 +66,7 @@ class FirestoreAchievementRepositoryTest {
     every { auth.removeAuthStateListener(any()) } just Runs
     every { firestore.collection("users") } returns users
     every { functions.getHttpsCallable("unlockAchievement") } returns unlockCallable
+    every { functions.getHttpsCallable("backfillResolvedCityKeys") } returns backfillCallable
   }
 
   @Test
@@ -72,6 +74,7 @@ class FirestoreAchievementRepositoryTest {
     val operations: List<Pair<String, suspend () -> Any?>> =
         listOf(
             "unlockAchievement" to { repository.unlockAchievement(VALID_ID) },
+            "backfillResolvedCityKeys" to { repository.backfillResolvedCityKeys() },
             "getUnlockedAchievements" to { repository.getUnlockedAchievements() },
             "observeUnlockedAchievements" to { repository.observeUnlockedAchievements().first() },
             "getUnlockedAchievementsForUser" to
@@ -174,6 +177,61 @@ class FirestoreAchievementRepositoryTest {
         captureFailure { repository.warmUp() } is AchievementRepositoryException.FirestoreFailure
     )
   }
+
+  @Test
+  fun backfillResolvedCityKeys_parsesResolvedCountAndClampsNegativeMissingOrMalformedPayloads() =
+      runTest {
+        val payloadSlot = slot<Any>()
+        every { backfillCallable.call(capture(payloadSlot)) } returns
+            Tasks.forResult(callableResult(mapOf("resolvedCount" to 3)))
+
+        assertEquals(3, repository.backfillResolvedCityKeys())
+        verify(exactly = 1) { functions.getHttpsCallable("backfillResolvedCityKeys") }
+        assertEquals(mapOf("expectedUid" to CURRENT_UID), payloadSlot.captured)
+
+        every { backfillCallable.call(mapOf("expectedUid" to CURRENT_UID)) } returns
+            Tasks.forResult(callableResult(mapOf("resolvedCount" to 2L)))
+        assertEquals(2, repository.backfillResolvedCityKeys())
+
+        val zeroPayloads: List<Any?> =
+            listOf(
+                mapOf("resolvedCount" to -5),
+                emptyMap<String, Any>(),
+                mapOf("resolvedCount" to "3"),
+                "not-a-map",
+                null,
+            )
+        for (payload in zeroPayloads) {
+          every { backfillCallable.call(mapOf("expectedUid" to CURRENT_UID)) } returns
+              Tasks.forResult(callableResult(payload))
+          assertEquals("Expected 0 for payload=$payload", 0, repository.backfillResolvedCityKeys())
+        }
+      }
+
+  @Test
+  fun backfillResolvedCityKeys_retriesOnceOnUnauthenticatedAndWrapsNonRetryableFailures() =
+      runTest {
+        val expectedPayload = mapOf("expectedUid" to CURRENT_UID)
+        every { user.getIdToken(true) } returns Tasks.forResult(mockk<GetTokenResult>())
+        every { backfillCallable.call(expectedPayload) } returnsMany
+            listOf(
+                Tasks.forException(
+                    functionsException(FirebaseFunctionsException.Code.UNAUTHENTICATED)
+                ),
+                Tasks.forResult(callableResult(mapOf("resolvedCount" to 2))),
+            )
+
+        assertEquals(2, repository.backfillResolvedCityKeys())
+        verify(exactly = 1) { user.getIdToken(true) }
+        verify(exactly = 2) { backfillCallable.call(expectedPayload) }
+
+        val unavailable = functionsException(FirebaseFunctionsException.Code.UNAVAILABLE)
+        every { backfillCallable.call(expectedPayload) } returns Tasks.forException(unavailable)
+        val error = captureFailure { repository.backfillResolvedCityKeys() }
+        assertTrue(error is AchievementRepositoryException.FirestoreFailure)
+        assertSame(unavailable, error.cause)
+        verify(exactly = 1) { user.getIdToken(true) }
+      }
 
   @Test
   fun unlockAchievement_wrapsMissingUnexpectedOrNonMapResponsePayloadAsFirestoreFailure() =

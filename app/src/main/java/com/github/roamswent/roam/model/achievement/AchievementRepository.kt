@@ -23,6 +23,14 @@ interface AchievementRepository {
   suspend fun warmUp() = Unit
 
   /**
+   * Requests server-side resolution and backfill of missing `resolvedCityKey` fields on the
+   * signed-in user's geolocated saved guides, independent of achievement eligibility.
+   *
+   * @return The number of saved guides updated with a newly resolved city key.
+   */
+  suspend fun backfillResolvedCityKeys(): Int = 0
+
+  /**
    * Loads all valid unlocked achievements for the signed-in user.
    *
    * @return Unlocked achievements sorted by ascending unlock timestamp and achievement ID.

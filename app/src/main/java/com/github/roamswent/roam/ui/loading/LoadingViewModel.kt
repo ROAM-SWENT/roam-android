@@ -732,6 +732,9 @@ class LoadingViewModel(
             _exploreOptIn.value = _exploreOptIn.value?.copy(savedLocation = location)
           }
         }
+        if (location != null && request == lastLocationRequest) {
+          launchAchievementEvaluation()
+        }
       } catch (exception: CancellationException) {
         throw exception
       } catch (exception: Exception) {
