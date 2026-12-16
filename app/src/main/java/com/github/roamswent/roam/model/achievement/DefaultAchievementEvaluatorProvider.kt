@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.model.achievement
 
@@ -48,8 +49,15 @@ fun AchievementEvaluatorProvider.asLazyEvaluator(): AchievementEvaluator =
 
       override suspend fun getProgress(): List<AchievementProgress> = delegate.getProgress()
 
+      override suspend fun getProgress(activity: AchievementActivity): List<AchievementProgress> =
+          delegate.getProgress(activity)
+
       override suspend fun evaluateAndUnlock(): AchievementEvaluationResult =
           delegate.evaluateAndUnlock()
+
+      override suspend fun evaluateAndUnlock(
+          activity: AchievementActivity
+      ): AchievementEvaluationResult = delegate.evaluateAndUnlock(activity)
 
       override suspend fun warmUp() = delegate.warmUp()
     }

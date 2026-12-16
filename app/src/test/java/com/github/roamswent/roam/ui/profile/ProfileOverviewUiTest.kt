@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 package com.github.roamswent.roam.ui.profile
 
@@ -320,6 +321,26 @@ class ProfileOverviewUiTest {
     composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_loading).assertCountEquals(0)
     composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).assertIsDisplayed()
     composeTestRule.onNodeWithTag(C.Tag.profile_achievements_card).assertIsDisplayed()
+  }
+
+  @Test
+  fun profileOverviewSections_statsShowWhileAchievementsAreLoading() {
+    renderSections(ProfileOverviewUiState(isLoading = true, hasLoaded = true))
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_achievements_loading).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_overview_loading).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_card).assertCountEquals(0)
+  }
+
+  @Test
+  fun profileOverviewSections_failedAchievementCheckKeepsStatsAndHidesAchievements() {
+    renderSections(ProfileOverviewUiState(hasLoaded = true, hasError = true))
+
+    composeTestRule.onNodeWithTag(C.Tag.profile_overview_error).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(C.Tag.profile_stats_card).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_loading).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(C.Tag.profile_achievements_card).assertCountEquals(0)
   }
 
   @Test

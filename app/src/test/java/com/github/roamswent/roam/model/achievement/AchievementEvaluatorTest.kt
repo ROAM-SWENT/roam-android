@@ -1,4 +1,5 @@
 // Co-authored-by: Gemini 4 Neon <noreply@google.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Mistral Vibe <noreply@mistral.ai>
 
 package com.github.roamswent.roam.model.achievement
@@ -779,6 +780,58 @@ class AchievementEvaluatorTest {
     assertEquals(1, providerCalls)
     coVerify(exactly = 2) { delegate.getProgress() }
     coVerify(exactly = 1) { delegate.evaluateAndUnlock() }
+  }
+
+  @Test
+  fun suppliedActivity_isUsedWithoutReadingGuidesOrFriendsThroughTheLazyEvaluator() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    val friendRepo = mockk<FriendRepository>()
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        listOf(
+            UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L),
+            UnlockedAchievement(AchievementCatalog.ID_FIRST_FRIEND, 200L),
+        )
+    val evaluator =
+        DefaultAchievementEvaluatorProvider(savedGuideRepo, friendRepo, achievementRepo)
+            .asLazyEvaluator()
+    val activity = AchievementActivity(listOf(guide("g1", "Eiffel Tower")), acceptedFriendCount = 2)
+
+    val progress = evaluator.getProgress(activity)
+
+    fun countOf(id: String) = progress.single { it.definition.id == id }.currentCount
+    assertEquals(1, countOf(AchievementCatalog.ID_FIRST_DISCOVERY))
+    assertEquals(2, countOf(AchievementCatalog.ID_FIRST_FRIEND))
+    assertEquals(progress, evaluator.evaluateAndUnlock(activity).progress)
+    coVerify(exactly = 0) { savedGuideRepo.getSavedGuides() }
+    coVerify(exactly = 0) { friendRepo.getFriends() }
+  }
+
+  @Test
+  fun suppliedActivity_stillReloadsGuidesAfterACityBackfill() = runTest {
+    val achievementRepo = mockk<AchievementRepository>()
+    val savedGuideRepo = mockk<SavedGuideRepository>()
+    coEvery { achievementRepo.getUnlockedAchievements() } returns
+        listOf(UnlockedAchievement(AchievementCatalog.ID_FIRST_DISCOVERY, 100L))
+    coEvery { achievementRepo.backfillResolvedCityKeys() } returns 1
+    coEvery { savedGuideRepo.getSavedGuides() } returns
+        listOf(guide("g1", "Morges Castle", resolvedCityKey = "morges|switzerland"))
+    val evaluator =
+        DefaultAchievementEvaluator(
+            achievementRepo,
+            savedGuideRepo,
+            mockk<FriendRepository>(),
+            ResolvedCityKeyResolver,
+        )
+    val unresolved = guide("g1", "Morges Castle", location = Coordinates(46.5113, 6.4985))
+
+    val result = evaluator.evaluateAndUnlock(AchievementActivity(listOf(unresolved), 0))
+
+    assertEquals(
+        1,
+        result.progress.single { it.definition.id == AchievementCatalog.ID_CITIES_3 }.currentCount,
+    )
+    coVerify(exactly = 1) { savedGuideRepo.getSavedGuides() }
   }
 
   @Test

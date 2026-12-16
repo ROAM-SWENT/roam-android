@@ -7,9 +7,12 @@ package com.github.roamswent.roam.ui.profile
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.roamswent.roam.model.achievement.AchievementActivity
 import com.github.roamswent.roam.model.achievement.AchievementEvaluator
 import com.github.roamswent.roam.model.achievement.AchievementMetric
 import com.github.roamswent.roam.model.achievement.AchievementProgress
+import com.github.roamswent.roam.model.achievement.CityResolver
+import com.github.roamswent.roam.model.achievement.ResolvedCityKeyResolver
 import com.github.roamswent.roam.model.follow.FollowRepository
 import com.github.roamswent.roam.model.friend.FriendRepository
 import com.github.roamswent.roam.model.guide.Guide
@@ -25,6 +28,8 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,12 +62,15 @@ data class ProfileOverviewStats(
 /**
  * Immutable UI state for the Profile Overview stats and achievements preview sections.
  *
- * @property isLoading Whether an overview load or refresh is currently in progress.
- * @property hasLoaded Whether at least one load has succeeded.
+ * @property isLoading Whether a load or refresh is in progress, including the achievement check
+ *   that follows the stats.
+ * @property hasLoaded Whether the stats, activity and showcase have loaded at least once. The
+ *   [achievements] may still be loading.
  * @property isOffline Whether the latest load attempt ran while the device was offline.
  * @property hasError Whether the latest load attempt failed on a core data source.
  * @property stats Aggregated user activity counters.
- * @property achievements Full achievement progress list returned by [AchievementEvaluator].
+ * @property achievements Full achievement progress list returned by [AchievementEvaluator], empty
+ *   until the first successful achievement check.
  * @property showcase Monuments the user selected for the profile showcase.
  * @property activity Saved guides grouped by day for the activity graph, or `null` until the first
  *   successful load.
@@ -120,6 +128,7 @@ data class ProfileOverviewUiState(
  * @param showcaseRepository Optional repository providing the user's showcase monuments.
  * @param clockProvider Returns the clock whose date and time zone place guides on activity days;
  *   called on every load so a time zone change is picked up.
+ * @param cityResolver Counts the visited cities shown while the achievement check is running.
  */
 class ProfileOverviewViewModel(
     private val achievementEvaluator: AchievementEvaluator,
@@ -130,6 +139,7 @@ class ProfileOverviewViewModel(
     private val publicProfileRepository: PublicProfileRepository? = null,
     private val showcaseRepository: ShowcaseRepository? = null,
     private val clockProvider: () -> Clock = Clock::systemDefaultZone,
+    private val cityResolver: CityResolver = ResolvedCityKeyResolver,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ProfileOverviewUiState())
@@ -139,12 +149,29 @@ class ProfileOverviewViewModel(
 
   private var loadJob: Job? = null
 
+  /** Everything on the overview except the achievements, which are checked afterwards. */
+  private class OverviewData(
+      val guides: List<Guide>,
+      val stats: ProfileOverviewStats,
+      val showcase: List<ShowcaseMonument>,
+  )
+
+  /** Visibility and follow counts of the user's account; the counts stay zero when private. */
+  private class AccountStats(
+      val isPublic: Boolean = false,
+      val followersCount: Int = 0,
+      val followingCount: Int = 0,
+  )
+
   /**
    * Loads overview statistics and achievement progress from the configured repositories.
    *
-   * Optional secondary sources (wishlist, public profile, follow counts) degrade gracefully to zero
-   * on failure, whereas core failures (guides, friends, achievements) set
-   * [ProfileOverviewUiState.hasError] while preserving any previously loaded state.
+   * The stats, activity and showcase are loaded in parallel and shown first. The achievement check,
+   * which may call the server several times, then runs on the same guides and friends.
+   *
+   * Optional secondary sources (wishlist, showcase, public profile, follow counts) degrade
+   * gracefully on failure, whereas core failures (guides, friends, achievements) set
+   * [ProfileOverviewUiState.hasError] while preserving whatever is already shown.
    *
    * @param isOnline Whether the device currently has network connectivity.
    */
@@ -153,66 +180,89 @@ class ProfileOverviewViewModel(
     loadJob = viewModelScope.launch {
       _uiState.update { it.copy(isLoading = true, hasError = false, isOffline = !isOnline) }
       try {
-        val guides = savedGuideRepository.getSavedGuides()
-        val friends = friendRepository.getFriends()
-        val progress = loadAchievementProgress(isOnline = isOnline)
+        val overview = loadOverviewData()
+        _uiState.update {
+          it.copy(
+              hasLoaded = true,
+              stats = overview.stats,
+              showcase = overview.showcase,
+              activity = buildActivity(overview.guides),
+          )
+        }
 
-        val wishlist = loadOptionalOrDefault(emptyList()) { wishlistRepository.getWishlist() }
-        val showcase = loadShowcaseOrDefault(guides)
-        val publicProfile =
-            loadOptionalOrDefault(null) { publicProfileRepository?.getCurrentProfile() }
-        val isPublicAccount = publicProfile?.isPublic == true
-        val followersCount =
-            if (isPublicAccount) {
-              loadOptionalOrDefault(0) { followRepository?.getFollowers()?.size ?: 0 }
-            } else {
-              0
-            }
-        val followingCount =
-            if (isPublicAccount) {
-              loadOptionalOrDefault(0) { followRepository?.getFollowing()?.size ?: 0 }
-            } else {
-              0
-            }
-
+        val progress =
+            loadAchievementProgress(
+                isOnline = isOnline,
+                activity = AchievementActivity(overview.guides, overview.stats.friendsCount),
+            )
+        // The check may have resolved more cities on the server.
         val citiesVisited =
             progress
                 .firstOrNull { it.definition.condition.metric == AchievementMetric.DISTINCT_CITIES }
-                ?.currentCount ?: 0
-
-        _uiState.value =
-            ProfileOverviewUiState(
-                isLoading = false,
-                hasLoaded = true,
-                isOffline = !isOnline,
-                hasError = false,
-                stats =
-                    ProfileOverviewStats(
-                        monumentsScanned = guides.size,
-                        citiesVisited = citiesVisited,
-                        wishlistCount = wishlist.size,
-                        wishlistVisitedCount = countVisitedWishlistItems(wishlist, guides),
-                        friendsCount = friends.size,
-                        isPublicAccount = isPublicAccount,
-                        followersCount = followersCount,
-                        followingCount = followingCount,
-                    ),
-                achievements = progress,
-                showcase = showcase,
-                activity = buildActivity(guides),
-            )
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (_: Exception) {
+                ?.currentCount ?: overview.stats.citiesVisited
         _uiState.update {
           it.copy(
               isLoading = false,
-              hasError = true,
-              isOffline = !isOnline,
+              stats = overview.stats.copy(citiesVisited = citiesVisited),
+              achievements = progress,
           )
         }
+      } catch (exception: CancellationException) {
+        throw exception
+      } catch (_: Exception) {
+        _uiState.update { it.copy(isLoading = false, hasError = true) }
       }
     }
+  }
+
+  /** Loads all independent sources in parallel; a failure of the guides or friends is rethrown. */
+  private suspend fun loadOverviewData(): OverviewData = coroutineScope {
+    val guidesLoad = async { savedGuideRepository.getSavedGuides() }
+    val friendsLoad = async { friendRepository.getFriends() }
+    val wishlistLoad = async {
+      loadOptionalOrDefault(emptyList()) { wishlistRepository.getWishlist() }
+    }
+    val showcaseIdsLoad = async {
+      loadOptionalOrDefault(emptyList()) {
+        showcaseRepository?.getSelectedMonumentIds() ?: emptyList()
+      }
+    }
+    val accountLoad = async { loadAccountStats() }
+
+    val guides = guidesLoad.await()
+    val wishlist = wishlistLoad.await()
+    val account = accountLoad.await()
+    OverviewData(
+        guides = guides,
+        stats =
+            ProfileOverviewStats(
+                monumentsScanned = guides.size,
+                citiesVisited = cityResolver.resolveDistinctCities(guides).size,
+                wishlistCount = wishlist.size,
+                wishlistVisitedCount = countVisitedWishlistItems(wishlist, guides),
+                friendsCount = friendsLoad.await().size,
+                isPublicAccount = account.isPublic,
+                followersCount = account.followersCount,
+                followingCount = account.followingCount,
+            ),
+        showcase = buildShowcase(showcaseIdsLoad.await(), guides),
+    )
+  }
+
+  private suspend fun loadAccountStats(): AccountStats = coroutineScope {
+    val profile = loadOptionalOrDefault(null) { publicProfileRepository?.getCurrentProfile() }
+    if (profile?.isPublic != true) return@coroutineScope AccountStats()
+    val followers = async {
+      loadOptionalOrDefault(0) { followRepository?.getFollowers()?.size ?: 0 }
+    }
+    val following = async {
+      loadOptionalOrDefault(0) { followRepository?.getFollowing()?.size ?: 0 }
+    }
+    AccountStats(
+        isPublic = true,
+        followersCount = followers.await(),
+        followingCount = following.await(),
+    )
   }
 
   /**
@@ -229,17 +279,20 @@ class ProfileOverviewViewModel(
     return ActivityCalendar.from(guides, today = LocalDate.now(clock), zone = clock.zone)
   }
 
-  private suspend fun loadAchievementProgress(isOnline: Boolean): List<AchievementProgress> {
+  private suspend fun loadAchievementProgress(
+      isOnline: Boolean,
+      activity: AchievementActivity,
+  ): List<AchievementProgress> {
     if (!isOnline) {
-      return achievementEvaluator.getProgress()
+      return achievementEvaluator.getProgress(activity)
     }
     return try {
-      achievementEvaluator.evaluateAndUnlock().progress
+      achievementEvaluator.evaluateAndUnlock(activity).progress
     } catch (exception: CancellationException) {
       throw exception
     } catch (exception: Exception) {
       Log.w(TAG, "Achievement evaluation failed; falling back to progress.", exception)
-      achievementEvaluator.getProgress()
+      achievementEvaluator.getProgress(activity)
     }
   }
 
@@ -254,22 +307,21 @@ class ProfileOverviewViewModel(
 
   /**
    * Builds the showcase from the [guides] already loaded for the stats, so the guides are not read
-   * a second time. Only the selected ids come from the repository. The card shows only the name and
-   * the photo, so no location is resolved here.
+   * a second time. The card shows only the name and the photo, so no location is resolved here.
    */
-  private suspend fun loadShowcaseOrDefault(guides: List<Guide>): List<ShowcaseMonument> {
-    val repository = showcaseRepository ?: return emptyList()
-    return loadOptionalOrDefault(emptyList()) {
-      val byId = guides.associateBy(Guide::id)
-      repository.getSelectedMonumentIds().distinct().mapNotNull { id ->
-        byId[id]?.let { guide ->
-          ShowcaseMonument(
-              id = guide.id,
-              name = guide.monumentName,
-              photoBytes = guide.photoBytes,
-              discoveryDate = guide.discoveryDate,
-          )
-        }
+  private fun buildShowcase(
+      selectedIds: List<String>,
+      guides: List<Guide>,
+  ): List<ShowcaseMonument> {
+    val byId = guides.associateBy(Guide::id)
+    return selectedIds.distinct().mapNotNull { id ->
+      byId[id]?.let { guide ->
+        ShowcaseMonument(
+            id = guide.id,
+            name = guide.monumentName,
+            photoBytes = guide.photoBytes,
+            discoveryDate = guide.discoveryDate,
+        )
       }
     }
   }
