@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.scan
 
 import android.net.Uri
@@ -13,8 +14,10 @@ import com.github.roamswent.roam.model.ai.RejectionReason
 import com.github.roamswent.roam.model.ai.TransientException
 import com.github.roamswent.roam.repository.CaptureSender
 import com.github.roamswent.roam.repository.CapturedImageManager
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -57,6 +60,7 @@ class ScanReviewViewModelTest {
   @Before
   fun setMainDispatcher() {
     Dispatchers.setMain(dispatcher)
+    coEvery { captureSender.prepare(any()) } just Runs
   }
 
   @After
@@ -75,6 +79,37 @@ class ScanReviewViewModelTest {
 
         assertEquals(ScanReviewUiState.Reviewing(uri), viewModel.state.value)
         assertTrue(events.isEmpty())
+      }
+
+  @Test
+  fun setUriPreparesThePhotoOnceWithoutSendingIt() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.setUri(uri)
+        viewModel.setUri(uri)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { captureSender.prepare(uri) }
+        coVerify(exactly = 0) { captureSender.send(any()) }
+      }
+
+  @Test
+  fun reviewStaysUsableWhileThePhotoIsPrepared() =
+      runTest(dispatcher) {
+        val preparation = CompletableDeferred<Unit>()
+        coEvery { captureSender.prepare(uri) } coAnswers { preparation.await() }
+        val viewModel = viewModel()
+
+        viewModel.setUri(uri)
+        advanceUntilIdle()
+        assertEquals(ScanReviewUiState.Reviewing(uri), viewModel.state.value)
+        viewModel.onRetake()
+        assertEquals(ScanReviewUiState.ConfirmRetake(uri), viewModel.state.value)
+
+        preparation.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ScanReviewUiState.ConfirmRetake(uri), viewModel.state.value)
       }
 
   @Test

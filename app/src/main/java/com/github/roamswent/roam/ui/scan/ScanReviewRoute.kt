@@ -106,9 +106,10 @@ fun ScanReviewRoute(
         captureSenderOverride
             ?: run {
               val geminiClient = FirebaseGeminiClient(context)
+              val imagePreparer = ImagePreparer()
               val guideRepository =
                   GuideRepositoryImpl(
-                      imagePreparer = ImagePreparer(),
+                      imagePreparer = imagePreparer,
                       imageScreen = GeminiImageScreen(geminiClient),
                       geminiClient = geminiClient,
                       locationProvider = AndroidLocationProvider(context),
@@ -123,6 +124,7 @@ fun ScanReviewRoute(
                   userInterestsRepository,
                   // A gallery photo is located only by its own metadata, never by the device.
                   locationSource = ScanLocationSource.forScan(isGalleryImage),
+                  preparePhoto = imagePreparer::prepare,
               )
             }
       }

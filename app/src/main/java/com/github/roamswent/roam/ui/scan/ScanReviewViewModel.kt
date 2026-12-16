@@ -1,4 +1,5 @@
 // Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.github.roamswent.roam.ui.scan
 
 import android.net.Uri
@@ -60,10 +61,14 @@ class ScanReviewViewModel(
       MutableSharedFlow<ScanReviewNavigationEvent>(extraBufferCapacity = 1)
   val navigationEvents: SharedFlow<ScanReviewNavigationEvent> = _navigationEvents.asSharedFlow()
 
-  /** Initializes review for [uri] once. Later calls preserve the current review operation. */
+  /**
+   * Initializes review for [uri] once and starts preparing the photo in the background, so the scan
+   * is shorter once the user confirms it. Later calls preserve the current review operation.
+   */
   fun setUri(uri: Uri) {
     if (_state.value == null) {
       _state.value = ScanReviewUiState.Reviewing(uri)
+      viewModelScope.launch { withContext(dispatcher) { captureSender.prepare(uri) } }
     }
   }
 

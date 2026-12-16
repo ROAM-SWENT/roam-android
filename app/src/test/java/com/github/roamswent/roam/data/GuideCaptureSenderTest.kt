@@ -9,9 +9,12 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import com.github.roamswent.roam.model.ai.DiscoveryRequest
+import com.github.roamswent.roam.model.ai.ImagePayload
 import com.github.roamswent.roam.model.ai.MonumentGuide
 import com.github.roamswent.roam.model.ai.MonumentGuideRepository
 import com.github.roamswent.roam.model.ai.MonumentNotIdentifiedException
+import com.github.roamswent.roam.model.ai.RejectedImageException
+import com.github.roamswent.roam.model.ai.RejectionReason
 import com.github.roamswent.roam.model.interests.UserInterestsRepository
 import com.github.roamswent.roam.model.interests.UserInterestsState
 import com.github.roamswent.roam.model.location.Coordinates
@@ -19,6 +22,14 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class GuideCaptureSenderTest {
   private val context = mockk<Context>()
@@ -62,6 +74,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     val result = sender.send(uri)
@@ -83,6 +96,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
             readPhotoLocation = { error("A camera scan must not read photo metadata") },
         )
 
@@ -103,6 +117,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
             locationSource = ScanLocationSource.PHOTO_METADATA,
             readPhotoLocation = { photoLocation },
         )
@@ -123,6 +138,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
             locationSource = ScanLocationSource.PHOTO_METADATA,
             readPhotoLocation = { null },
         )
@@ -144,6 +160,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
             locationSource = ScanLocationSource.PHOTO_METADATA,
             readPhotoLocation = {
               readFrom = it
@@ -168,6 +185,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     val result = sender.send(pngUri)
@@ -186,6 +204,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     sender.send(uri)
@@ -203,6 +222,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     sender.send(uri)
@@ -232,6 +252,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { pngBytes },
+            preparePhoto = ::ImagePayload,
         )
 
     sender.send(pngUri)
@@ -255,6 +276,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { invalidBytes },
+            preparePhoto = ::ImagePayload,
         )
 
     val result = sender.send(uri)
@@ -275,6 +297,7 @@ class GuideCaptureSenderTest {
             repository,
             userInterestsRepository = interestsRepository,
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     sender.send(uri)
@@ -294,6 +317,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     val result = sender.send(uri)
@@ -311,6 +335,7 @@ class GuideCaptureSenderTest {
             repository,
             FakeUserInterestsRepository(),
             readBytes = { bytes },
+            preparePhoto = ::ImagePayload,
         )
 
     var caught: CancellationException? = null
@@ -322,6 +347,198 @@ class GuideCaptureSenderTest {
 
     assertNotNull(caught)
   }
+
+  @Test
+  fun sendReusesThePhotoPreparedAhead() = runTest {
+    val repository = FakeMonumentGuideRepository { guide }
+    val photo = CountingPhoto()
+    val sender = countingSender(repository, photo)
+
+    sender.prepare(uri)
+    assertNull(repository.lastRequest)
+    assertTrue(sender.send(uri).isSuccess)
+
+    assertEquals(1, photo.reads)
+    assertEquals(1, photo.preparations)
+    val request = requireNotNull(repository.lastRequest)
+    assertEquals(photo.prepared, request.image)
+    assertTrue(request.isImagePrepared)
+  }
+
+  @Test
+  fun sendWithoutPreparationPreparesThePhotoItself() = runTest {
+    val repository = FakeMonumentGuideRepository { guide }
+    val photo = CountingPhoto()
+
+    assertTrue(countingSender(repository, photo).send(uri).isSuccess)
+
+    assertEquals(1, photo.preparations)
+    assertEquals(photo.prepared, requireNotNull(repository.lastRequest).image)
+  }
+
+  @Test
+  fun retryingAFailedScanDoesNotPrepareThePhotoAgain() = runTest {
+    var fail = true
+    val repository = FakeMonumentGuideRepository {
+      if (fail) throw MonumentNotIdentifiedException() else guide
+    }
+    val photo = CountingPhoto()
+    val sender = countingSender(repository, photo)
+
+    assertTrue(sender.send(uri).isFailure)
+    fail = false
+    assertTrue(sender.send(uri).isSuccess)
+
+    assertEquals(1, photo.reads)
+    assertEquals(1, photo.preparations)
+  }
+
+  @Test
+  fun sendStartedDuringThePreparationWaitsForItsResult() = runTest {
+    val repository = FakeMonumentGuideRepository { guide }
+    val photo = CountingPhoto()
+    val sender = countingSender(repository, photo)
+
+    // The preparation holds the lock but has not run yet: its dispatcher is still queued.
+    val preparation = launch(start = CoroutineStart.UNDISPATCHED) { sender.prepare(uri) }
+    val result = async(start = CoroutineStart.UNDISPATCHED) { sender.send(uri) }
+    assertEquals(0, photo.preparations)
+    assertFalse(result.isCompleted)
+    advanceUntilIdle()
+
+    assertTrue(preparation.isCompleted)
+    assertTrue(result.await().isSuccess)
+    assertEquals(1, photo.preparations)
+  }
+
+  @Test
+  fun sendStillWorksAfterACancelledPreparation() = runTest {
+    val photo = CountingPhoto()
+    val sender = countingSender(FakeMonumentGuideRepository { guide }, photo)
+
+    val preparation = launch(start = CoroutineStart.UNDISPATCHED) { sender.prepare(uri) }
+    preparation.cancel()
+    runCurrent()
+    assertTrue(preparation.isCancelled)
+    assertEquals(0, photo.preparations)
+
+    assertTrue(sender.send(uri).isSuccess)
+    assertEquals(1, photo.preparations)
+  }
+
+  @Test
+  fun aFailedPreparationIsSilentAndSendReportsTheFailure() = runTest {
+    val repository = FakeMonumentGuideRepository { guide }
+    val photo = CountingPhoto()
+    val rejection = RejectedImageException(RejectionReason.Undecodable)
+    photo.failure = rejection
+    val sender = countingSender(repository, photo)
+
+    sender.prepare(uri)
+    val failed = sender.send(uri)
+
+    assertEquals(
+        RejectionReason.Undecodable,
+        (failed.exceptionOrNull() as RejectedImageException).reason,
+    )
+    assertNull(repository.lastRequest)
+
+    photo.failure = null
+    assertTrue(sender.send(uri).isSuccess)
+    assertEquals(3, photo.preparations)
+  }
+
+  @Test
+  fun anotherPhotoIsNeverSentWithThePreviousPreparation() = runTest {
+    val otherUri = Uri.parse("content://example/other.jpg")
+    every { contentResolver.getType(otherUri) } returns "image/png"
+    val repository = FakeMonumentGuideRepository { guide }
+    val sender =
+        GuideCaptureSender(
+            context,
+            repository,
+            FakeUserInterestsRepository(),
+            readBytes = { if (it == otherUri) byteArrayOf(9) else bytes },
+            preparePhoto = ::ImagePayload,
+        )
+
+    sender.prepare(uri)
+    sender.send(otherUri)
+
+    assertEquals(
+        ImagePayload(byteArrayOf(9), "image/png"),
+        requireNotNull(repository.lastRequest).image,
+    )
+  }
+
+  @Test
+  fun galleryScanKeepsThePhotoLocationFoundWhilePreparing() = runTest {
+    val photoLocation = Coordinates(48.8584, 2.2945)
+    val repository = FakeMonumentGuideRepository { guide }
+    val photo = CountingPhoto()
+    val sender =
+        countingSender(repository, photo, ScanLocationSource.PHOTO_METADATA) { raw ->
+          // Only the raw bytes hold the metadata.
+          photoLocation.takeIf { raw.contentEquals(bytes) }
+        }
+
+    sender.prepare(uri)
+    sender.send(uri)
+
+    val request = requireNotNull(repository.lastRequest)
+    assertEquals(photoLocation, request.location)
+    assertFalse(request.useDeviceLocation)
+  }
+
+  @Test
+  fun interestsChosenAfterThePreparationAreSent() = runTest {
+    val interests = FakeUserInterestsRepository()
+    val repository = FakeMonumentGuideRepository { guide }
+    val sender = countingSender(repository, CountingPhoto(), interests = interests)
+
+    sender.prepare(uri)
+    interests.saveInterests(listOf("art"))
+    sender.send(uri)
+
+    assertEquals(listOf("art"), requireNotNull(repository.lastRequest).preferences.interests)
+  }
+
+  /** A photo counting how often it is read and prepared; [failure] makes the preparation fail. */
+  private inner class CountingPhoto {
+    val prepared = ImagePayload(byteArrayOf(7), "image/jpeg")
+    var reads = 0
+    var preparations = 0
+    var failure: Exception? = null
+
+    fun read(): ByteArray {
+      reads++
+      return bytes
+    }
+
+    fun prepare(): ImagePayload {
+      preparations++
+      failure?.let { throw it }
+      return prepared
+    }
+  }
+
+  private fun TestScope.countingSender(
+      repository: MonumentGuideRepository,
+      photo: CountingPhoto,
+      locationSource: ScanLocationSource = ScanLocationSource.DEVICE,
+      interests: UserInterestsRepository = FakeUserInterestsRepository(),
+      readPhotoLocation: (ByteArray) -> Coordinates? = { null },
+  ) =
+      GuideCaptureSender(
+          context,
+          repository,
+          interests,
+          readBytes = { photo.read() },
+          locationSource = locationSource,
+          readPhotoLocation = readPhotoLocation,
+          preparePhoto = { _, _ -> photo.prepare() },
+          dispatcher = StandardTestDispatcher(testScheduler),
+      )
 
   private class FakeUserInterestsRepository(private var interests: List<String> = emptyList()) :
       UserInterestsRepository {

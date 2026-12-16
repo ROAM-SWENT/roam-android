@@ -7,18 +7,22 @@ import com.github.roamswent.roam.model.location.Coordinates
 import com.github.roamswent.roam.model.location.LocationProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Runs the whole discovery pipeline: prepare the photo, pre-screen it, request the guide, and parse
- * the reply. Every failure is thrown as a [DiscoveryException].
+ * Runs the whole discovery pipeline: prepare the photo unless [DiscoveryRequest.isImagePrepared],
+ * pre-screen it while the location is fetched, request the guide, and parse the reply. Every
+ * failure is thrown as a [DiscoveryException].
  *
  * Transient errors are retried with a growing pause, up to [MAX_TRANSIENT_ATTEMPTS] attempts.
  * Malformed replies are retried once. Blocked, network, and configuration errors are not retried.
  *
  * The request location is used when set. When it is null, [LocationProvider] is asked, and the
- * location is omitted from the prompt if it is still unavailable. A request that disables
+ * location is omitted from the prompt if it is still unavailable or its lookup fails. A photo that
+ * fails the pre-screen ends the discovery at once and cancels the lookup. A request that disables
  * [DiscoveryRequest.useDeviceLocation], such as a gallery photo, never asks [LocationProvider]: its
  * location is the one it carries, or none.
  *
@@ -44,21 +48,13 @@ class GuideRepositoryImpl(
   }
 
   override suspend fun guideFor(request: DiscoveryRequest): MonumentGuide {
-    // Decoding and scaling are CPU-bound, so they run off the caller's dispatcher.
-    val photo =
-        withContext(Dispatchers.Default) {
-          imagePreparer.prepare(request.image.bytes, request.image.mimeType)
-        }
-
-    val verdict = withRetries { imageScreen.screen(photo) }
-    if (verdict.injectionSuspected) {
-      throw RejectedImageException(RejectionReason.InjectionSuspected)
+    val photo = preparedPhoto(request)
+    val location = coroutineScope {
+      val observedLocation = async { observedLocation(request) }
+      // Throwing here cancels the lookup, so a rejected photo never waits for a location.
+      requireMonument(photo)
+      observedLocation.await()
     }
-    if (!verdict.isMonument) throw MonumentNotIdentifiedException()
-
-    val location =
-        request.location
-            ?: if (request.useDeviceLocation) locationProvider.currentCoordinates() else null
     val prompt = PromptBuilder.guidePrompt(request.preferences, location)
     val interests = PromptBuilder.sanitizeInterests(request.preferences.interests)
     val requestedLanguage = PromptBuilder.sanitizeLanguage(request.preferences.language)
@@ -77,6 +73,40 @@ class GuideRepositoryImpl(
         // Only the observed location is independent of the AI, so it is the only one checked.
         wikidataId = guide.wikidataId?.let { verifiedWikidataId(it, location) },
     )
+  }
+
+  /** Returns the photo of [request], prepared here unless it already is. */
+  private suspend fun preparedPhoto(request: DiscoveryRequest): ImagePayload {
+    if (request.isImagePrepared) return request.image
+    // Decoding and scaling are CPU-bound, so they run off the caller's dispatcher.
+    return withContext(Dispatchers.Default) {
+      imagePreparer.prepare(request.image.bytes, request.image.mimeType)
+    }
+  }
+
+  /** Pre-screens [photo] and throws a [DiscoveryException] unless it safely shows a monument. */
+  private suspend fun requireMonument(photo: ImagePayload) {
+    val verdict = withRetries { imageScreen.screen(photo) }
+    if (verdict.injectionSuspected) {
+      throw RejectedImageException(RejectionReason.InjectionSuspected)
+    }
+    if (!verdict.isMonument) throw MonumentNotIdentifiedException()
+  }
+
+  /**
+   * Returns the location of [request], or the device's when the request allows it. Only
+   * cancellation is thrown, so a failed lookup neither fails the guide nor hides the pre-screen's
+   * own error.
+   */
+  private suspend fun observedLocation(request: DiscoveryRequest): Coordinates? {
+    if (request.location != null || !request.useDeviceLocation) return request.location
+    return try {
+      locationProvider.currentCoordinates()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
   }
 
   /**
