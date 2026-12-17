@@ -1,5 +1,6 @@
 # Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 # Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+# Co-authored-by: Gemini 4 Neon <noreply@google.com>
 name: Roam CI
 
 on:
@@ -140,7 +141,7 @@ jobs:
         with:
           distribution: temurin
           java-version: |
-            21
+            25
             17
 
       # Restores the newest matching Gradle cache even when build files change, and
@@ -183,7 +184,7 @@ jobs:
           key: firebase-emulators-${{ runner.os }}
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@16
 
       - name: Firestore Check
         run: |
@@ -215,7 +216,7 @@ jobs:
               exit 1
             }
           
-            export JAVA_HOME="$JAVA_HOME_21_X64"
+            export JAVA_HOME="$JAVA_HOME_25_X64"
             export PATH="$JAVA_HOME/bin:$PATH"
           
             firebase emulators:exec --project demo-roam-rules --only auth,firestore \
@@ -226,7 +227,7 @@ jobs:
 
       - name: Cloud Functions tests
         run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export JAVA_HOME="$JAVA_HOME_25_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
 
           npm --prefix functions ci
@@ -237,7 +238,7 @@ jobs:
         run: |
           if [ -e "firebase.json" ] && jq -e '.emulators' firebase.json >/dev/null; then
             echo "Starting Firebase emulators for instrumentation tests..."
-            export JAVA_HOME="$JAVA_HOME_21_X64"
+            export JAVA_HOME="$JAVA_HOME_25_X64"
             export PATH="$JAVA_HOME/bin:$PATH"
             firebase emulators:start --only auth,firestore --project demo-roam-rules &
             echo "Firebase emulators started"
